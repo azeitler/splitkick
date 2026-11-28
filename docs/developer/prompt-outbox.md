@@ -43,14 +43,14 @@ submit ──track──▶ pending (in flight) ──confirm──▶ removed
 
 ## Hooks (the only places that touch it)
 
-| Place                                    | What it does                                                                                                                                             |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `handleSubmit` (`useMessageSending.ts`)  | track with the typed text, before the input is cleared; confirm after a steer                                                                            |
-| `useSendMessage` (`services/chat.ts`)    | `onMutate` tracks every send (`outboxId`, `queued`); success and cancel confirm; errors settle; a duplicate re-queues under the same id                  |
-| `persistEnqueue`, `persistRequeueFront`  | track, confirm on success; on failure drop the local queue copy and settle                                                                               |
-| `chat:sending` (`useStreamingEvents.ts`) | `confirmSentMessage`                                                                                                                                     |
-| `handleEditQueuedMessage`                | a failed edit is kept as an unsent entry (`addUnsentPrompt`)                                                                                             |
-| `UnsentPrompts.tsx` (above the composer) | "Send again" (same id), "Edit" (into the input), "Discard" (no confirm, see confirm-dialogs.md); offline: "saved, will send when the connection is back" |
+| Place                                    | What it does                                                                                                                                   |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `handleSubmit` (`useMessageSending.ts`)  | track with the typed text, before the input is cleared; confirm after a steer                                                                  |
+| `useSendMessage` (`services/chat.ts`)    | `onMutate` tracks every send (`outboxId`, `queued`); success and cancel confirm; errors settle; a duplicate re-queues under the same id        |
+| `persistEnqueue`, `persistRequeueFront`  | track, confirm on success; on failure drop the local queue copy and settle                                                                     |
+| `chat:sending` (`useStreamingEvents.ts`) | `confirmSentMessage`                                                                                                                           |
+| `handleEditQueuedMessage`                | a failed edit is kept as an unsent entry (`addUnsentPrompt`)                                                                                   |
+| `UnsentPrompts.tsx` (above the composer) | "Send again" (same id), "Edit" (into the input), "Discard" (no confirm, see confirm-dialogs.md); offline: "saved until the connection is back" |
 
 ## Offline
 
@@ -76,15 +76,35 @@ shows twice. There is no floating pill: the app has none in other places.
 
 A submit while offline takes the normal path. The transport holds the request
 until the socket is back and sends it then; the outbox keeps the prompt
-meanwhile, and the composer says so. If the socket drops with the request
-pending, or it times out, the entry is settled and checked once the connection
-is back. We chose this over holding offline submits in the outbox and sending
+meanwhile, and the composer says "saved until the connection is back". If the
+socket drops with the request pending, or it times out, or the connection
+flaps (a socket opens and closes at once, which rejects the waiting request),
+the entry is settled and checked once the connection is back: a prompt the
+server does not have comes back into the input; it is not sent by itself. So
+the composer does not promise that the message will send. We chose this over holding offline submits in the outbox and sending
 them later ourselves: the transport already does the sending, and every
 resend from the outbox would need the duplicate check anyway.
 
-E2E: the mock transport always reports "connected". A test sets
-`__JEAN_E2E_MOCK__.offline` and dispatches `e2e:connection` on the mock's event
-emitter (`e2e/tests/prompt-outbox.spec.ts`).
+## Tests
+
+- **Unit:** `src/lib/prompt-outbox.test.ts` (write, confirm, fail, reload, no
+  duplicate, offline).
+- **Mocked e2e:** `e2e/tests/prompt-outbox.spec.ts`, each test in web and
+  desktop mode: lost send, failed send while typing, failed enqueue, reload
+  before an answer, no duplicate, a normal send leaves nothing, "Send again",
+  "Discard", attachments, failed queue edit, failed question answer, failed
+  plan approval, failed send from the desktop queue processor, offline signs
+  (footer, chat line, phone). The mock transport always reports "connected": a
+  test sets `__JEAN_E2E_MOCK__.offline` and dispatches `e2e:connection` on the
+  mock's event emitter.
+- **Real transport:** `e2e/local/tests/prompt-outbox.spec.ts` (the local
+  two-instance run, see e2e-local.md). Playwright's `routeWebSocket` sits
+  between the real web client and a real headless server: the socket drops
+  after the server got the send (no duplicate, one run), a send while offline
+  goes out on reconnect, a send on a flapping connection comes back into the
+  input (and is not sent by itself), and a send lost on the way comes back
+  after a reload. An outage is played by failing the transport's HTTP token
+  check, so no socket opens, as in a real outage.
 
 ## Paths that take a user prompt
 
