@@ -7,6 +7,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Fixed
+
+- **The offline note at the input says what happens.** It said that a message
+  sent while offline will send when the connection is back. When the
+  connection dropped again during the send, the message came back into the
+  input instead, unsent. The note now says that the message is saved until the
+  connection is back.
+
 ## [1.6.5] - 2026-11-28
 
 Built on Jean 0.1.73.

@@ -81,8 +81,8 @@ export const UnsentPrompts = memo(function UnsentPrompts({
             {showReason && showWaiting && ' '}
             {showWaiting && (
               <span data-testid="outbox-waiting">
-                {showReason ? '' : 'Offline. '}Your message is saved and will
-                send when the connection is back.
+                {showReason ? '' : 'Offline. '}Your message is saved until the
+                connection is back.
               </span>
             )}
           </span>
