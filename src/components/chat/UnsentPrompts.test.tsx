@@ -191,14 +191,14 @@ describe('UnsentPrompts', () => {
       expect(container).toBeEmptyDOMElement()
     })
 
-    it('says that a message sent while offline is saved and will send', () => {
+    it('says that a message sent while offline is saved until the connection is back', () => {
       state.reason = 'backend'
       state.footerShown = true
       setEntries(entry({ status: 'pending' }))
       render(<UnsentPrompts sessionId="s1" onSendAgain={onSendAgain} />)
 
       expect(screen.getByTestId('outbox-waiting')).toHaveTextContent(
-        'Offline. Your message is saved and will send when the connection is back.'
+        'Offline. Your message is saved until the connection is back.'
       )
       // The footer already carries the sign.
       expect(screen.queryByTestId('offline-indicator')).toBeNull()
