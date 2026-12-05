@@ -449,11 +449,58 @@ describe('CommandPalette search mode', () => {
     pressTab()
   }
 
-  it('starts in quick mode and does not run a backend search', () => {
+  it('starts in quick mode with nothing to search for', () => {
     render(<CommandPalette />)
 
     expect(screen.getByText('Recent Sessions')).toBeInTheDocument()
-    expect(searchCalls.every(call => !call.enabled)).toBe(true)
+    // An empty query never reaches the backend (the hook needs 3 characters).
+    expect(searchCalls.every(call => call.query === '')).toBe(true)
+    expect(screen.queryByTestId('palette-quick-messages')).toBeNull()
+  })
+
+  // A phone has no Tab key: Quick must find text that only messages hold.
+  // Before, Quick said "No results found." and the pill said 0.
+  it('quick mode lists message matches and shows the real count', async () => {
+    render(<CommandPalette />)
+    typeQuery('parser')
+
+    await waitFor(() =>
+      expect(screen.getByTestId('palette-quick-messages')).toBeInTheDocument()
+    )
+    const group = screen.getByTestId('palette-quick-messages')
+    expect(group.textContent).toContain('In messages')
+    expect(group.textContent).toContain('Parser rewrite')
+    expect(group.textContent).toContain('the parser needs a rewrite because')
+    expect(screen.getByTestId('palette-pill-search').textContent).toBe('1')
+    expect(screen.queryByText('No results found.')).toBeNull()
+    expect(searchCalls.at(-1)).toEqual({ query: 'parser', enabled: true })
+  })
+
+  it('quick mode opens the session of a message match', async () => {
+    render(<CommandPalette />)
+    typeQuery('parser')
+    await waitFor(() => expect(hitRow()).not.toBeNull())
+
+    const row = hitRow()
+    if (!row) throw new Error('message match never rendered')
+    fireEvent.click(row)
+
+    expect(navigateToSession).toHaveBeenCalledWith(
+      {
+        projectId: 'project-2',
+        worktreeId: 'worktree-2',
+        sessionId: 'session-hit',
+      },
+      { showProjectsTab: true, keepTabThatListsSession: true }
+    )
+  })
+
+  it('quick mode shows no message group for a query under 3 characters', () => {
+    render(<CommandPalette />)
+    typeQuery('pa')
+
+    expect(screen.queryByTestId('palette-quick-messages')).toBeNull()
+    expect(screen.queryByTestId('palette-pill-search')).toBeNull()
   })
 
   it('cycles every mode with Tab and wraps back to quick', () => {

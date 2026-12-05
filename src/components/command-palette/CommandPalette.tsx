@@ -180,9 +180,11 @@ export function CommandPalette({
 
   // Every keystroke would otherwise walk the run logs on disk.
   const debouncedQuery = useDebouncedValue(search, 250)
-  // Both search tabs query in parallel, so each tab's pill shows its count
-  // while the other tab is open.
-  const searching = commandPaletteOpen && isSearchMode(mode)
+  // The searches run on every tab, so each tab's pill shows its real count
+  // and Quick can list the message matches. Before, they ran only on the two
+  // search tabs: Quick said "No results found." and the pill said 0 for text
+  // that the messages do hold.
+  const searching = commandPaletteOpen
   const { data: searchData, isFetching: isSearching } = useSessionMessageSearch(
     debouncedQuery,
     searching
@@ -470,6 +472,40 @@ export function CommandPalette({
     return () => document.removeEventListener('keydown', handleKeyDown)
   }, [commandPaletteOpen, setCommandPaletteOpen])
 
+  // The rows of the message matches. Quick shows them below its own results:
+  // `forceMount` keeps them out of cmdk's filter, which knows only the names.
+  const renderMessageHits = (forceMount = false) =>
+    searchHits.map(hit => (
+      <CommandItem
+        key={hit.session_id}
+        value={hit.session_id}
+        forceMount={forceMount}
+        onSelect={() => handleSearchHitSelect(hit)}
+        className="items-start"
+      >
+        <MessageSquareText className="mt-0.5 size-4 shrink-0" />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <HighlightedText
+            text={hit.session_name}
+            query={highlightQuery}
+            className="truncate leading-snug"
+          />
+          <HighlightedText
+            text={hit.snippet}
+            query={highlightQuery}
+            className="truncate text-xs leading-snug text-muted-foreground"
+          />
+          <span className="truncate text-[11px] leading-snug text-muted-foreground/70">
+            {hit.project_name} · {hit.worktree_name}
+            {hit.match_count > 1 && ` · ${hit.match_count} matches`}
+          </span>
+        </div>
+        <span className="ml-2 shrink-0 self-center text-xs text-muted-foreground">
+          {formatRelativeTime(hit.updated_at)}
+        </span>
+      </CommandItem>
+    ))
+
   return (
     <>
       <CommandDialog
@@ -535,7 +571,13 @@ export function CommandPalette({
           )}
         </div>
         <CommandList className="max-h-[70dvh] sm:max-h-[min(640px,65dvh)]">
-          {mode === 'quick' && <CommandEmpty>No results found.</CommandEmpty>}
+          {mode === 'quick' && !(queryLongEnough && searchHits.length > 0) && (
+            <CommandEmpty>
+              {queryLongEnough && isSearching
+                ? 'Searching messages…'
+                : 'No results found.'}
+            </CommandEmpty>
+          )}
           {mode === 'sessions' && (
             <CommandEmpty>
               {search.trim()
@@ -572,36 +614,7 @@ export function CommandPalette({
                           : 'Messages'
                       }
                     >
-                      {searchHits.map(hit => (
-                        <CommandItem
-                          key={hit.session_id}
-                          value={hit.session_id}
-                          onSelect={() => handleSearchHitSelect(hit)}
-                          className="items-start"
-                        >
-                          <MessageSquareText className="mt-0.5 size-4 shrink-0" />
-                          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                            <HighlightedText
-                              text={hit.session_name}
-                              query={highlightQuery}
-                              className="truncate leading-snug"
-                            />
-                            <HighlightedText
-                              text={hit.snippet}
-                              query={highlightQuery}
-                              className="truncate text-xs leading-snug text-muted-foreground"
-                            />
-                            <span className="truncate text-[11px] leading-snug text-muted-foreground/70">
-                              {hit.project_name} · {hit.worktree_name}
-                              {hit.match_count > 1 &&
-                                ` · ${hit.match_count} matches`}
-                            </span>
-                          </div>
-                          <span className="ml-2 shrink-0 self-center text-xs text-muted-foreground">
-                            {formatRelativeTime(hit.updated_at)}
-                          </span>
-                        </CommandItem>
-                      ))}
+                      {renderMessageHits()}
                     </CommandGroup>
                   )}
                 </>
@@ -795,6 +808,20 @@ export function CommandPalette({
                 </CommandGroup>
               )
             )}
+
+          {mode === 'quick' && queryLongEnough && searchHits.length > 0 && (
+            <CommandGroup
+              forceMount
+              heading={
+                searchData?.truncated
+                  ? `In messages (first ${searchHits.length})`
+                  : 'In messages'
+              }
+              data-testid="palette-quick-messages"
+            >
+              {renderMessageHits(true)}
+            </CommandGroup>
+          )}
         </CommandList>
       </CommandDialog>
       {/* Outside the palette, so it stays open after the palette closes. */}

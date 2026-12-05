@@ -9,6 +9,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- **The search finds message text on its first tab.** Text that only a message
+  holds found nothing on the Quick tab: it said "No results found.", and the
+  "Search messages" tab showed the count 0 until you opened it. A phone has
+  no Tab key to switch tabs, so the search looked broken there. Quick now
+  lists the message matches under "In messages", below the matches by name,
+  and every tab shows its real count.
+
 - **The offline note at the input says what happens.** It said that a message
   sent while offline will send when the connection is back. When the
   connection dropped again during the send, the message came back into the
