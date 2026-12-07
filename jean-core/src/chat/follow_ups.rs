@@ -10,6 +10,7 @@ use tauri::AppHandle;
 use super::commands::emit_worktree_sessions_cache_invalidation;
 use super::storage::with_existing_metadata_mut;
 use super::types::FollowUp;
+use crate::http_server::EmitExt;
 
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -99,11 +100,20 @@ pub async fn edit_session_follow_ups(
     session_id: String,
     op: FollowUpOp,
 ) -> Result<Vec<FollowUp>, String> {
+    let is_add = matches!(op, FollowUpOp::Add { .. });
     let list = with_existing_metadata_mut(&app, &session_id, |metadata| {
         apply_follow_up_op(&mut metadata.follow_ups, op, now_ms())?;
         Ok::<_, String>(metadata.follow_ups.clone())
     })??;
     emit_worktree_sessions_cache_invalidation(&app, &worktree_id);
+    if is_add {
+        // Every client opens the follow-up popover of this session, so a note
+        // the agent or a graph request added is seen (MCP `add_follow_up`).
+        let _ = app.emit_all(
+            "follow-ups:added",
+            &serde_json::json!({ "sessionId": session_id, "worktreeId": worktree_id }),
+        );
+    }
     Ok(list)
 }
 

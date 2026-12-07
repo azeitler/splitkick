@@ -82,6 +82,7 @@ const RATE_LIMITED_TOOLS: &[&str] = &[
     "create_worktree",
     "create_worktree_from_existing_branch",
     "delete_worktree",
+    "edit_follow_up",
     "import_worktree",
     "init_project",
     "merge_pull_request",
@@ -522,7 +523,9 @@ fn tool_registry_session() -> Value {
         {"name":"set_session_model","description":"Persist the selected model (and optionally backend) on a Splitkick session without sending a message. Prefer this when switching models for later turns; pass model on send_chat_message for a one-shot override only. When backend is omitted, Splitkick infers it from the model id when possible (e.g. grok/*, gpt-*, cursor/*). Returns sessionId, model, backend.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string"},"model":{"type":"string","description":"Model id as used in Splitkick (e.g. claude-sonnet-4-6[1m], gpt-5.6-sol, grok/grok-4.6)."},"backend":{"type":"string","enum":["claude","codex","cursor","opencode","pi","commandcode","grok","kimi","antigravity"],"description":"Optional backend override. Inferred from model when omitted."}},"required":["sessionId","model"],"additionalProperties":false}},
         {"name":"rename_session","description":"Rename a Splitkick session. Omit sessionId to rename the calling session. A renamed session is never auto-named afterwards, so this also undoes a wrong auto-name. Returns sessionId and name.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string","description":"Session to rename. Defaults to the calling session."},"name":{"type":"string","description":"The new name."}},"required":["name"],"additionalProperties":false}},
         {"name":"set_session_status","description":"Set or clear the manual status on a Splitkick session. Use \"completed\" after you finish the work in the current session so it leaves Splitkick's unread/attention list. Omit sessionId to target the calling session. Live automatic states (running, waiting for input, plan approval, crashed) still take priority while the session is active; the manual status shows once the session goes idle. Sending a new message clears \"paused\" and \"review\" automatically. Pass status null to clear. Returns sessionId and status.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string","description":"Session to update. Defaults to the calling session."},"status":{"type":["string","null"],"enum":["idle","review","paused","completed","cancelled",null],"description":"Manual status to pin, or null to clear it."}},"required":["status"],"additionalProperties":false}},
-        {"name":"add_follow_up","description":"Add a note to the user's follow-up list of a Splitkick session: a short item the user may want to ask or do in a later turn (e.g. \"also check the tests\"). It is NOT sent to you and nothing runs; the user sees it next to the send button and decides later. Use it when you notice work that is out of scope for the current turn. Omit sessionId to target the calling session. Returns sessionId and the new followUp.","inputSchema":{"type":"object","properties":{"text":{"type":"string","minLength":1,"description":"The note, one short line."},"sessionId":{"type":"string","description":"Session whose list gets the note. Defaults to the calling session."}},"required":["text"],"additionalProperties":false}},
+        {"name":"add_follow_up","description":"Add a note to the user's follow-up list of a Splitkick session: a short item the user may want to ask or do in a later turn (e.g. \"also check the tests\"). It is NOT sent to you and nothing runs; the user sees it next to the send button and decides later. Use it when you notice work that is out of scope for the current turn. The user's follow-up popover opens to show the new note. Omit sessionId to target the calling session. Returns sessionId and the new followUp (its id is for edit_follow_up).","inputSchema":{"type":"object","properties":{"text":{"type":"string","minLength":1,"description":"The note, one short line."},"sessionId":{"type":"string","description":"Session whose list gets the note. Defaults to the calling session."}},"required":["text"],"additionalProperties":false}},
+        {"name":"list_follow_ups","description":"List the follow-up notes of a Splitkick session in the user's order: id, text, done, created_at (unix ms). Omit sessionId to read the calling session. Use the ids with edit_follow_up.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string","description":"Session to read. Defaults to the calling session."}},"additionalProperties":false}},
+        {"name":"edit_follow_up","description":"Change one follow-up note of a Splitkick session: new text, mark it done or not done, or remove it. Get the id from add_follow_up or list_follow_ups. Give at least one of text, done or remove. Omit sessionId to target the calling session. Returns sessionId and the changed followUp, or removed: true.","inputSchema":{"type":"object","properties":{"followUpId":{"type":"string","description":"Id of the note."},"sessionId":{"type":"string","description":"Session that holds the note. Defaults to the calling session."},"text":{"type":"string","minLength":1,"description":"New text, one short line."},"done":{"type":"boolean","description":"true marks the note done, false marks it open."},"remove":{"type":"boolean","description":"true deletes the note."}},"required":["followUpId"],"additionalProperties":false}},
         {"name":"set_session_label","description":"Set or clear the label of a Splitkick session. A session has one label; the sidebar row, the session tab, Home and the label filters show it. Omit sessionId to label the calling session. Without color, a label name that is already in use keeps its colour and a new name gets the default yellow. Pass clear true (or label null) to remove the label. Returns sessionId and label (null when cleared). For worktree labels use update_worktree_labels.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string","description":"Session to label. Defaults to the calling session."},"label":{"type":"object","properties":{"name":{"type":"string"},"color":{"type":"string","description":"Hex color like #3b82f6. Optional."}},"required":["name"],"additionalProperties":false},"clear":{"type":"boolean","description":"true removes the session's label."}},"additionalProperties":false}},
         {"name":"set_session_todo","description":"Mark a Splitkick session as To-Do for the user, or clear the mark. The To-Do list in the sidebar and on Home shows every marked session, newest mark first, until the user clears it. Use it when the user must come back to a session, e.g. to review your work (\"I marked this for you to review\"). Omit sessionId to target the calling session. Marking a marked session keeps its first time. Returns sessionId and todoAt (unix seconds, null when cleared).","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string","description":"Session to update. Defaults to the calling session."},"todo":{"type":"boolean","description":"true marks the session as To-Do, false clears the mark."}},"required":["todo"],"additionalProperties":false}},
         {"name":"create_schedule","description":"Schedule a prompt to run later or repeatedly in a Splitkick session, also when no window is open. Give `at` (ISO 8601 with offset, e.g. 2026-11-09T09:00:00+01:00) for one run, or `cron` (5 fields: minute hour day month weekday) for a repeating run. By default it runs in the calling session; pass sessionId for another session, or worktreeId to start a new session in that worktree for every run. The run uses the target session's settings and never a higher execution mode than the calling session (plan < build < yolo). A new schedule never replaces an existing one. A repeat adds no new prompt while its previous one is still queued. Returns the schedule, plus a `hint` when a `*/N` cron step does not divide the hour or day.","inputSchema":{"type":"object","properties":{"prompt":{"type":"string","minLength":1,"description":"The message the run sends."},"at":{"type":"string","description":"One-off time, ISO 8601 with offset. In the future."},"cron":{"type":"string","description":"Repeat rule, 5-field cron, e.g. \"0 9 * * 1-5\" for weekdays at 09:00."},"tz":{"type":"string","description":"IANA time zone for cron, e.g. Europe/Berlin. Default: the host's time zone."},"sessionId":{"type":"string","description":"Run in this session. Defaults to the calling session."},"worktreeId":{"type":"string","description":"Run in a new session in this worktree each time (instead of sessionId)."},"agent":{"type":"string","description":"Run in the current session of this named agent (name or id from list_agents), instead of sessionId or worktreeId. The schedule follows the agent when it is restarted in a fresh session."},"name":{"type":"string","description":"Optional short name shown in the Scheduled view."}},"required":["prompt"],"additionalProperties":false}},
@@ -1836,15 +1839,7 @@ async fn run_tool(
         }
         "add_follow_up" => {
             let text = require_nonempty_str(&args, "text")?;
-            let session_id = match optional_str(&args, "sessionId") {
-                Some(id) => id,
-                None => {
-                    if source == "anon" {
-                        return Err(no_current_context_error(source));
-                    }
-                    source.to_string()
-                }
-            };
+            let session_id = session_or_caller(&args, source)?;
             let (worktree_id, worktree_path) = resolve_session_worktree(app, &session_id)?;
             let list = dispatch_command(
                 app,
@@ -1862,6 +1857,64 @@ async fn run_tool(
             let follow_up = list
                 .as_array()
                 .and_then(|items| items.last())
+                .cloned()
+                .unwrap_or(Value::Null);
+            Ok(json!({
+                "sessionId": session_id,
+                "followUp": follow_up,
+            }))
+        }
+        "list_follow_ups" => {
+            let session_id = session_or_caller(&args, source)?;
+            let metadata = load_session_metadata(app, &session_id)?;
+            Ok(json!({
+                "sessionId": session_id,
+                "followUps": metadata.follow_ups,
+            }))
+        }
+        "edit_follow_up" => {
+            let follow_up_id = require_nonempty_str(&args, "followUpId")?;
+            let session_id = session_or_caller(&args, source)?;
+            let text = optional_str(&args, "text");
+            let done = args.get("done").and_then(Value::as_bool);
+            let remove = args.get("remove").and_then(Value::as_bool) == Some(true);
+            if !remove && text.is_none() && done.is_none() {
+                return Err(ToolError::invalid_params("give text, done or remove: true"));
+            }
+            let metadata = load_session_metadata(app, &session_id)?;
+            if !metadata.follow_ups.iter().any(|f| f.id == follow_up_id) {
+                return Err(ToolError::invalid_params(format!(
+                    "no follow-up {follow_up_id} in session {session_id}; call list_follow_ups for the ids"
+                )));
+            }
+            let worktree_path = resolve_worktree_path(app, &metadata.worktree_id)?;
+            let op = if remove {
+                json!({ "kind": "remove", "id": follow_up_id })
+            } else {
+                json!({ "kind": "update", "id": follow_up_id, "text": text, "done": done })
+            };
+            let list = dispatch_command(
+                app,
+                "edit_session_follow_ups",
+                json!({
+                    "sessionId": session_id.clone(),
+                    "worktreeId": metadata.worktree_id,
+                    "worktreePath": worktree_path,
+                    "op": op,
+                }),
+            )
+            .await
+            .map_err(ToolError::internal)?;
+            if remove {
+                return Ok(json!({ "sessionId": session_id, "removed": true }));
+            }
+            let follow_up = list
+                .as_array()
+                .and_then(|items| {
+                    items
+                        .iter()
+                        .find(|f| f.get("id").and_then(Value::as_str) == Some(&follow_up_id))
+                })
                 .cloned()
                 .unwrap_or(Value::Null);
             Ok(json!({
@@ -2949,6 +3002,15 @@ fn require_nonempty_str(args: &Value, key: &str) -> Result<String, ToolError> {
         )));
     }
     Ok(trimmed.to_string())
+}
+
+/// The `sessionId` argument, or the calling session when it is omitted.
+fn session_or_caller(args: &Value, source: &str) -> Result<String, ToolError> {
+    match optional_str(args, "sessionId") {
+        Some(id) => Ok(id),
+        None if source == "anon" => Err(no_current_context_error(source)),
+        None => Ok(source.to_string()),
+    }
 }
 
 fn optional_str(args: &Value, key: &str) -> Option<String> {
@@ -5070,11 +5132,18 @@ fn resolve_session_worktree(
     app: &AppHandle,
     session_id: &str,
 ) -> Result<(String, String), ToolError> {
-    let metadata = crate::chat::storage::load_metadata(app, session_id)
-        .map_err(|e| ToolError::internal(format!("load_metadata: {e}")))?
-        .ok_or_else(|| ToolError::invalid_params(format!("Unknown sessionId: {session_id}")))?;
+    let metadata = load_session_metadata(app, session_id)?;
     let worktree_path = resolve_worktree_path(app, &metadata.worktree_id)?;
     Ok((metadata.worktree_id, worktree_path))
+}
+
+fn load_session_metadata(
+    app: &AppHandle,
+    session_id: &str,
+) -> Result<crate::chat::types::SessionMetadata, ToolError> {
+    crate::chat::storage::load_metadata(app, session_id)
+        .map_err(|e| ToolError::internal(format!("load_metadata: {e}")))?
+        .ok_or_else(|| ToolError::invalid_params(format!("Unknown sessionId: {session_id}")))
 }
 
 /// The worktree's default "Session 1" when it can stand in for a new MCP
@@ -7029,6 +7098,81 @@ mod tests {
         assert_eq!(result["results"][0]["sessionId"], "tool-s1");
         assert_eq!(result["results"][0]["nameMatch"], json!(true));
         assert_eq!(result["results"][0]["link"], "splitkick://session/tool-s1");
+    }
+
+    #[test]
+    fn follow_up_tools_add_list_edit_and_remove() {
+        let (_temp, app) = tool_fixture();
+        crate::chat::storage::save_metadata(
+            &app,
+            &crate::chat::types::SessionMetadata::new(
+                "tool-s1".to_string(),
+                "tool-wt".to_string(),
+                "redirect notes".to_string(),
+                0,
+            ),
+        )
+        .unwrap();
+        let run = |name: &str, args: Value| {
+            // dispatch_command's future is larger than a debug test thread's 2 MB stack.
+            std::thread::scope(|scope| {
+                std::thread::Builder::new()
+                    .stack_size(32 * 1024 * 1024)
+                    .spawn_scoped(scope, || {
+                        tokio::runtime::Builder::new_current_thread()
+                            .enable_all()
+                            .build()
+                            .unwrap()
+                            .block_on(run_tool(&app, name, args, "tool-s1"))
+                    })
+                    .unwrap()
+                    .join()
+                    .unwrap()
+            })
+        };
+
+        let added = run("add_follow_up", json!({ "text": "check the tests" })).unwrap();
+        let id = added["followUp"]["id"].as_str().unwrap().to_string();
+
+        let listed = run("list_follow_ups", json!({})).unwrap();
+        assert_eq!(listed["followUps"][0]["id"], json!(id));
+        assert_eq!(listed["followUps"][0]["text"], "check the tests");
+
+        let edited = run(
+            "edit_follow_up",
+            json!({ "followUpId": id, "text": "check the e2e tests", "done": true }),
+        )
+        .unwrap();
+        assert_eq!(edited["followUp"]["text"], "check the e2e tests");
+        assert_eq!(edited["followUp"]["done"], true);
+
+        // Nothing to change, and an unknown id, are errors, not silent no-ops.
+        let empty = run("edit_follow_up", json!({ "followUpId": id })).unwrap_err();
+        assert_eq!(empty.code, -32602);
+        let unknown = run(
+            "edit_follow_up",
+            json!({ "followUpId": "nope", "done": true }),
+        )
+        .unwrap_err();
+        assert_eq!(unknown.code, -32602);
+
+        let removed = run(
+            "edit_follow_up",
+            json!({ "followUpId": id, "remove": true }),
+        )
+        .unwrap();
+        assert_eq!(removed["removed"], true);
+        let stored = crate::chat::storage::load_metadata(&app, "tool-s1")
+            .unwrap()
+            .unwrap();
+        assert!(stored.follow_ups.is_empty());
+
+        let tools = tool_registry();
+        let edit = find_tool(&tools, "edit_follow_up");
+        assert_eq!(edit["inputSchema"]["required"], json!(["followUpId"]));
+        assert!(RATE_LIMITED_TOOLS.contains(&"edit_follow_up"));
+        find_tool(&tools, "list_follow_ups");
+        assert!(!RATE_LIMITED_TOOLS.contains(&"list_follow_ups"));
     }
 
     #[test]

@@ -14,6 +14,7 @@ import {
   closeActiveTerminalTabForShortcut,
   findKeybindingAction,
   getTerminalShortcutWorktreeId,
+  handleFollowUpsAdded,
   handleRunEnvironmentStarted,
   isMenuEventFromPassedKey,
   isPlainSessionTerminalFocused,
@@ -282,6 +283,16 @@ describe('useMainWindowEventListeners terminal shortcuts', () => {
     const state = useTerminalStore.getState()
     expect(state.terminals['worktree-1']?.[0]?.id).toBe('run-from-mcp')
     expect(state.modalTerminalOpen['worktree-1']).toBe(true)
+  })
+
+  it('opens the follow-up popover of the session a follow-up was added to', () => {
+    useUIStore.setState({ followUpsOpenSessionIds: new Set() })
+
+    handleFollowUpsAdded({ sessionId: 'session-1' })
+
+    expect(useUIStore.getState().followUpsOpenSessionIds.has('session-1')).toBe(
+      true
+    )
   })
 
   it('maps Option+Cmd arrow shortcuts to medium chat scroll actions', () => {

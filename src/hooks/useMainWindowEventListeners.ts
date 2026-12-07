@@ -78,6 +78,11 @@ interface RunEnvironmentStartedEvent {
   command: string
 }
 
+/** A follow-up was added outside the panel: open the session's popover. */
+export function handleFollowUpsAdded(payload: { sessionId: string }) {
+  useUIStore.getState().setFollowUpsOpen(payload.sessionId, true)
+}
+
 export function handleRunEnvironmentStarted(
   payload: RunEnvironmentStartedEvent
 ): void {
@@ -1364,6 +1369,11 @@ export function useMainWindowEventListeners() {
           })
           // Silent failure - don't show toast to avoid interrupting workflow
         }),
+
+        // A follow-up was added (MCP add_follow_up, graph request): show it.
+        listen<{ sessionId: string }>('follow-ups:added', event =>
+          handleFollowUpsAdded(event.payload)
+        ),
 
         // A session moved to another worktree, from the UI or from MCP (#67).
         listen<SessionMovedEvent>('session:moved', event =>
