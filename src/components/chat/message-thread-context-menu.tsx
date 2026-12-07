@@ -2,8 +2,11 @@ import { useCallback, useContext, useState, type ReactElement } from 'react'
 import {
   Copy,
   ExternalLink,
+  File,
+  Folder,
   FolderOpen,
   GitFork,
+  Globe,
   ImageIcon,
   ImagePlus,
   ListTodo,
@@ -31,6 +34,11 @@ import { useFileReference } from '@/lib/file-reference'
 import { getFileManagerName } from '@/lib/platform'
 import { getFilename, splitFileRefSuffix } from '@/lib/path-utils'
 import { generateId } from '@/lib/uuid'
+import {
+  describeLocalPath,
+  describeWebLink,
+  type LinkDisplay,
+} from '@/lib/link-display'
 import { useChatStore } from '@/store/chat-store'
 import { useRevealPathInFileManager } from '@/services/projects'
 import { copyImage } from './ImageLightbox'
@@ -217,6 +225,18 @@ export function MessageThreadContextMenu({
       .then(() => toast.success('Copied to clipboard'))
       .catch(() => toast.error('Failed to copy'))
   }, [linkPath])
+  // The link at the top of the menu, so the user sees what the items act on.
+  const linkDisplay: LinkDisplay | null = isLocalFileLink
+    ? linkPath
+      ? describeLocalPath(linkPath, {
+          root: reference.root ?? rootPath,
+          isDir: linkIsFolder,
+        })
+      : null
+    : linkKind === 'web' && linkUrl
+      ? describeWebLink(linkUrl)
+      : null
+  const LinkIcon = linkKind === 'web' ? Globe : linkIsFolder ? Folder : File
   const canCopyMessage = Boolean(onCopyMessage || messageText.trim())
   const canCopySelection = selection.length > 0
   // The selected text, else the whole message. ChatWindow owns the list and
@@ -235,6 +255,35 @@ export function MessageThreadContextMenu({
         {children}
       </ContextMenuTrigger>
       <ContextMenuContent className="min-w-48">
+        {linkDisplay && (
+          <>
+            {/* Not an item: it takes no focus and no click. The folder part
+                is cut first, so the file name stays readable; the full link
+                shows on hover. */}
+            <div
+              data-testid="context-menu-link"
+              title={linkDisplay.full}
+              className="flex max-w-80 min-w-0 items-center gap-1.5 px-2 py-1.5 text-xs text-muted-foreground"
+            >
+              <LinkIcon className="size-3.5 shrink-0" aria-hidden="true" />
+              {linkDisplay.folder && (
+                <span
+                  data-testid="context-menu-link-folder"
+                  className="min-w-0 truncate"
+                >
+                  {linkDisplay.folder}
+                </span>
+              )}
+              <span
+                data-testid="context-menu-link-name"
+                className="max-w-[70%] shrink-0 truncate font-medium text-foreground"
+              >
+                {linkDisplay.name}
+              </span>
+            </div>
+            <ContextMenuSeparator />
+          </>
+        )}
         {canOpenInDefaultBrowser && (
           <ContextMenuItem onSelect={handleOpenInDefaultBrowser}>
             <ExternalLink className="h-4 w-4" />

@@ -626,6 +626,102 @@ describe('MessageThreadContextMenu — Reveal in the file manager', () => {
   })
 })
 
+describe('MessageThreadContextMenu — the link at the top', () => {
+  beforeEach(() => {
+    mocks.isLocalBackend.mockReturnValue(true)
+    mocks.invoke.mockReset()
+    useChatStore.setState({ activeWorktreePath: '/repo/wt' })
+  })
+
+  const header = () => screen.findByTestId('context-menu-link')
+
+  it('shows a web link without its scheme, the full URL on hover', async () => {
+    mocks.invoke.mockResolvedValue(undefined)
+    render(
+      <MessageThreadContextMenu messageText="Body">
+        <a href="https://example.com/docs/guide/setup.html">the guide</a>
+      </MessageThreadContextMenu>
+    )
+    fireEvent.contextMenu(screen.getByText('the guide'))
+
+    const row = await header()
+    expect(row).toHaveAttribute(
+      'title',
+      'https://example.com/docs/guide/setup.html'
+    )
+    expect(screen.getByTestId('context-menu-link-folder')).toHaveTextContent(
+      'example.com/docs/guide/'
+    )
+    expect(screen.getByTestId('context-menu-link-name')).toHaveTextContent(
+      'setup.html'
+    )
+    // It is a label, not something to click.
+    expect(row).not.toHaveAttribute('role', 'menuitem')
+    // It comes first.
+    const menu = screen.getByRole('menu')
+    expect(menu.firstElementChild).toBe(row)
+  })
+
+  it('shows a file in the project relative to it, the full path on hover', async () => {
+    const path = '/repo/wt/#Outbox/2026-12-07 Acme - Offer/Mail to Acme.md'
+    mocks.invoke.mockImplementation(async (command: string) =>
+      command === 'resolve_file_reference'
+        ? { path, candidates: [path], searched: true }
+        : undefined
+    )
+    render(
+      <MessageThreadContextMenu messageText="Body">
+        <a href="Mail%20to%20Acme.md">Mail to Acme.md</a>
+      </MessageThreadContextMenu>
+    )
+    fireEvent.contextMenu(screen.getByText('Mail to Acme.md'))
+
+    await waitFor(async () =>
+      expect(await header()).toHaveAttribute('title', path)
+    )
+    expect(screen.getByTestId('context-menu-link-folder')).toHaveTextContent(
+      '#Outbox/2026-12-07 Acme - Offer/'
+    )
+    expect(screen.getByTestId('context-menu-link-name')).toHaveTextContent(
+      'Mail to Acme.md'
+    )
+  })
+
+  it('marks a folder link as a folder', async () => {
+    const folder = '/repo/wt/#Outbox'
+    mocks.invoke.mockImplementation(async (command: string) =>
+      command === 'resolve_file_reference'
+        ? { path: folder, candidates: [folder], searched: false, isDir: true }
+        : undefined
+    )
+    render(
+      <MessageThreadContextMenu messageText="Body">
+        <a href="%23Outbox/">#Outbox/</a>
+      </MessageThreadContextMenu>
+    )
+    fireEvent.contextMenu(screen.getByText('#Outbox/'))
+
+    await waitFor(() =>
+      expect(screen.getByTestId('context-menu-link-name')).toHaveTextContent(
+        '#Outbox/'
+      )
+    )
+    expect(screen.queryByTestId('context-menu-link-folder')).toBeNull()
+  })
+
+  it('shows no link row when the click was not on a link', async () => {
+    render(
+      <MessageThreadContextMenu messageText="Body">
+        <p>plain text</p>
+      </MessageThreadContextMenu>
+    )
+    fireEvent.contextMenu(screen.getByText('plain text'))
+
+    await screen.findByRole('menu')
+    expect(screen.queryByTestId('context-menu-link')).toBeNull()
+  })
+})
+
 describe('MessageThreadContextMenu — Copy image', () => {
   beforeEach(() => {
     mocks.copyImageToClipboard.mockReset()

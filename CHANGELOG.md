@@ -15,6 +15,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   open, or remove it. When an agent or a graph request adds a follow-up, the
   follow-up popover of that session opens.
 
+### Changed
+
+- **The chat's right-click menu shows the link first.** A right-click on a
+  link in an answer shows the link at the top of the menu: a web address
+  without `https://`, a file in the project relative to it, a folder with a
+  trailing `/`. A long folder part is cut with "…" so the file name stays
+  readable, and hovering the row shows the full link.
+
 ### Fixed
 
 - **A folder whose name starts with # opens from an answer.** A path in code
