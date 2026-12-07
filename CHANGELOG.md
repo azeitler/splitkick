@@ -9,6 +9,12 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- **The search respects the safe areas of a phone.** The search dialog now
+  opens below the status bar or notch and ends above the home indicator. On
+  a turned phone it stays between the side insets, and all of it is on
+  screen. With the soft keyboard open, the list ends above the keyboard and
+  scrolls to its last row.
+
 - **The search finds message text on its first tab.** Text that only a message
   holds found nothing on the Quick tab: it said "No results found.", and the
   "Search messages" tab showed the count 0 until you opened it. A phone has

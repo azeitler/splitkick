@@ -1,4 +1,4 @@
-import { test, expect } from '../fixtures/tauri-mock'
+import { test, expect, MOD } from '../fixtures/tauri-mock'
 import {
   createProject,
   createSession,
@@ -168,4 +168,85 @@ test('the dialog and its rows stay inside the screen', async ({
   // Long snippets are cut, not scrolled sideways.
   const list = page.locator('[cmdk-list]')
   expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+})
+
+/**
+ * env(safe-area-inset-*) is 0 in a desktop browser, so the tests set the
+ * --safe-area-* variables the app reads (as mobile-viewer-safe-area.spec).
+ */
+async function setInsets(
+  page: import('@playwright/test').Page,
+  insets: { top: number; right: number; bottom: number; left: number },
+  extraCss = ''
+) {
+  // Close, set, open again: the dialog takes its place when it opens.
+  await page.keyboard.press('Escape')
+  await expect(page.locator('[cmdk-input]')).toHaveCount(0)
+  if (extraCss) await page.addStyleTag({ content: extraCss })
+  await page.addStyleTag({
+    content: `:root {
+      --safe-area-top: ${insets.top}px !important;
+      --safe-area-right: ${insets.right}px !important;
+      --safe-area-bottom: ${insets.bottom}px !important;
+      --safe-area-left: ${insets.left}px !important;
+    }`,
+  })
+  // A turned phone is wide enough for the desktop layout, which has no
+  // Search button in a tab bar.
+  const button = page.getByTestId('mobile-search-button')
+  if (await button.isVisible()) await button.tap()
+  else await page.keyboard.press(`${MOD}+k`)
+  await expect(page.locator('[cmdk-item]').first()).toBeVisible()
+  // The open animation scales the dialog for 200 ms.
+  await page.waitForTimeout(400)
+}
+
+test.describe('safe areas', () => {
+  test('portrait: below the notch and above the home indicator', async ({
+    mockPage: page,
+  }) => {
+    const insets = { top: 59, right: 0, bottom: 34, left: 0 }
+    await setInsets(page, insets)
+    // An empty query lists everything: the longest list there is.
+    await expect(page.locator('[cmdk-item]').first()).toBeVisible()
+
+    const dialog = (await page.getByRole('dialog').boundingBox())!
+    expect(dialog.y).toBeGreaterThanOrEqual(insets.top)
+    expect(dialog.y + dialog.height).toBeLessThanOrEqual(844 - insets.bottom)
+    await shot(page, 'mobile-search-safe-area-portrait')
+  })
+
+  test('landscape: between the side insets, and all of it on screen', async ({
+    mockPage: page,
+  }) => {
+    const insets = { top: 0, right: 59, bottom: 21, left: 59 }
+    await page.setViewportSize({ width: 844, height: 390 })
+    await setInsets(page, insets)
+    await expect(page.locator('[cmdk-item]').first()).toBeVisible()
+
+    const dialog = (await page.getByRole('dialog').boundingBox())!
+    expect(dialog.x).toBeGreaterThanOrEqual(insets.left)
+    expect(dialog.x + dialog.width).toBeLessThanOrEqual(844 - insets.right)
+    expect(dialog.y).toBeGreaterThanOrEqual(insets.top)
+    expect(dialog.y + dialog.height).toBeLessThanOrEqual(390 - insets.bottom)
+    await shot(page, 'mobile-search-safe-area-landscape')
+  })
+
+  // iOS does not shrink the page for the keyboard; the app reports the
+  // visible height in --app-height.
+  test('the list ends above the soft keyboard', async ({ mockPage: page }) => {
+    const insets = { top: 59, right: 0, bottom: 34, left: 0 }
+    await setInsets(page, insets, ':root { --app-height: 508px !important; }')
+    await expect(page.locator('[cmdk-item]').first()).toBeVisible()
+
+    const dialog = (await page.getByRole('dialog').boundingBox())!
+    expect(dialog.y).toBeGreaterThanOrEqual(insets.top)
+    expect(dialog.y + dialog.height).toBeLessThanOrEqual(508)
+    // The list still scrolls to its last row.
+    const list = page.locator('[cmdk-list]')
+    expect(await list.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(
+      true
+    )
+    await shot(page, 'mobile-search-safe-area-keyboard')
+  })
 })

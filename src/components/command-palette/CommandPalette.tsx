@@ -513,7 +513,9 @@ export function CommandPalette({
         onOpenChange={handleOpenChange}
         title="Command Palette"
         description="Type a command or search..."
-        className="top-4 translate-y-0 sm:top-[10vh] sm:max-w-2xl"
+        // Phone: below the status bar or notch, and between the side insets
+        // of a turned phone.
+        className="top-[max(1rem,calc(var(--safe-area-top)_+_0.5rem))] max-w-[calc(100%_-_2rem_-_var(--safe-area-left)_-_var(--safe-area-right))] translate-y-0 sm:top-[max(10vh,calc(var(--safe-area-top)_+_0.5rem))] sm:max-w-[min(42rem,calc(100%_-_2rem_-_var(--safe-area-left)_-_var(--safe-area-right)))]"
         disablePointerSelection
         // The search tabs go to the backend; every other tab filters loaded data.
         shouldFilter={!isSearchMode(mode)}
@@ -570,7 +572,11 @@ export function CommandPalette({
             </Kbd>
           )}
         </div>
-        <CommandList className="max-h-[70dvh] sm:max-h-[min(640px,65dvh)]">
+        {/* Phone: the list ends above the home indicator, and above the soft
+            keyboard (--app-height is the visible height in web access). The
+            11.5rem are the input, the two tab rows and the margins; a wide
+            screen (a turned phone too) has one tab row and its top offset. */}
+        <CommandList className="max-h-[calc(var(--app-height,100dvh)_-_var(--safe-area-top)_-_var(--safe-area-bottom)_-_11.5rem)] sm:max-h-[min(640px,65dvh,calc(var(--app-height,100dvh)_-_10vh_-_var(--safe-area-top)_-_var(--safe-area-bottom)_-_8rem))]">
           {mode === 'quick' && !(queryLongEnough && searchHits.length > 0) && (
             <CommandEmpty>
               {queryLongEnough && isSearching
