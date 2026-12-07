@@ -15,17 +15,17 @@ import {
  */
 
 const WORKTREE = '/tmp/e2e-spaced-links/.worktrees/notes'
-const FOLDER = `${WORKTREE}/Inbox/2026-12-07 Acme - Offer 42-A`
-const FOLDERS = [`${WORKTREE}/Inbox`, FOLDER]
+const FOLDER = `${WORKTREE}/#Inbox/2026-12-07 Acme - Offer 42-A`
+const FOLDERS = [`${WORKTREE}/#Inbox`, FOLDER]
 const FILES = [
   `${FOLDER}/Mail to Acme.md`,
   `${FOLDER}/Attachments/Appendix 1 - Signed form.pdf`,
 ]
 
 const REPLY = [
-  'I am preparing the draft in `Inbox/` now.',
+  'I am preparing the draft in `#Inbox/` now.',
   '',
-  'The draft is in `Inbox/2026-12-07 Acme - Offer 42-A/` and is ready.',
+  'The draft is in `#Inbox/2026-12-07 Acme - Offer 42-A/` and is ready.',
   '',
   '`Mail to Acme.md` (status DRAFT):',
   '',
@@ -108,18 +108,41 @@ test('names with spaces and dashes become links once found', async ({
     },
     { folders: FOLDERS, files: FILES, root: WORKTREE }
   )
+  await page.evaluate(async () => {
+    // Web Access on localhost, where the host may open the file manager.
+    const env = await import('/src/lib/environment.ts')
+    env.setNativeOpenAllowed(true)
+    const mock = (window as any).__JEAN_E2E_MOCK__
+    const opened: string[] = ((window as any).__opened = [])
+    mock.invokeHandlers.open_path_in_default_app = (args: { path: string }) => {
+      opened.push(args.path)
+      return null
+    }
+  })
 
   await activateWorktree(page, 'notes')
   const modal = page.getByTestId('session-chat-modal-swipe')
 
   for (const name of [
-    'Inbox/',
-    'Inbox/2026-12-07 Acme - Offer 42-A/',
+    '#Inbox/',
+    '#Inbox/2026-12-07 Acme - Offer 42-A/',
     'Mail to Acme.md',
     'Attachments/Appendix 1 - Signed form.pdf',
   ]) {
     await expect(modal.getByRole('link', { name, exact: true })).toBeVisible()
   }
+  // A `#` at the start is part of the folder name, not a jump mark on the
+  // page: the link is a folder link, and a click opens that folder.
+  const inbox = modal.getByRole('link', { name: '#Inbox/', exact: true })
+  await expect(inbox).toHaveAttribute('data-folder', '')
+  await expect(inbox).not.toHaveAttribute('href', /^#/)
+  const urlBefore = page.url()
+  await inbox.click()
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__opened as string[]))
+    .toEqual([`${WORKTREE}/#Inbox`])
+  expect(page.url()).toBe(urlBefore)
+
   // A command and words without an extension stay plain code, unasked.
   await expect(
     modal.getByRole('link', { name: 'git commit -m notes/draft.md' })

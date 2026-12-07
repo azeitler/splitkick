@@ -7,15 +7,12 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
-### Added
-
-- **Agents can read and edit follow-ups, and you see each new one.** Two new
-  MCP tools, `list_follow_ups` and `edit_follow_up`, let an agent read the
-  follow-up list of a session and change the text of a note, mark it done or
-  open, or remove it. When an agent or a graph request adds a follow-up, the
-  follow-up popover of that session opens.
-
 ### Fixed
+
+- **A folder whose name starts with # opens from an answer.** A path in code
+  such as `#Outbox/` did nothing when clicked and showed
+  `localhost://#Outbox/`: the app read the `#` as a jump mark on the page.
+  A `#` in a path in code is now part of the name, so the folder opens.
 
 - **Paths with dashes and spaces in their names become links.** In an
   answer, a path in code such as `Attachments/Appendix 1 - Signed form.pdf`,

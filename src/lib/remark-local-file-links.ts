@@ -188,8 +188,24 @@ export function pathLikeInlineCode(text: string): boolean {
   return !spaced || value.endsWith('/') || ENDS_IN_EXTENSION_RE.test(value)
 }
 
+/**
+ * The link target of a path guess. Inline code is literal, so a `#` in it is
+ * part of a name (`#Outbox/`), never a jump mark or a fragment, and a `%` is
+ * not an escape. As a raw target, `#Outbox/` was an anchor on the page: the
+ * link did nothing and showed `localhost://#Outbox/`. Encoded, every later
+ * step reads the name back (`toLocalReferencePath` decodes it).
+ */
+export function pathCandidateUrl(path: string): string {
+  return path.replace(/[%#?]/g, char => encodeURIComponent(char))
+}
+
 function linkTo(url: string, child: MdastNode, candidate = false): MdastNode {
-  const link: MdastNode = { type: 'link', url, title: null, children: [child] }
+  const link: MdastNode = {
+    type: 'link',
+    url: candidate ? pathCandidateUrl(url) : url,
+    title: null,
+    children: [child],
+  }
   if (candidate) link.data = { hProperties: { [PATH_CANDIDATE_PROPERTY]: '' } }
   return link
 }

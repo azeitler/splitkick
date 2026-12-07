@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { MdastNode } from './remark-fix-interrupted-lists'
+import { classifyChatLink, toLocalReferencePath } from './chat-links'
+import { buildFileReferenceCandidates } from './file-reference'
+import { splitFileRefSuffix } from './path-utils'
 import {
   PATH_CANDIDATE_PROPERTY,
   pathLikeInlineCode,
@@ -340,6 +343,29 @@ describe('remarkLocalFileLinks — path candidates in inline code', () => {
     expect(
       (link?.data as { hProperties?: Record<string, unknown> })?.hProperties
     ).toEqual({ [PATH_CANDIDATE_PROPERTY]: '' })
+  })
+
+  // `#Outbox/` is a folder name. As a raw link target it was an anchor on
+  // the page: the link did nothing and showed `localhost://#Outbox/`.
+  it('keeps a # in a path guess as part of the name', () => {
+    const nodes = run(paragraph({ type: 'inlineCode', value: '#Outbox/' }))
+    const url = nodes[0]?.url as string
+    expect(url).toBe('%23Outbox/')
+    expect(classifyChatLink(url)).toBe('file')
+    expect(toLocalReferencePath(splitFileRefSuffix(url)[0])).toBe('#Outbox/')
+    expect(
+      buildFileReferenceCandidates(url, { roots: ['/repo'], knownPaths: [] })
+    ).toEqual(['/repo/#Outbox/'])
+  })
+
+  it('keeps a # and a % inside a longer path guess', () => {
+    const value = '#Inbox/Plan 100% - v2#3/notes.md'
+    const nodes = run(paragraph({ type: 'inlineCode', value }))
+    const url = nodes[0]?.url as string
+    // A Markdown file opens in the page viewer; the # stays in its name.
+    expect(classifyChatLink(url)).toBe('page')
+    expect(splitFileRefSuffix(url)[1]).toBe('')
+    expect(toLocalReferencePath(splitFileRefSuffix(url)[0])).toBe(value)
   })
 
   it('keeps a browsable file a plain link, not a candidate', () => {
