@@ -145,6 +145,13 @@ const ENDS_IN_EXTENSION_RE = /\.\p{L}[\p{L}\p{N}]{0,9}$/u
 // digit or `_`, so `.env` and `...` are not taken.
 const BARE_FILE_NAME_RE =
   /^[\p{L}\p{N}_][\p{L}\p{N}_.@+-]*\.\p{L}[\p{L}\p{N}]{0,9}$/u
+// A file name with spaces, no folder: `Meeting notes.md`, `Offer 2 - final.pdf`.
+// Same start and extension as above; words are split by single spaces.
+const SPACED_FILE_NAME_RE =
+  /^[\p{L}\p{N}_][\p{L}\p{N}_.@+()&-]*(?: [\p{L}\p{N}_.@+()&-]+)+\.\p{L}[\p{L}\p{N}]{0,9}$/u
+// A command flag after a space: ` -m`, ` --force`. A dash between words
+// (` - `, as in `Offer 2 - final.pdf`) is part of a name, not a flag.
+const COMMAND_FLAG_RE = / --?[\p{L}]/u
 
 /**
  * Whether inline code is clearly a path (folder or file), and so worth
@@ -154,10 +161,12 @@ const BARE_FILE_NAME_RE =
  * - Relative: holds a `/` and a letter (`src/lib/`), so `1/2` is not one.
  * - A bare file name with an extension (`lib.rs`).
  * - Spaces are allowed, because folder and file names hold them
- *   (`PV Anlage/Materialliste.md`). A command (`open out/report.html`) looks
- *   the same, but it names no path on disk, so it never becomes a link. To
- *   keep such lookups rare: single spaces only, no ` -` (a command flag), and
- *   a relative path with a space must end in an extension or a `/`.
+ *   (`PV Anlage/Materialliste.md`, `Offer 2 - final.pdf`). A command
+ *   (`open out/report.html`) looks the same, but it names no path on disk,
+ *   so it never becomes a link. To keep such lookups rare: single spaces
+ *   only, no command flag (` -m`, ` --force`; a ` - ` between words is
+ *   fine), and a relative path or file name with a space must end in an
+ *   extension (a path may also end in `/`).
  *
  * URL schemes and glob or shell characters rule it out. A candidate is only
  * a guess: the link appears once the path exists.
@@ -166,13 +175,15 @@ export function pathLikeInlineCode(text: string): boolean {
   const value = text.trim()
   if (!value || value.length > 1024) return false
   const spaced = / /.test(value)
-  if (/[^\S ]| {2}| -/.test(value)) return false
+  if (/[^\S ]| {2}/.test(value) || COMMAND_FLAG_RE.test(value)) return false
   if (/^[A-Za-z]:[\\/]./.test(value)) return !/[*?<>|"`{},;=$!]/.test(value)
   if (/^[a-z][a-z\d+.-]*:/i.test(value) || value.includes('://')) return false
   if (NOT_A_PATH_RE.test(value)) return false
   if (value.startsWith('//')) return false
   if (/^(?:\/|~\/|\.{1,2}\/)./.test(value)) return true
   if (!spaced && BARE_FILE_NAME_RE.test(value)) return true
+  if (spaced && !value.includes('/') && SPACED_FILE_NAME_RE.test(value))
+    return true
   if (!value.includes('/') || !/\p{L}/u.test(value)) return false
   return !spaced || value.endsWith('/') || ENDS_IN_EXTENSION_RE.test(value)
 }

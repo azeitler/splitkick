@@ -14797,6 +14797,43 @@ mod tests {
         assert!(checked[CHECK_PATHS_MAX..].iter().all(|c| !c.exists));
     }
 
+    /// An answer names a folder, then files inside it by their short names:
+    /// `Inbox/2026-12-07 Acme - Offer/`, then `Mail to Acme.md` and
+    /// `Attachments/Appendix 1 - Signed form.pdf`. Neither short name is a
+    /// root join; the search below the root finds both, spaces and dashes in
+    /// the names included.
+    #[tokio::test]
+    async fn resolve_file_reference_finds_names_with_spaces_inside_a_named_folder() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let root = dir.path();
+        let folder = root.join("Inbox/2026-12-07 Acme - Offer 42-A");
+        std::fs::create_dir_all(folder.join("Attachments")).expect("folder");
+        std::fs::write(folder.join("Mail to Acme.md"), "x\n").expect("mail");
+        std::fs::write(
+            folder.join("Attachments/Appendix 1 - Signed form.pdf"),
+            "x\n",
+        )
+        .expect("pdf");
+        let search_root = Some(root.to_string_lossy().to_string());
+
+        for (reference, expected) in [
+            ("Inbox/2026-12-07 Acme - Offer 42-A/", folder.clone()),
+            ("Mail to Acme.md", folder.join("Mail to Acme.md")),
+            (
+                "Attachments/Appendix 1 - Signed form.pdf",
+                folder.join("Attachments/Appendix 1 - Signed form.pdf"),
+            ),
+        ] {
+            // The frontend's root join, which misses for the short names.
+            let candidate = root.join(reference).to_string_lossy().to_string();
+            let resolved =
+                resolve_file_reference(reference.to_string(), vec![candidate], search_root.clone())
+                    .await
+                    .expect("resolve");
+            assert_eq!(resolved.path, Some(native(expected)), "{reference}");
+        }
+    }
+
     #[tokio::test]
     async fn resolve_file_reference_resolves_a_parent_relative_root_join() {
         let dir = tempfile::tempdir().expect("temp dir");

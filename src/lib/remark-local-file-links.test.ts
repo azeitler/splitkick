@@ -288,6 +288,12 @@ describe('pathLikeInlineCode', () => {
     'PV Plan Haus 2/Materialliste.md',
     '07_Ausführung/Elektro/Elektrokonzept Haus 2.html',
     'PV Plan Haus 2/',
+    // A dash between words is part of a name (issue: these stayed plain).
+    '#Inbox/2026-12-07 Acme - Offer 42-A/',
+    'Attachments/Appendix 1 - Signed form.pdf',
+    // A file name with spaces, in the folder named just before.
+    'Mail to Acme.md',
+    'Offer (draft) & notes.docx',
   ])('takes %s as a path', value => {
     expect(pathLikeInlineCode(value)).toBe(true)
   })
@@ -301,6 +307,12 @@ describe('pathLikeInlineCode', () => {
     'run tests now',
     'see docs/api',
     'git commit -m foo/bar.md',
+    'git push --force origin/main.md',
+    'rm -rf build/out.md',
+    // Words with spaces but no extension, or a command around a file name.
+    'Mail to Acme',
+    'npm run build -- --watch',
+    'see  notes.md',
     'curl http://localhost:5174/',
     'a  b/c.md',
     'a\tb/c.md',

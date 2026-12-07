@@ -9,6 +9,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- **Paths with dashes and spaces in their names become links.** In an
+  answer, a path in code such as `Attachments/Appendix 1 - Signed form.pdf`,
+  a folder such as `Inbox/2026-12-07 Acme - Offer/`, or a file name with
+  spaces such as `Mail to Acme.md` stayed plain text. A dash between words
+  was taken for a command flag, and a file name with spaces was not taken
+  at all. Now they become links when the file exists, also when the answer
+  names the file inside a folder it named before. A command flag (`-m`,
+  `--force`) still keeps code plain.
+
 - **The search respects the safe areas of a phone.** The search dialog now
   opens below the status bar or notch and ends above the home indicator. On
   a turned phone it stays between the side insets, and all of it is on
