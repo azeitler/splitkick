@@ -7,6 +7,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- **Agents can read and edit follow-ups, and you see each new one.** Two new
+  MCP tools, `list_follow_ups` and `edit_follow_up`, let an agent read the
+  follow-up list of a session and change the text of a note, mark it done or
+  open, or remove it. When an agent or a graph request adds a follow-up, the
+  follow-up popover of that session opens.
+
 ### Fixed
 
 - **A folder whose name starts with # opens from an answer.** A path in code
