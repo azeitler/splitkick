@@ -9,6 +9,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- **Prompts from another device show who sent them.** When a remote window or
+  browser connects straight to this machine over Tailscale, each prompt it
+  sends gets a small label with the Tailscale user and device (for a tagged
+  device: the device and its tags). Splitkick asks the local Tailscale client
+  (`tailscale whois`) about the connection's address, so a client cannot set
+  the label itself. Prompts typed on the host, and prompts that come through
+  `tailscale serve` or Cloudflare, have no label. The labels show only when
+  the prompts of a session come from more than one sender.
+
 - **Agents can read and edit follow-ups, and you see each new one.** Two new
   MCP tools, `list_follow_ups` and `edit_follow_up`, let an agent read the
   follow-up list of a session and change the text of a note, mark it done or

@@ -6,6 +6,7 @@ import type {
   ReviewFinding,
 } from '@/types/chat'
 import { MessageItem } from './MessageItem'
+import { hasMultipleSenders } from './SentByLabel'
 import { getProviderChangeBeforeMessage } from './message-settings-labels'
 import { ProviderChangeSeparator } from './ProviderChangeSeparator'
 import { getAssistantDurationMs } from './time-utils'
@@ -98,6 +99,9 @@ export const MessageList = memo(function MessageList({
   const getMessages = useCallback(() => messagesRef.current, [])
 
   // Pre-compute hasFollowUpMessage for all messages in O(n) instead of O(n²)
+  // Label the sender only when prompts come from several senders.
+  const showSentBy = useMemo(() => hasMultipleSenders(messages), [messages])
+
   const hasFollowUpMap = useMemo(() => {
     const map = new Map<number, boolean>()
     let foundUserMessage = false
@@ -145,6 +149,7 @@ export const MessageList = memo(function MessageList({
             )}
             <MessageItem
               message={message}
+              showSentBy={showSentBy}
               getMessages={getMessages}
               messageIndex={index}
               totalMessages={totalMessages}

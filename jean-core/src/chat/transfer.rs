@@ -537,6 +537,7 @@ mod tests {
 
     fn run(run_id: &str, status: RunStatus, user_message: &str) -> RunEntry {
         RunEntry {
+            sent_by: None,
             run_id: run_id.to_string(),
             user_message_id: format!("u-{run_id}"),
             user_message: user_message.to_string(),

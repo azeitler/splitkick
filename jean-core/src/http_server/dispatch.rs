@@ -1841,6 +1841,8 @@ pub async fn dispatch_command(
                 field_opt(&args, "customProfileName", "custom_profile_name")?;
             let backend: Option<String> = field_opt(&args, "backend", "backend")?;
             let include_recap: Option<bool> = field_opt(&args, "includeRecap", "include_recap")?;
+            // From the connection, never from `args`: a client cannot set it.
+            let sent_by = super::sender::current_sent_by().await;
             let result = crate::chat::send_chat_message(
                 app.clone(),
                 session_id,
@@ -1859,6 +1861,7 @@ pub async fn dispatch_command(
                 custom_profile_name,
                 backend,
                 include_recap,
+                sent_by,
             )
             .await?;
             to_value(result)

@@ -468,6 +468,7 @@ pub(crate) fn parse_pi_run_to_message(
 ) -> Result<ChatMessage, String> {
     let response = parse_pi_json_stream_inner(&lines.join("\n"));
     Ok(ChatMessage {
+        sent_by: None,
         id: run
             .assistant_message_id
             .clone()
@@ -1772,6 +1773,7 @@ mod tests {
     #[test]
     fn parses_pi_run_log_to_chat_message_with_tool_calls() {
         let run = RunEntry {
+            sent_by: None,
             run_id: "run-pi".to_string(),
             user_message_id: "user-pi".to_string(),
             user_message: "list files".to_string(),

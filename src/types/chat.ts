@@ -184,6 +184,23 @@ export interface ChatMessage {
   recovered?: boolean
   /** Token usage for this message (assistant messages only) */
   usage?: UsageData
+  /** Who sent this message from a remote client (user messages only) */
+  sent_by?: SentBy
+}
+
+/**
+ * The Tailscale identity of the remote client that sent a prompt. Set by the
+ * server from `tailscale whois` on a direct tailnet connection, never by a
+ * client. Absent: sent on the host, or the sender is unknown.
+ */
+export interface SentBy {
+  /** Tailscale login, e.g. `alice@example.com`. Absent for a tagged device. */
+  login?: string
+  display_name?: string
+  /** Device (Tailscale node) name */
+  device: string
+  /** ACL tags of a tagged device, e.g. `tag:server` */
+  tags?: string[]
 }
 
 // ============================================================================

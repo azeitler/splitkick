@@ -2,6 +2,7 @@ use axum::extract::ws::{Message, WebSocket};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::net::IpAddr;
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use tokio::sync::{broadcast, mpsc};
@@ -66,8 +67,9 @@ async fn dispatch_invoke_response(
     id: String,
     command: String,
     args: Value,
+    peer: Option<IpAddr>,
 ) -> InvokeResponse {
-    match dispatch_command(&app, &command, args).await {
+    match super::sender::with_peer(peer, dispatch_command(&app, &command, args)).await {
         Ok(data) => InvokeResponse {
             msg_type: "response".to_string(),
             id,
@@ -90,6 +92,7 @@ fn spawn_dispatch_response(
     args: Value,
     tx: mpsc::UnboundedSender<Message>,
     compression: WsCompression,
+    peer: Option<IpAddr>,
 ) {
     // Every command runs on the blocking pool. Most dispatch targets are
     // `async fn`s that still do synchronous work: git/CLI processes, file I/O,
@@ -98,7 +101,8 @@ fn spawn_dispatch_response(
     // connecting) blocks every tokio worker, and the WebSocket loop stops
     // sending heartbeats and responses until the burst drains.
     tokio::task::spawn_blocking(move || {
-        let resp = tauri::async_runtime::block_on(dispatch_invoke_response(app, id, command, args));
+        let resp =
+            tauri::async_runtime::block_on(dispatch_invoke_response(app, id, command, args, peer));
         if let Ok(json) = serde_json::to_string(&resp) {
             let _ = tx.send(encode_response(json, compression));
         }
@@ -119,6 +123,7 @@ fn spawn_ordered_dispatch_response(
     tx: mpsc::UnboundedSender<Message>,
     previous: Option<tokio::task::JoinHandle<()>>,
     compression: WsCompression,
+    peer: Option<IpAddr>,
 ) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         if let Some(previous) = previous {
@@ -126,7 +131,7 @@ fn spawn_ordered_dispatch_response(
             // input forever — continue the chain regardless of join outcome.
             let _ = previous.await;
         }
-        let resp = dispatch_invoke_response(app, id, command, args).await;
+        let resp = dispatch_invoke_response(app, id, command, args, peer).await;
         if let Ok(json) = serde_json::to_string(&resp) {
             let _ = tx.send(encode_response(json, compression));
         }
@@ -143,6 +148,7 @@ fn dispatch_client_invoke(
     resp_tx: &mpsc::UnboundedSender<Message>,
     ordered_tail: &mut Option<tokio::task::JoinHandle<()>>,
     compression: WsCompression,
+    peer: Option<IpAddr>,
 ) {
     if command_must_run_in_ws_order(&command) {
         *ordered_tail = Some(spawn_ordered_dispatch_response(
@@ -153,9 +159,18 @@ fn dispatch_client_invoke(
             resp_tx.clone(),
             ordered_tail.take(),
             compression,
+            peer,
         ));
     } else {
-        spawn_dispatch_response(app.clone(), id, command, args, resp_tx.clone(), compression);
+        spawn_dispatch_response(
+            app.clone(),
+            id,
+            command,
+            args,
+            resp_tx.clone(),
+            compression,
+            peer,
+        );
     }
 }
 
@@ -269,6 +284,7 @@ pub async fn handle_ws_connection(
     app: AppHandle,
     mut event_rx: broadcast::Receiver<WsEvent>,
     compression: WsCompression,
+    peer: Option<IpAddr>,
 ) {
     let (mut ws_tx, mut ws_rx) = socket.split();
 
@@ -320,6 +336,7 @@ pub async fn handle_ws_connection(
                                     &resp_tx,
                                     &mut ordered_dispatch_tail,
                                     compression,
+                                    peer,
                                 );
                             }
                             Ok(WsClientMessage::TerminalReplay { terminal_id, last_seq }) => {
@@ -345,6 +362,7 @@ pub async fn handle_ws_connection(
                                             &resp_tx,
                                             &mut ordered_dispatch_tail,
                                             compression,
+                                            peer,
                                         );
                                     }
                                     Err(_) => {

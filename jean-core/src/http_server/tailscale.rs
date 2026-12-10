@@ -31,6 +31,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::AppHandle;
 
+use crate::chat::types::SentBy;
 use crate::platform::{find_cli_in_host_path, silent_command};
 
 /// Generous: a cold app binary on a loaded machine can take seconds. The
@@ -532,6 +533,62 @@ async fn web_access_port(app: &AppHandle) -> u16 {
         .unwrap_or(crate::brand::DEFAULT_HTTP_PORT)
 }
 
+/// Who owns a tailnet address: `tailscale whois --json <ip>`.
+///
+/// `Ok(None)` when the CLI answered but named no device. Runs the CLI
+/// synchronously; call it from a blocking thread.
+pub fn whois(ip: std::net::IpAddr, timeout: Duration) -> Result<Option<SentBy>, String> {
+    let binary = tailscale_binary().ok_or("Tailscale CLI not found")?;
+    let ip = ip.to_string();
+    let run = run_with_timeout(&binary, &["whois", "--json", &ip], timeout)
+        .map_err(|f| format!("{}: {}", f.cause, f.error))?;
+    if run.code != Some(0) {
+        return Err(format!("exit {:?}: {}", run.code, run.stderr.trim()));
+    }
+    Ok(parse_whois(&run.stdout))
+}
+
+/// Parse `tailscale whois --json` (`apitype.WhoIsResponse`: `Node`,
+/// `UserProfile`, `CapMap`). A tagged device has `Node.Tags` and the
+/// placeholder login `tagged-devices`; it gets no user, only device and tags.
+/// https://pkg.go.dev/tailscale.com/client/tailscale/apitype#WhoIsResponse
+fn parse_whois(json: &str) -> Option<SentBy> {
+    let value: Value = serde_json::from_str(json).ok()?;
+    let node = value.get("Node")?;
+    let text = |v: Option<&Value>| {
+        v.and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    };
+    // `ComputedName` is the short MagicDNS name; `Name` is the FQDN.
+    let device = text(node.get("ComputedName"))
+        .or_else(|| text(node.get("Name")).and_then(|n| n.split('.').next().map(str::to_string)))
+        .or_else(|| text(node.get("Hostinfo").and_then(|h| h.get("Hostname"))))?;
+    let tags: Vec<String> = node
+        .get("Tags")
+        .and_then(Value::as_array)
+        .map(|tags| tags.iter().filter_map(|t| text(Some(t))).collect())
+        .unwrap_or_default();
+    let profile = value.get("UserProfile");
+    let login = text(profile.and_then(|p| p.get("LoginName")));
+    let tagged = !tags.is_empty() || login.as_deref() == Some("tagged-devices");
+    if tagged {
+        return Some(SentBy {
+            login: None,
+            display_name: None,
+            device,
+            tags,
+        });
+    }
+    Some(SentBy {
+        login,
+        display_name: text(profile.and_then(|p| p.get("DisplayName"))),
+        device,
+        tags,
+    })
+}
+
 pub async fn get_tailscale_info(app: AppHandle) -> TailscaleInfo {
     let port = web_access_port(&app).await;
     tokio::task::spawn_blocking(move || detect(port))
@@ -545,6 +602,53 @@ pub async fn get_tailscale_info(app: AppHandle) -> TailscaleInfo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_whois_for_a_user() {
+        let json = r#"{
+            "Node": {"Name": "laptop.tail1234.ts.net.", "ComputedName": "laptop",
+                     "Hostinfo": {"OS": "macOS", "Hostname": "Laptop"}},
+            "UserProfile": {"ID": 1, "LoginName": "alice@example.com",
+                            "DisplayName": "Alice Example", "ProfilePicURL": ""},
+            "CapMap": {}
+        }"#;
+        assert_eq!(
+            parse_whois(json),
+            Some(SentBy {
+                login: Some("alice@example.com".to_string()),
+                display_name: Some("Alice Example".to_string()),
+                device: "laptop".to_string(),
+                tags: vec![],
+            })
+        );
+    }
+
+    #[test]
+    fn parses_whois_for_a_tagged_device() {
+        let json = r#"{
+            "Node": {"Name": "build-box.tail1234.ts.net.", "Tags": ["tag:server", "tag:ci"]},
+            "UserProfile": {"ID": 2, "LoginName": "tagged-devices", "DisplayName": "Tagged Devices"}
+        }"#;
+        assert_eq!(
+            parse_whois(json),
+            Some(SentBy {
+                login: None,
+                display_name: None,
+                device: "build-box".to_string(),
+                tags: vec!["tag:server".to_string(), "tag:ci".to_string()],
+            })
+        );
+    }
+
+    #[test]
+    fn whois_without_a_device_is_none() {
+        assert_eq!(parse_whois("not json"), None);
+        assert_eq!(
+            parse_whois(r#"{"UserProfile": {"LoginName": "a@example.com"}}"#),
+            None
+        );
+        assert_eq!(parse_whois(r#"{"Node": {}}"#), None);
+    }
 
     const RUNNING: &str = r#"{
         "BackendState": "Running",

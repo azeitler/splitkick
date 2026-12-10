@@ -32,6 +32,7 @@ import {
   normalizeQuestionMultipleField,
 } from '@/types/chat'
 import { MessageItem } from './MessageItem'
+import { hasMultipleSenders } from './SentByLabel'
 import { getProviderChangeBeforeMessage } from './message-settings-labels'
 import { ProviderChangeSeparator } from './ProviderChangeSeparator'
 import { EditedFilesDisplay } from './EditedFilesDisplay'
@@ -763,6 +764,9 @@ export const CompactMessageList = memo(
       const lastIndex = messages.length - 1
       const hasHiddenPrompts = hiddenPromptCount > 0 && !!onRevealOlderPrompts
 
+      // Label the sender only when prompts come from several senders.
+      const showSentBy = useMemo(() => hasMultipleSenders(messages), [messages])
+
       const hasFollowUpMap = useMemo(() => {
         const map = new Map<number, boolean>()
         let foundUserMessage = false
@@ -931,6 +935,7 @@ export const CompactMessageList = memo(
         ) => (
           <MessageItem
             message={item.message}
+            showSentBy={showSentBy}
             getMessages={getMessages}
             messageIndex={item.globalIndex}
             totalMessages={totalMessages}
@@ -1000,6 +1005,7 @@ export const CompactMessageList = memo(
           isFindingFixed,
           onCopyToInput,
           hideApproveButtons,
+          showSentBy,
         ]
       )
 

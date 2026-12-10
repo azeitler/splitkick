@@ -246,6 +246,7 @@ pub(crate) fn format_handoff_history_from_runs(runs: &[RunEntry], max_chars: usi
         let user_text = run.user_message.trim();
         if !user_text.is_empty() {
             pseudo_messages.push(ChatMessage {
+                sent_by: None,
                 id: run.user_message_id.clone(),
                 session_id: String::new(),
                 role: MessageRole::User,
@@ -276,6 +277,7 @@ pub(crate) fn format_handoff_history_from_runs(runs: &[RunEntry], max_chars: usi
                 RunStatus::Resumable => "resumable",
             };
             pseudo_messages.push(ChatMessage {
+                sent_by: None,
                 id: format!("handoff-assistant-{idx}"),
                 session_id: String::new(),
                 role: MessageRole::Assistant,
@@ -532,6 +534,7 @@ mod tests {
 
     fn message(role: MessageRole, content: &str, timestamp: u64) -> ChatMessage {
         ChatMessage {
+            sent_by: None,
             id: format!("{timestamp}"),
             session_id: "session-1".to_string(),
             role,
@@ -613,6 +616,7 @@ mod tests {
     fn formats_handoff_history_from_runs_includes_user_turns() {
         let runs = vec![
             RunEntry {
+                sent_by: None,
                 run_id: "run-1".to_string(),
                 user_message_id: "user-1".to_string(),
                 user_message: "first user task".to_string(),
@@ -642,6 +646,7 @@ mod tests {
                 run_error: None,
             },
             RunEntry {
+                sent_by: None,
                 run_id: "run-2".to_string(),
                 user_message_id: "user-2".to_string(),
                 user_message: "second user task".to_string(),
@@ -718,6 +723,7 @@ mod tests {
     #[test]
     fn infers_previous_backend_from_legacy_run_resume_fields() {
         let metadata = metadata_with_legacy_run(RunEntry {
+            sent_by: None,
             run_id: "run-1".to_string(),
             user_message_id: "user-1".to_string(),
             user_message: "hello".to_string(),
@@ -781,6 +787,7 @@ mod tests {
     #[test]
     fn tracks_latest_completed_claude_custom_profile() {
         let mut metadata = metadata_with_legacy_run(RunEntry {
+            sent_by: None,
             run_id: "run-1".to_string(),
             user_message_id: "user-1".to_string(),
             user_message: "hi".to_string(),
@@ -810,6 +817,7 @@ mod tests {
             run_error: None,
         });
         metadata.runs.push(RunEntry {
+            sent_by: None,
             run_id: "run-2".to_string(),
             user_message_id: "user-2".to_string(),
             user_message: "hi".to_string(),

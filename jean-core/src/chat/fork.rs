@@ -518,6 +518,7 @@ mod tests {
 
     fn run(run_id: &str, user_message_id: &str, assistant_message_id: Option<&str>) -> RunEntry {
         RunEntry {
+            sent_by: None,
             run_id: run_id.to_string(),
             user_message_id: user_message_id.to_string(),
             user_message: format!("prompt for {run_id}"),

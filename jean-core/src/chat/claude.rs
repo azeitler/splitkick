@@ -4147,6 +4147,7 @@ mod tests {
         use crate::chat::types::{Backend, RunEntry, RunStatus};
 
         RunEntry {
+            sent_by: None,
             run_id: "run-issue-32".to_string(),
             user_message_id: "user-issue-32".to_string(),
             user_message: "commit this".to_string(),

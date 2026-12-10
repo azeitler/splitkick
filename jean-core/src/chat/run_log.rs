@@ -435,6 +435,7 @@ pub fn start_run(
     effort_level: Option<&str>,
     backend: Option<Backend>,
     custom_profile_name: Option<&str>,
+    sent_by: Option<crate::chat::types::SentBy>,
 ) -> Result<RunLogWriter, String> {
     let run_id = Uuid::new_v4().to_string();
     let now = now_timestamp();
@@ -498,6 +499,7 @@ pub fn start_run(
         checkpoint_id: None,
         limit_hit: None,
         run_error: None,
+        sent_by,
     };
 
     with_metadata_mut(
@@ -1166,6 +1168,7 @@ pub fn parse_run_to_message(lines: &[String], run: &RunEntry) -> Result<ChatMess
     }
 
     Ok(ChatMessage {
+        sent_by: None,
         id: run
             .assistant_message_id
             .clone()
@@ -1502,6 +1505,7 @@ fn load_session_messages_inner(
             effort_level: run.effort_level.clone(),
             recovered: false,
             usage: None, // User messages don't have token usage
+            sent_by: run.sent_by.clone(),
         });
 
         // Add assistant message for every run that should render assistant output.
@@ -1519,6 +1523,7 @@ fn load_session_messages_inner(
                         run.run_id
                     );
                     let mut placeholder = ChatMessage {
+                        sent_by: None,
                         id: run
                             .assistant_message_id
                             .clone()
@@ -1574,6 +1579,7 @@ fn load_session_messages_inner(
                         run.run_id
                     );
                     ChatMessage {
+                        sent_by: None,
                         id: run
                             .assistant_message_id
                             .clone()
@@ -1705,6 +1711,7 @@ mod tests {
             None,
             Some(Backend::Claude),
             None,
+            None,
         )
         .unwrap();
     }
@@ -1734,6 +1741,42 @@ mod tests {
         drop(claim);
         recover_incomplete_runs(&app).unwrap();
         assert_eq!(run_status(&app, session_id), RunStatus::Crashed);
+    }
+
+    /// The sender of a remote prompt is saved on the run and comes back on
+    /// the user message, so every client sees who sent it.
+    #[test]
+    fn user_message_keeps_its_sender() {
+        let temp = tempfile::tempdir().unwrap();
+        let app = RuntimeContext::new(temp.path().into(), temp.path().into()).unwrap();
+        let session_id = "session-sent-by";
+        let sender = crate::chat::types::SentBy {
+            login: Some("alice@example.com".to_string()),
+            display_name: Some("Alice Example".to_string()),
+            device: "laptop".to_string(),
+            tags: vec![],
+        };
+        start_run(
+            &app,
+            session_id,
+            "worktree-1",
+            "Starting",
+            0,
+            "user-1",
+            "go",
+            None,
+            None,
+            None,
+            None,
+            Some(Backend::Claude),
+            None,
+            Some(sender.clone()),
+        )
+        .unwrap();
+
+        let messages = load_session_messages(&app, session_id).unwrap();
+        let user = messages.iter().find(|m| m.id == "user-1").unwrap();
+        assert_eq!(user.sent_by.as_ref(), Some(&sender));
     }
 
     const OPEN_QUESTION_LINES: &str = concat!(
@@ -1922,6 +1965,7 @@ mod tests {
             None,
             Some(Backend::Claude),
             None,
+            None,
         )
         .unwrap();
 
@@ -1982,6 +2026,7 @@ mod tests {
 
     fn sample_run() -> RunEntry {
         RunEntry {
+            sent_by: None,
             run_id: "run-123".to_string(),
             user_message_id: "user-123".to_string(),
             user_message: "continue".to_string(),
@@ -2033,6 +2078,7 @@ mod tests {
 
     fn sample_assistant_message() -> ChatMessage {
         ChatMessage {
+            sent_by: None,
             id: "assistant-123".to_string(),
             session_id: "session-123".to_string(),
             role: MessageRole::Assistant,
@@ -2508,6 +2554,7 @@ Move services between instances without downtime.
     #[test]
     fn parse_run_skips_claude_compaction_summary_text() {
         let run = RunEntry {
+            sent_by: None,
             run_id: "run-compact".to_string(),
             user_message_id: "user-compact".to_string(),
             user_message: "continue".to_string(),

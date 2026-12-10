@@ -1404,6 +1404,7 @@ async fn drain_backend_queue(
             request.custom_profile_name,
             request.backend,
             None,
+            None,
         )
         .await;
         let lost_race = matches!(&sent, Err(e) if e.contains("already has an active request"));
@@ -3098,6 +3099,7 @@ pub async fn send_chat_message(
     custom_profile_name: Option<String>,
     backend: Option<String>,
     include_recap: Option<bool>,
+    sent_by: Option<crate::chat::types::SentBy>,
 ) -> Result<ChatMessage, String> {
     log::info!("[SendChat] ENTRY session={session_id} worktree={worktree_id} model={model:?} execution_mode={execution_mode:?}");
     log::trace!("Sending chat message for session: {session_id}, worktree: {worktree_id}, model: {model:?}, execution_mode: {execution_mode:?}, thinking: {thinking_level:?}, effort: {effort_level:?}, allowed_tools: {allowed_tools:?}");
@@ -3822,6 +3824,7 @@ pub async fn send_chat_message(
         run_effort_level,
         Some(effective_backend.clone()),
         custom_profile_name.as_deref(),
+        sent_by,
     )?;
 
     // Get file paths for detached execution
@@ -6078,6 +6081,7 @@ pub async fn send_chat_message(
             session_id.clone(),
         );
         return Ok(ChatMessage {
+            sent_by: None,
             id: Uuid::new_v4().to_string(),
             session_id: session_id.clone(),
             role: MessageRole::Assistant,
@@ -6189,6 +6193,7 @@ pub async fn send_chat_message(
         );
         // Return a minimal cancelled message (not persisted, just for UI)
         return Ok(ChatMessage {
+            sent_by: None,
             id: Uuid::new_v4().to_string(),
             session_id: session_id.clone(),
             role: MessageRole::Assistant,
@@ -6242,6 +6247,7 @@ pub async fn send_chat_message(
     // Create assistant message with tool calls and content blocks
     let assistant_msg_id = Uuid::new_v4().to_string();
     let assistant_msg = ChatMessage {
+        sent_by: None,
         id: assistant_msg_id.clone(),
         session_id: session_id.clone(),
         role: MessageRole::Assistant,

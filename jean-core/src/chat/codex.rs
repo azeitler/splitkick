@@ -4946,6 +4946,7 @@ pub fn parse_codex_run_to_message(
     }
 
     Ok(ChatMessage {
+        sent_by: None,
         id: run
             .assistant_message_id
             .clone()
@@ -6089,6 +6090,7 @@ mod tests {
                 .to_string(),
         ];
         let run = RunEntry {
+            sent_by: None,
             run_id: "run-1".to_string(),
             user_message_id: "user-1".to_string(),
             user_message: "prompt".to_string(),
@@ -6150,6 +6152,7 @@ mod tests {
                 .to_string(),
         ];
         let run = RunEntry {
+            sent_by: None,
             run_id: "run-3".to_string(),
             user_message_id: "user-3".to_string(),
             user_message: "prompt".to_string(),
@@ -6208,6 +6211,7 @@ mod tests {
                 .to_string(),
         ];
         let run = RunEntry {
+            sent_by: None,
             run_id: "run-2".to_string(),
             user_message_id: "user-2".to_string(),
             user_message: "prompt".to_string(),
@@ -6271,6 +6275,7 @@ mod tests {
             r#"{"type":"item.completed","item":{"type":"agent_message","text":"Goal: fix thin Codex plans.\n\n1. Unify tool ids.\n2. Prefer richest plan body.\n3. Require detailed plan prompts.\n4. Cover with unit tests."}}"#.to_string(),
         ];
         let run = RunEntry {
+            sent_by: None,
             run_id: "run-merge-plan".to_string(),
             user_message_id: "user-merge-plan".to_string(),
             user_message: "prompt".to_string(),
@@ -6336,6 +6341,7 @@ mod tests {
             r#"{"type":"item.completed","item":{"type":"agent_message","text":"Goal: hand off a usable plan.\n\nFiles: jean-core/src/chat/codex.rs, tool-call-utils.ts.\nSteps: unify ids, pick richest body, strengthen prompt, add tests.\nVerify: unit tests + manual YOLO handoff."}}"#.to_string(),
         ];
         let run = RunEntry {
+            sent_by: None,
             run_id: "run-enrich-plan".to_string(),
             user_message_id: "user-enrich-plan".to_string(),
             user_message: "prompt".to_string(),
@@ -6411,6 +6417,7 @@ mod tests {
             r#"{"type":"turn.plan_updated","turn_id":"turn-1","explanation":"Refined","plan":[{"step":"Inspect repo","status":"completed"},{"step":"Patch order","status":"in_progress"}]}"#.to_string(),
         ];
         let run = RunEntry {
+            sent_by: None,
             run_id: "run-order".to_string(),
             user_message_id: "user-order".to_string(),
             user_message: "prompt".to_string(),
@@ -6534,6 +6541,7 @@ mod tests {
                 .to_string(),
         ];
         let run = RunEntry {
+            sent_by: None,
             run_id: "run-plain-plan".to_string(),
             user_message_id: "user-plain-plan".to_string(),
             user_message: "prompt".to_string(),
@@ -6595,6 +6603,7 @@ mod tests {
             r#"{"type":"item.completed","item":{"type":"agent_message","text":"Implemented fix."}}"#.to_string(),
         ];
         let run = RunEntry {
+            sent_by: None,
             run_id: "run-3".to_string(),
             user_message_id: "user-3".to_string(),
             user_message: "prompt".to_string(),
@@ -6661,6 +6670,7 @@ mod tests {
                 .to_string(),
         ];
         let run = RunEntry {
+            sent_by: None,
             run_id: "run-4".to_string(),
             user_message_id: "user-4".to_string(),
             user_message: "prompt".to_string(),
@@ -6708,6 +6718,7 @@ mod tests {
                 .to_string(),
         ];
         let run = RunEntry {
+            sent_by: None,
             run_id: "run-5".to_string(),
             user_message_id: "user-5".to_string(),
             user_message: "prompt".to_string(),
@@ -6869,6 +6880,7 @@ mod tests {
             r#"{"type":"turn.completed"}"#.to_string(),
         ];
         let run = RunEntry {
+            sent_by: None,
             run_id: "run-ws".to_string(),
             user_message_id: "user-ws".to_string(),
             user_message: "search".to_string(),

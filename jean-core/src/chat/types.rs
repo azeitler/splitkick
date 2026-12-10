@@ -714,6 +714,29 @@ pub struct ChatMessage {
     /// Token usage for this message (assistant messages only)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<UsageData>,
+    /// Who sent this message from a remote client (user messages only)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_by: Option<SentBy>,
+}
+
+/// The Tailscale identity of the remote client that sent a prompt.
+///
+/// Set only from `tailscale whois` on the TCP peer address of a direct
+/// tailnet connection (`http_server::sender`), never from client input.
+/// `None` on a message means: sent on this machine, or the sender is unknown.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SentBy {
+    /// Tailscale login, e.g. `alice@example.com`. `None` for a tagged device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login: Option<String>,
+    /// Display name of the Tailscale user. `None` for a tagged device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    /// Device (Tailscale node) name.
+    pub device: String,
+    /// ACL tags of a tagged device, e.g. `tag:server`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 impl Default for ChatMessage {
@@ -735,6 +758,7 @@ impl Default for ChatMessage {
             effort_level: None,
             recovered: false,
             usage: None,
+            sent_by: None,
         }
     }
 }
@@ -1717,6 +1741,9 @@ pub struct RunEntry {
     /// Set when the run ended with an error (API error, aborted send, crash).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_error: Option<RunError>,
+    /// Who sent the prompt from a remote client (see `SentBy`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sent_by: Option<SentBy>,
 }
 
 /// How a run failed.
@@ -2746,6 +2773,7 @@ mod tests {
         metadata.waiting_for_input_type = Some("plan".to_string());
         metadata.pending_plan_message_id = Some("plan-message-1".to_string());
         metadata.runs.push(RunEntry {
+            sent_by: None,
             run_id: "run-1".to_string(),
             user_message_id: "msg-1".to_string(),
             user_message: "make a plan".to_string(),
@@ -2795,6 +2823,7 @@ mod tests {
         );
 
         metadata.runs.push(RunEntry {
+            sent_by: None,
             run_id: "run-1".to_string(),
             user_message_id: "msg-1".to_string(),
             user_message: "Hello".to_string(),
@@ -2831,6 +2860,7 @@ mod tests {
     #[test]
     fn cancelled_runs_with_assistant_id_render_partial_assistant() {
         let mut run = RunEntry {
+            sent_by: None,
             run_id: "run-cancelled".to_string(),
             user_message_id: "user-cancelled".to_string(),
             user_message: "cancel me".to_string(),
@@ -2888,6 +2918,7 @@ mod tests {
             0,
         );
         metadata.runs.push(RunEntry {
+            sent_by: None,
             run_id: "run-cancelled".to_string(),
             user_message_id: "user-cancelled".to_string(),
             user_message: "cancel me".to_string(),
@@ -2917,6 +2948,7 @@ mod tests {
             run_error: None,
         });
         metadata.runs.push(RunEntry {
+            sent_by: None,
             run_id: "run-completed".to_string(),
             user_message_id: "user-completed".to_string(),
             user_message: "keep me".to_string(),
@@ -2964,6 +2996,7 @@ mod tests {
 
         // Add run without claude_session_id
         metadata.runs.push(RunEntry {
+            sent_by: None,
             run_id: "run-1".to_string(),
             user_message_id: "msg-1".to_string(),
             user_message: "First".to_string(),
@@ -2997,6 +3030,7 @@ mod tests {
 
         // Add run with claude_session_id
         metadata.runs.push(RunEntry {
+            sent_by: None,
             run_id: "run-2".to_string(),
             user_message_id: "msg-2".to_string(),
             user_message: "Second".to_string(),

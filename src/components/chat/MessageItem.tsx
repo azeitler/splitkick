@@ -47,6 +47,7 @@ import { SteeredPromptGroup } from './SteeredPromptGroup'
 import { ErrorBoundary } from '@/components/ui/ErrorBoundary'
 import { logger } from '@/lib/logger'
 import { MessageMetaLine } from './MessageMetaLine'
+import { SentByLabel } from './SentByLabel'
 import {
   parseReviewFindings,
   hasReviewFindings,
@@ -162,6 +163,8 @@ interface MessageItemProps {
   hideApproveButtons?: boolean
   /** Hide the built-in cancelled marker when a parent compact row renders it externally */
   hideCancelledIndicator?: boolean
+  /** Show the "sent by" label (the list has prompts from several senders) */
+  showSentBy?: boolean
   /** Duration of this assistant message in ms (computed from user→assistant timestamp delta) */
   durationMs?: number | null
 }
@@ -204,6 +207,7 @@ export const MessageItem = memo(function MessageItem({
   onCopyToInput,
   hideApproveButtons,
   hideCancelledIndicator,
+  showSentBy,
   durationMs,
 }: MessageItemProps) {
   const zenMode = useUIStore(state => state.zenMode)
@@ -930,6 +934,16 @@ export const MessageItem = memo(function MessageItem({
             {messageBoxContent}
             {!zenMode && (
               <MessageMetaLine timestamp={message.timestamp} className="mt-1.5">
+                {showSentBy && message.sent_by && (
+                  <>
+                    <SentByLabel sentBy={message.sent_by} />
+                    {message.model && (
+                      <span aria-hidden className="text-muted-foreground/30">
+                        ·
+                      </span>
+                    )}
+                  </>
+                )}
                 {message.model && (
                   <MessageSettingsBadges
                     model={message.model}

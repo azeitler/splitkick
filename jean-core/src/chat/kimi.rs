@@ -1018,6 +1018,7 @@ pub(crate) fn parse_kimi_run_to_message(
     }
     response.content = response.content.trim().to_string();
     Ok(ChatMessage {
+        sent_by: None,
         id: run
             .assistant_message_id
             .clone()

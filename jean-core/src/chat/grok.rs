@@ -2926,6 +2926,7 @@ pub(crate) fn parse_grok_run_to_message(
         response.content.push_str(&error_text);
     }
     Ok(ChatMessage {
+        sent_by: None,
         id: run
             .assistant_message_id
             .clone()
@@ -5271,6 +5272,7 @@ Ship the feature end-to-end with tests and clear handoff notes for YOLO.
             r#"{"type":"error","error":{"code":-32000,"message":"Rate limit exceeded"},"session_id":"grok-hist-err"}"#.to_string(),
         ];
         let run = RunEntry {
+            sent_by: None,
             run_id: "run-err".to_string(),
             user_message_id: "u-err".to_string(),
             user_message: "hello grok".to_string(),
@@ -6104,6 +6106,7 @@ Ship the feature end-to-end with tests and clear handoff notes for YOLO.
             r#"{"type":"result","session_id":"grok-hist-1"}"#.to_string(),
         ];
         let run = RunEntry {
+            sent_by: None,
             run_id: "run-1".to_string(),
             user_message_id: "u1".to_string(),
             user_message: "hi".to_string(),
@@ -6184,6 +6187,7 @@ Ship the feature end-to-end with tests and clear handoff notes for YOLO.
             r#"{"type":"result","session_id":"s"}"#.to_string(),
         ];
         let run = RunEntry {
+            sent_by: None,
             run_id: "run-steer".to_string(),
             user_message_id: "u-steer".to_string(),
             user_message: "start".to_string(),

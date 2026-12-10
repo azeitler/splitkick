@@ -1,7 +1,9 @@
 use axum::serve::ListenerExt;
 use axum::{
     body::Body,
-    extract::{ws::WebSocketUpgrade, DefaultBodyLimit, Path as AxumPath, Query, State},
+    extract::{
+        ws::WebSocketUpgrade, ConnectInfo, DefaultBodyLimit, Path as AxumPath, Query, State,
+    },
     http::{header, HeaderMap, HeaderValue, StatusCode, Uri},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -283,13 +285,18 @@ pub async fn start_server(
                 log::trace!("Failed to set TCP_NODELAY: {e}");
             }
         });
-        axum::serve(listener, router)
-            .with_graceful_shutdown(async {
-                let _ = shutdown_rx.await;
-                log::info!("HTTP server shutting down");
-            })
-            .await
-            .unwrap_or_else(|e| log::error!("HTTP server error: {e}"));
+        // ConnectInfo gives handlers the TCP peer address ("sent by", see
+        // `sender.rs`).
+        axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .with_graceful_shutdown(async {
+            let _ = shutdown_rx.await;
+            log::info!("HTTP server shutting down");
+        })
+        .await
+        .unwrap_or_else(|e| log::error!("HTTP server error: {e}"));
         if let Some(ws) = app_for_shutdown.try_state::<WsBroadcaster>() {
             ws.set_active(false);
         }
@@ -409,6 +416,7 @@ async fn ready_handler(State(state): State<AppState>) -> Response {
 /// WebSocket upgrade handler with token auth.
 async fn ws_handler(
     ws: WebSocketUpgrade,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Query(params): Query<WsAuth>,
     State(state): State<AppState>,
@@ -431,7 +439,9 @@ async fn ws_handler(
 
     let app = state.app.clone();
     let compression = WsCompression::from_query(params.compress.as_deref());
-    ws.on_upgrade(move |socket| handle_ws_connection(socket, app, event_rx, compression))
+    let peer = Some(peer.ip());
+    super::sender::prewarm(peer);
+    ws.on_upgrade(move |socket| handle_ws_connection(socket, app, event_rx, compression, peer))
 }
 
 /// Version of the headless `splitkick-server` binary, `None` on a desktop host.
@@ -542,6 +552,7 @@ struct InvokeRequest {
 /// `{ ok: true, data }`, or `{ ok: false, error }` with 401 (bad token) or 422
 /// (the command failed).
 async fn invoke_handler(
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Query(params): Query<WsAuth>,
     State(state): State<AppState>,
@@ -561,10 +572,9 @@ async fn invoke_handler(
     // git, `PROJECTS_LOCK`), so keep them off the async workers.
     let app = state.app.clone();
     let result = tokio::task::spawn_blocking(move || {
-        tauri::async_runtime::block_on(super::dispatch::dispatch_command(
-            &app,
-            &request.command,
-            request.args,
+        tauri::async_runtime::block_on(super::sender::with_peer(
+            Some(peer.ip()),
+            super::dispatch::dispatch_command(&app, &request.command, request.args),
         ))
     })
     .await;
@@ -1632,12 +1642,12 @@ fn bind_host_option_rank(host: &str) -> u8 {
         .unwrap_or(4)
 }
 
-fn is_tailscale_ipv4(ip: Ipv4Addr) -> bool {
+pub(crate) fn is_tailscale_ipv4(ip: Ipv4Addr) -> bool {
     let octets = ip.octets();
     octets[0] == 100 && (64..=127).contains(&octets[1])
 }
 
-fn is_tailscale_ipv6(ip: Ipv6Addr) -> bool {
+pub(crate) fn is_tailscale_ipv6(ip: Ipv6Addr) -> bool {
     let segments = ip.segments();
     segments[0] == 0xfd7a && segments[1] == 0x115c && segments[2] == 0xa1e0
 }
