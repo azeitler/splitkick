@@ -67,6 +67,17 @@ the access token is written to `op`'s stdin; argv holds only fixed flags and
 the item id. Test: `argv_never_holds_the_token` and
 `creates_item_with_token_on_stdin_only` (a fake `op` records argv and stdin).
 
+"From 1Password" (Server connections → Add remote) reads in the other
+direction: `op item list --tags splitkick` (no `--reveal`, titles only), then
+`op item get <id> --reveal` for the one item the user picks. The token comes
+back on `op`'s stdout and goes only into the Add connection form; the user
+saves it with Save & Connect, like a typed token. The item id is checked to be
+alphanumeric, so it can never be a flag, and parse errors never quote the
+item. `OnePasswordConnection`'s `Debug` hides the token. Every `op` call has a
+two-minute timeout (the Touch ID / unlock prompt). The UI offers this only
+with a local backend: `op` runs on the backend's machine. Tests:
+`list_args_never_reveal_secrets`, `lists_then_reads_the_picked_item_with_mocked_op`.
+
 ## Remote server install over SSH (#105)
 
 `remote_install.rs` runs the installer on another host, so `ps` there is the

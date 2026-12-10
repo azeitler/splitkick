@@ -7,7 +7,7 @@
 import { REMOTE_INSTALL_ENABLED } from '@/lib/remote-install'
 import { PRODUCT_NAME } from '@/lib/build-info'
 import { useEffect, useState, type FormEvent } from 'react'
-import { HardDriveDownload, Link2, Loader2 } from 'lucide-react'
+import { HardDriveDownload, KeyRound, Link2, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -29,6 +29,11 @@ import {
 } from '@/lib/remote-version'
 import { invoke, listenLocal } from '@/lib/transport'
 import type { InstallRemoteResult } from '@/components/remote/RemoteConnectionsDialog'
+import {
+  OnePasswordConnectionPicker,
+  useOnePasswordImportAvailable,
+  type OnePasswordPrefill,
+} from '@/components/remote/OnePasswordConnectionPicker'
 
 const EMPTY_URL_FORM = {
   name: '',
@@ -47,7 +52,7 @@ const EMPTY_INSTALL_FORM = {
   jeanPort: '3460',
 }
 
-type AddMode = 'url' | 'install'
+type AddMode = 'url' | 'install' | 'onepassword'
 
 interface RemoteSetupStepProps {
   reloadApp?: () => void
@@ -66,6 +71,33 @@ export function RemoteSetupStep({
   const [connecting, setConnecting] = useState(false)
   const [installing, setInstalling] = useState(false)
   const [progress, setProgress] = useState<string | null>(null)
+  // "Filled in from 1Password" note above Save & Connect.
+  const [notice, setNotice] = useState<string | null>(null)
+  const onePasswordAvailable = useOnePasswordImportAvailable()
+  const addModes = ADD_MODE_TABS.map(tab => tab.id).filter(
+    id =>
+      id === 'url' ||
+      (id === 'install' && native && REMOTE_INSTALL_ENABLED) ||
+      (id === 'onepassword' && onePasswordAvailable)
+  )
+  const changeAddMode = (mode: AddMode) => {
+    if (connecting || installing) return
+    setAddMode(mode)
+    setError(null)
+    setNotice(null)
+  }
+  // Fill the Existing URL form; the user saves it with Save & Connect.
+  const fillFromOnePassword = (prefill: OnePasswordPrefill) => {
+    setForm({
+      ...EMPTY_URL_FORM,
+      name: prefill.name,
+      url: prefill.url,
+      token: prefill.token,
+    })
+    setAddMode('url')
+    setError(null)
+    setNotice(prefill.notice)
+  }
 
   useEffect(() => {
     if (!installing || !native) return
@@ -210,16 +242,22 @@ export function RemoteSetupStep({
 
   const busy = connecting || installing
 
+  if (addMode === 'onepassword' && onePasswordAvailable) {
+    return (
+      <div className="space-y-4">
+        <AddModeTabs modes={addModes} mode={addMode} onChange={changeAddMode} />
+        <OnePasswordConnectionPicker onPick={fillFromOnePassword} />
+      </div>
+    )
+  }
+
   if (addMode === 'install' && native && REMOTE_INSTALL_ENABLED) {
     return (
       <form className="space-y-4" onSubmit={handleInstallSubmit}>
         <AddModeTabs
+          modes={addModes}
           mode={addMode}
-          onChange={mode => {
-            if (busy) return
-            setAddMode(mode)
-            setError(null)
-          }}
+          onChange={changeAddMode}
           disabled={busy}
         />
         <div className="space-y-1.5">
@@ -346,17 +384,12 @@ export function RemoteSetupStep({
 
   return (
     <form className="space-y-4" onSubmit={handleUrlSubmit}>
-      {native && REMOTE_INSTALL_ENABLED && (
-        <AddModeTabs
-          mode={addMode}
-          onChange={mode => {
-            if (busy) return
-            setAddMode(mode)
-            setError(null)
-          }}
-          disabled={busy}
-        />
-      )}
+      <AddModeTabs
+        modes={addModes}
+        mode={addMode}
+        onChange={changeAddMode}
+        disabled={busy}
+      />
       <div className="space-y-1.5">
         <Label htmlFor="onboarding-remote-name">Name</Label>
         <Input
@@ -463,6 +496,9 @@ export function RemoteSetupStep({
           />
         </div>
       </div>
+      {notice && !error && (
+        <p className="text-sm text-muted-foreground">{notice}</p>
+      )}
       {error && <p className="text-sm text-destructive">{error}</p>}
       <Button type="submit" className="w-full" size="lg" disabled={busy}>
         {connecting && <Loader2 className="mr-2 size-4 animate-spin" />}
@@ -479,24 +515,29 @@ const ADD_MODE_TABS: {
 }[] = [
   { id: 'install', label: 'Install via SSH', icon: HardDriveDownload },
   { id: 'url', label: 'Existing URL', icon: Link2 },
+  { id: 'onepassword', label: 'From 1Password', icon: KeyRound },
 ]
 
+/** Shown only when there is more than one method to choose from. */
 function AddModeTabs({
+  modes,
   mode,
   onChange,
   disabled = false,
 }: {
+  modes: AddMode[]
   mode: AddMode
   onChange: (mode: AddMode) => void
   disabled?: boolean
 }) {
+  if (modes.length < 2) return null
   return (
     <div
       role="tablist"
       aria-label="Add connection method"
       className="flex border-b border-border"
     >
-      {ADD_MODE_TABS.map(tab => {
+      {ADD_MODE_TABS.filter(tab => modes.includes(tab.id)).map(tab => {
         const selected = mode === tab.id
         return (
           <button

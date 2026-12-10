@@ -1545,6 +1545,13 @@ pub async fn dispatch_command(
             let urls: Vec<crate::onepassword::ItemUrl> = from_field(&args, "urls")?;
             to_value(crate::onepassword::save_web_access_to_onepassword(app.clone(), urls).await?)
         }
+        "list_onepassword_connections" => {
+            to_value(crate::onepassword::list_onepassword_connections().await?)
+        }
+        "read_onepassword_connection" => {
+            let item_id: String = field(&args, "itemId", "item_id")?;
+            to_value(crate::onepassword::read_onepassword_connection(item_id).await?)
+        }
         "start_background_investigation" => {
             let worktree_id: String = field(&args, "worktreeId", "worktree_id")?;
             let worktree_path: String = field(&args, "worktreePath", "worktree_path")?;

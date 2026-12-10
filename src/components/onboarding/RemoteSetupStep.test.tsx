@@ -16,9 +16,11 @@ const {
   warnRemoteVersionMismatch,
   invoke,
   isNativeApp,
+  isLocalBackend,
   listenLocal,
   markConnectionSwitch,
 } = vi.hoisted(() => ({
+  isLocalBackend: vi.fn(() => false),
   addRemoteConnection: vi.fn(() => ({ id: 'remote-1' })),
   selectConnection: vi.fn(),
   fetchRemoteServerInfo: vi.fn(async () => ({
@@ -81,6 +83,7 @@ vi.mock('@/lib/remote-version', () => ({
 
 vi.mock('@/lib/environment', () => ({
   isNativeApp: () => isNativeApp(),
+  isLocalBackend: () => isLocalBackend(),
 }))
 
 vi.mock('@/lib/transport', () => ({
@@ -93,6 +96,7 @@ describe('RemoteSetupStep', () => {
     remoteInstall.enabled = true
     vi.clearAllMocks()
     isNativeApp.mockReturnValue(true)
+    isLocalBackend.mockReturnValue(false)
     fetchRemoteServerInfo.mockResolvedValue({
       ok: true,
       appVersion: '0.1.69',
@@ -232,5 +236,50 @@ describe('RemoteSetupStep', () => {
     render(<RemoteSetupStep reloadApp={vi.fn()} />)
     expect(screen.queryByText('Install via SSH')).toBeNull()
     expect(screen.queryByText('Install & Connect')).toBeNull()
+  })
+
+  it('fills the form from a 1Password item and saves only on Save & Connect', async () => {
+    remoteInstall.enabled = false
+    isLocalBackend.mockReturnValue(true)
+    invoke.mockImplementation(async (command: string) => {
+      if (command === 'get_onepassword_status') return { installed: true }
+      if (command === 'list_onepassword_connections')
+        return [{ id: 'aa1', title: 'Splitkick – Mac 1', vault: null }]
+      if (command === 'read_onepassword_connection')
+        return {
+          name: 'Mac 1',
+          urls: [{ label: 'Web Access', href: 'http://192.168.1.20:3456' }],
+          token: 'SECRET-TOKEN-123',
+        }
+      return null
+    })
+    render(<RemoteSetupStep reloadApp={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('tab', { name: /From 1Password/i }))
+    fireEvent.click(
+      await screen.findByRole('button', { name: /Splitkick – Mac 1/ })
+    )
+    await waitFor(() =>
+      expect(screen.getByLabelText('Web Access URL')).toHaveValue(
+        'http://192.168.1.20:3456'
+      )
+    )
+    expect(screen.getByLabelText('Access token')).toHaveValue(
+      'SECRET-TOKEN-123'
+    )
+    expect(addRemoteConnection).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /Save & Connect/i }))
+    await waitFor(() =>
+      expect(addRemoteConnection).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Mac 1', token: 'SECRET-TOKEN-123' })
+      )
+    )
+  })
+
+  it('does not offer 1Password without a local backend', async () => {
+    remoteInstall.enabled = false
+    invoke.mockResolvedValue({ installed: true })
+    render(<RemoteSetupStep reloadApp={vi.fn()} />)
+    expect(screen.queryByRole('tab', { name: /From 1Password/i })).toBeNull()
+    expect(invoke).not.toHaveBeenCalledWith('get_onepassword_status')
   })
 })

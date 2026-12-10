@@ -11,6 +11,7 @@ import {
 import {
   Check,
   HardDriveDownload,
+  KeyRound,
   Link2,
   Loader2,
   Lock,
@@ -59,6 +60,11 @@ import {
 } from '@/lib/remote-connections'
 import { DISMISS_TRANSIENT_UI_EVENT } from '@/lib/dismiss-transient-ui'
 import {
+  OnePasswordConnectionPicker,
+  useOnePasswordImportAvailable,
+  type OnePasswordPrefill,
+} from '@/components/remote/OnePasswordConnectionPicker'
+import {
   checkRemoteVersionCompatibility,
   fetchRemoteServerInfo,
   formatJeanVersionLabel,
@@ -94,7 +100,7 @@ const EMPTY_INSTALL_FORM = {
   jeanPort: '3460',
 }
 
-type AddMode = 'url' | 'install'
+type AddMode = 'url' | 'install' | 'onepassword'
 type EditorMode = null | 'new' | string
 
 export interface InstallRemoteResult {
@@ -150,6 +156,13 @@ export function RemoteConnectionsDialog({
   const [versions, setVersions] = useState<Record<string, VersionState>>({})
   const [installing, setInstalling] = useState(false)
   const [progress, setProgress] = useState<string | null>(null)
+  // "Filled in from 1Password" note above Save & Connect.
+  const [notice, setNotice] = useState<string | null>(null)
+  const onePasswordAvailable = useOnePasswordImportAvailable()
+  const addModes = availableAddModes(
+    native && REMOTE_INSTALL_ENABLED,
+    onePasswordAvailable
+  )
 
   const connectionIds = connections.map(connection => connection.id).join('|')
 
@@ -272,6 +285,7 @@ export function RemoteConnectionsDialog({
         setEditingId('new')
         setAddMode('url')
         setForm({ ...EMPTY_URL_FORM, ...detail.prefill })
+        setNotice(null)
         setError(null)
         setProgress(null)
         setInstalling(false)
@@ -333,6 +347,7 @@ export function RemoteConnectionsDialog({
   }, [open, installing, native])
 
   const beginAdd = () => {
+    setNotice(null)
     setEditingId('new')
     setAddMode(native && REMOTE_INSTALL_ENABLED ? 'install' : 'url')
     setForm(EMPTY_URL_FORM)
@@ -343,6 +358,7 @@ export function RemoteConnectionsDialog({
   }
 
   const beginEdit = (connection: RemoteConnection) => {
+    setNotice(null)
     setEditingId(connection.id)
     setAddMode('url')
     setForm({
@@ -613,6 +629,27 @@ export function RemoteConnectionsDialog({
 
   const isNew = editingId === 'new'
   const showInstallForm = isNew && addMode === 'install'
+  const showOnePassword =
+    isNew && addMode === 'onepassword' && onePasswordAvailable
+
+  const changeAddMode = (mode: AddMode) => {
+    setAddMode(mode)
+    setError(null)
+    setNotice(null)
+  }
+
+  // Fill the Existing URL form; the user saves it with Save & Connect.
+  const fillFromOnePassword = (prefill: OnePasswordPrefill) => {
+    setForm({
+      ...EMPTY_URL_FORM,
+      name: prefill.name,
+      url: prefill.url,
+      token: prefill.token,
+    })
+    setAddMode('url')
+    setError(null)
+    setNotice(prefill.notice)
+  }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -635,17 +672,15 @@ export function RemoteConnectionsDialog({
         {editingId ? (
           showInstallForm ? (
             <form className="space-y-4" onSubmit={handleInstallSubmit}>
-              {native && REMOTE_INSTALL_ENABLED && (
-                <AddModeTabs
-                  mode={addMode}
-                  onChange={mode => {
-                    if (installing) return
-                    setAddMode(mode)
-                    setError(null)
-                  }}
-                  disabled={installing}
-                />
-              )}
+              <AddModeTabs
+                modes={addModes}
+                mode={addMode}
+                onChange={mode => {
+                  if (installing) return
+                  changeAddMode(mode)
+                }}
+                disabled={installing}
+              />
               <div className="space-y-1.5">
                 <Label htmlFor="remote-install-name">Name</Label>
                 <Input
@@ -773,15 +808,34 @@ export function RemoteConnectionsDialog({
                 </Button>
               </DialogFooter>
             </form>
-          ) : (
-            <form className="space-y-4" onSubmit={handleUrlSubmit}>
-              {isNew && native && REMOTE_INSTALL_ENABLED && (
-                <AddModeTabs
-                  mode={addMode}
-                  onChange={mode => {
-                    setAddMode(mode)
+          ) : showOnePassword ? (
+            <div className="space-y-4">
+              <AddModeTabs
+                modes={addModes}
+                mode={addMode}
+                onChange={changeAddMode}
+              />
+              <OnePasswordConnectionPicker onPick={fillFromOnePassword} />
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setEditingId(null)
                     setError(null)
                   }}
+                >
+                  Cancel
+                </Button>
+              </DialogFooter>
+            </div>
+          ) : (
+            <form className="space-y-4" onSubmit={handleUrlSubmit}>
+              {isNew && (
+                <AddModeTabs
+                  modes={addModes}
+                  mode={addMode}
+                  onChange={changeAddMode}
                   disabled={connectingId !== null}
                 />
               )}
@@ -891,6 +945,9 @@ export function RemoteConnectionsDialog({
                   />
                 </div>
               </div>
+              {notice && !error && (
+                <p className="text-sm text-muted-foreground">{notice}</p>
+              )}
               {error && <p className="text-sm text-destructive">{error}</p>}
               <DialogFooter>
                 <Button
@@ -1033,24 +1090,39 @@ const ADD_MODE_TABS: {
 }[] = [
   { id: 'install', label: 'Install via SSH', icon: HardDriveDownload },
   { id: 'url', label: 'Existing URL', icon: Link2 },
+  { id: 'onepassword', label: 'From 1Password', icon: KeyRound },
 ]
 
+/** The add methods this window offers; "Existing URL" always. */
+function availableAddModes(install: boolean, onePassword: boolean): AddMode[] {
+  return ADD_MODE_TABS.map(tab => tab.id).filter(
+    id =>
+      id === 'url' ||
+      (id === 'install' && install) ||
+      (id === 'onepassword' && onePassword)
+  )
+}
+
+/** Shown only when there is more than one method to choose from. */
 function AddModeTabs({
+  modes,
   mode,
   onChange,
   disabled = false,
 }: {
+  modes: AddMode[]
   mode: AddMode
   onChange: (mode: AddMode) => void
   disabled?: boolean
 }) {
+  if (modes.length < 2) return null
   return (
     <div
       role="tablist"
       aria-label="Add connection method"
       className="flex border-b border-border"
     >
-      {ADD_MODE_TABS.map(tab => {
+      {ADD_MODE_TABS.filter(tab => modes.includes(tab.id)).map(tab => {
         const selected = mode === tab.id
         return (
           <button

@@ -15,6 +15,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   open, or remove it. When an agent or a graph request adds a follow-up, the
   follow-up popover of that session opens.
 
+- **Add a remote connection from 1Password.** In Server connections → Add
+  remote, the new "From 1Password" tab lists the 1Password items that "Add to
+  1Password" saved on another machine. Pick one, and the form gets its name,
+  URL and access token; when the item has several URLs, you choose one, the
+  primary first. Nothing is saved until you click Save & Connect. The tab
+  shows only in the desktop app with its local backend and when the 1Password
+  CLI is installed, also in the onboarding.
+
 ### Changed
 
 - **The chat's right-click menu shows the link first.** A right-click on a

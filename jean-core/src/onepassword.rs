@@ -10,11 +10,19 @@
 //! (template shape) and
 //! <https://developer.1password.com/docs/cli/reference/management-commands/item>
 //! (`op item edit <id>` with a piped template, `op item list --tags`).
+//!
+//! The other direction, "From 1Password" in Remote Connections, lists the
+//! Splitkick items (`op item list`, titles only, no secrets) and reads one
+//! item only after the user picks it (`op item get <id> --reveal`). The token
+//! comes back on `op`'s stdout, never through argv, a log or an error text.
+//! `--reveal` shows concealed values since `op` 2.30.0:
+//! <https://releases.1password.com/developers/cli/2.30.0/>.
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -42,11 +50,46 @@ pub struct OnePasswordSaveResult {
 }
 
 /// An access URL and the label 1Password shows next to it.
-#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Deserialize, Serialize)]
 pub struct ItemUrl {
     pub label: String,
     pub href: String,
 }
+
+/// A Splitkick item in `op item list`: what the picker shows. No secrets.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnePasswordConnectionItem {
+    pub id: String,
+    pub title: String,
+    pub vault: Option<String>,
+}
+
+/// One item read for "From 1Password": fills the Add connection form.
+#[derive(Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnePasswordConnection {
+    /// The instance name from the item title (`Splitkick – <name>`).
+    pub name: String,
+    /// Primary URL first.
+    pub urls: Vec<ItemUrl>,
+    /// `None` when the item has no access token (a server without one).
+    pub token: Option<String>,
+}
+
+/// Never print the token, also not in a debug log.
+impl std::fmt::Debug for OnePasswordConnection {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OnePasswordConnection")
+            .field("name", &self.name)
+            .field("urls", &self.urls)
+            .field("token", &self.token.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
+}
+
+/// How long `op` may take, including the Touch ID / unlock prompt.
+const OP_TIMEOUT: Duration = Duration::from_secs(120);
 
 fn op_file_name() -> &'static str {
     if cfg!(windows) {
@@ -130,6 +173,25 @@ pub fn list_args() -> Vec<String> {
         .to_vec()
 }
 
+/// `op item get <id> --reveal`: the one call that reads a token. `--reveal`
+/// is needed for concealed values since `op` 2.30.0. The id comes from
+/// `op item list` and is checked first, so it can never be a flag.
+pub fn get_args(item_id: &str) -> Vec<String> {
+    vec![
+        "item".into(),
+        "get".into(),
+        item_id.into(),
+        "--reveal".into(),
+        "--format".into(),
+        "json".into(),
+    ]
+}
+
+/// 1Password item ids are short alphanumeric strings.
+pub fn is_valid_item_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
 /// `op item create … -`: `-` makes `op` read the template from stdin.
 pub fn create_args() -> Vec<String> {
     [
@@ -162,6 +224,105 @@ pub fn find_item_id(list_json: &str, title: &str) -> Option<String> {
         .map(str::to_string)
 }
 
+/// The Splitkick items in `op item list` output, by title. Reads only ids,
+/// titles and vault names.
+pub fn parse_item_list(list_json: &str) -> Result<Vec<OnePasswordConnectionItem>, String> {
+    let items: Vec<Value> = serde_json::from_str(list_json)
+        .map_err(|_| "The 1Password CLI returned a list Splitkick cannot read".to_string())?;
+    let mut items: Vec<OnePasswordConnectionItem> = items
+        .iter()
+        .filter_map(|item| {
+            let id = item.get("id").and_then(Value::as_str)?;
+            let title = item.get("title").and_then(Value::as_str)?;
+            Some(OnePasswordConnectionItem {
+                id: id.to_string(),
+                title: title.to_string(),
+                vault: item
+                    .pointer("/vault/name")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+            })
+        })
+        .filter(|item| is_valid_item_id(&item.id))
+        .collect();
+    items.sort_by_key(|item| item.title.to_lowercase());
+    Ok(items)
+}
+
+/// The instance name in an item title made by "Add to 1Password".
+pub fn instance_name_from_title(title: &str) -> String {
+    let prefix = format!("{} – ", crate::brand::PRODUCT_NAME);
+    title
+        .strip_prefix(&prefix)
+        .unwrap_or(title)
+        .trim()
+        .to_string()
+}
+
+/// `op` writes this instead of a concealed value when `--reveal` is missing.
+fn is_reveal_placeholder(value: &str) -> bool {
+    value.starts_with("[use 'op item get")
+}
+
+/// Read the name, the URLs (primary first) and the token of one item from
+/// `op item get --format json`. The token is the concealed `password` field.
+/// Errors never hold item content.
+pub fn parse_connection_item(item_json: &str) -> Result<OnePasswordConnection, String> {
+    let item: Value = serde_json::from_str(item_json)
+        .map_err(|_| "The 1Password CLI returned an item Splitkick cannot read".to_string())?;
+    let title = item.get("title").and_then(Value::as_str).unwrap_or("");
+    let mut urls: Vec<(bool, ItemUrl)> = item
+        .get("urls")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|url| {
+            let href = url.get("href").and_then(Value::as_str)?.trim();
+            if href.is_empty() {
+                return None;
+            }
+            let label = url
+                .get("label")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|label| !label.is_empty())
+                .unwrap_or("URL");
+            let primary = url.get("primary").and_then(Value::as_bool) == Some(true);
+            Some((
+                primary,
+                ItemUrl {
+                    label: label.to_string(),
+                    href: href.to_string(),
+                },
+            ))
+        })
+        .collect();
+    if urls.is_empty() {
+        return Err(format!(
+            "The 1Password item \"{title}\" has no URL. Add it again with Settings → Web Access → Add to 1Password on the other machine."
+        ));
+    }
+    // Stable: the primary URL first, the others in item order.
+    urls.sort_by_key(|(primary, _)| !primary);
+    let token = item
+        .get("fields")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|field| {
+            field.get("id").and_then(Value::as_str) == Some("password")
+                || field.get("purpose").and_then(Value::as_str) == Some("PASSWORD")
+        })
+        .and_then(|field| field.get("value").and_then(Value::as_str))
+        .filter(|value| !value.is_empty() && !is_reveal_placeholder(value))
+        .map(str::to_string);
+    Ok(OnePasswordConnection {
+        name: instance_name_from_title(title),
+        urls: urls.into_iter().map(|(_, url)| url).collect(),
+        token,
+    })
+}
+
 /// Turn `op`'s stderr into a message for a toast, with a hint for the usual
 /// causes: locked or signed-out app integration, a dismissed prompt.
 pub fn friendly_op_error(stderr: &str) -> String {
@@ -186,7 +347,12 @@ pub fn friendly_op_error(stderr: &str) -> String {
         message
     };
     let lower = message.to_lowercase();
-    if lower.contains("dismissed") || lower.contains("cancel") || lower.contains("denied") {
+    if lower.contains("multiple accounts") || lower.contains("--account") {
+        format!(
+            "{message}. Several 1Password accounts are set up in the 1Password CLI. Set OP_ACCOUNT for {} to the account that holds the item, or remove the other accounts with `op account forget`.",
+            crate::brand::PRODUCT_NAME
+        )
+    } else if lower.contains("dismissed") || lower.contains("cancel") || lower.contains("denied") {
         format!("Cancelled in 1Password ({message}).")
     } else if lower.contains("sign in")
         || lower.contains("signed in")
@@ -205,6 +371,16 @@ pub fn friendly_op_error(stderr: &str) -> String {
 }
 
 fn run_op(op: &Path, args: &[String], stdin: Option<&[u8]>) -> Result<String, String> {
+    run_op_with_timeout(op, args, stdin, OP_TIMEOUT)
+}
+
+fn run_op_with_timeout(
+    op: &Path,
+    args: &[String],
+    stdin: Option<&[u8]>,
+    timeout: Duration,
+) -> Result<String, String> {
+    use std::io::Read;
     let mut command = crate::platform::silent_command(op);
     command
         .args(args)
@@ -228,13 +404,41 @@ fn run_op(op: &Path, args: &[String], stdin: Option<&[u8]>) -> Result<String, St
         // Close stdin so `op` sees the end of the template.
         drop(pipe);
     }
-    let output = child
-        .wait_with_output()
-        .map_err(|e| format!("1Password CLI failed: {e}"))?;
-    if output.status.success() {
-        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    // Read both pipes on their own threads, so a full pipe cannot block `op`
+    // while this thread waits for it to exit.
+    let read_pipe = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut bytes);
+            }
+            bytes
+        })
+    };
+    let stdout = read_pipe(child.stdout.take().map(|p| Box::new(p) as _));
+    let stderr = read_pipe(child.stderr.take().map(|p| Box::new(p) as _));
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(
+                    "The 1Password CLI did not answer in time. Unlock 1Password and try again."
+                        .to_string(),
+                );
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(e) => return Err(format!("1Password CLI failed: {e}")),
+        }
+    };
+    let stdout = stdout.join().unwrap_or_default();
+    let stderr = stderr.join().unwrap_or_default();
+    if status.success() {
+        Ok(String::from_utf8_lossy(&stdout).into_owned())
     } else {
-        Err(friendly_op_error(&String::from_utf8_lossy(&output.stderr)))
+        Err(friendly_op_error(&String::from_utf8_lossy(&stderr)))
     }
 }
 
@@ -295,6 +499,40 @@ pub async fn save_web_access_to_onepassword(
     let template = build_item_template(&title, &instance_name, &urls, token.as_deref());
 
     tokio::task::spawn_blocking(move || save_item(&op, &title, &template))
+        .await
+        .map_err(|e| format!("1Password task failed: {e}"))?
+}
+
+/// List the Splitkick items with `op item list`. Titles only, no secrets.
+pub fn list_connection_items(op: &Path) -> Result<Vec<OnePasswordConnectionItem>, String> {
+    parse_item_list(&run_op(op, &list_args(), None)?)
+}
+
+/// Read one picked item with `op item get --reveal`.
+pub fn read_connection_item(op: &Path, item_id: &str) -> Result<OnePasswordConnection, String> {
+    if !is_valid_item_id(item_id) {
+        return Err("Not a 1Password item id".to_string());
+    }
+    parse_connection_item(&run_op(op, &get_args(item_id), None)?)
+}
+
+/// Tauri/dispatch command for "From 1Password" in Remote Connections. `op`
+/// runs on the backend's machine, so the UI offers this only with a local
+/// backend; a headless server refuses it.
+pub async fn list_onepassword_connections() -> Result<Vec<OnePasswordConnectionItem>, String> {
+    crate::platform::ensure_native_open_allowed("1Password")?;
+    let op = find_op().ok_or("The 1Password CLI (op) is not installed")?;
+    tokio::task::spawn_blocking(move || list_connection_items(&op))
+        .await
+        .map_err(|e| format!("1Password task failed: {e}"))?
+}
+
+/// Tauri/dispatch command: read the item the user picked. The result holds
+/// the token for the Add connection form; nothing is saved here.
+pub async fn read_onepassword_connection(item_id: String) -> Result<OnePasswordConnection, String> {
+    crate::platform::ensure_native_open_allowed("1Password")?;
+    let op = find_op().ok_or("The 1Password CLI (op) is not installed")?;
+    tokio::task::spawn_blocking(move || read_connection_item(&op, &item_id))
         .await
         .map_err(|e| format!("1Password task failed: {e}"))?
 }
@@ -473,5 +711,206 @@ mod tests {
             "{error}"
         );
         assert!(error.contains("op signin"), "{error}");
+    }
+
+    // ── From 1Password ──────────────────────────────────────────────────
+
+    const LIST_JSON: &str = r#"[
+        {"id":"zz2","title":"Splitkick – Mac 2","vault":{"id":"v1","name":"Private"},"tags":["splitkick"]},
+        {"id":"aa1","title":"Splitkick – Mac 1","vault":{"id":"v1","name":"Private"},"tags":["splitkick"]},
+        {"id":"--reveal","title":"Bad id"},
+        {"title":"No id"}
+    ]"#;
+
+    fn item_json(urls: &str, fields: &str) -> String {
+        format!(
+            r#"{{"id":"aa1","title":"Splitkick – Mac 1","category":"LOGIN","urls":{urls},"fields":{fields}}}"#
+        )
+    }
+
+    const TWO_URLS: &str = r#"[
+        {"label":"Web Access","href":"http://192.168.1.20:3456"},
+        {"label":"Tailscale","primary":true,"href":"https://box.tail1234.ts.net"}
+    ]"#;
+
+    fn token_fields() -> String {
+        format!(
+            r#"[{{"id":"password","type":"CONCEALED","purpose":"PASSWORD","label":"access token","value":"{TOKEN}"}},{{"id":"notesPlain","type":"STRING","purpose":"NOTES","value":"x"}}]"#
+        )
+    }
+
+    #[test]
+    fn list_reads_titles_sorted_and_skips_bad_ids() {
+        let items = parse_item_list(LIST_JSON).unwrap();
+        assert_eq!(
+            items,
+            vec![
+                OnePasswordConnectionItem {
+                    id: "aa1".into(),
+                    title: "Splitkick – Mac 1".into(),
+                    vault: Some("Private".into()),
+                },
+                OnePasswordConnectionItem {
+                    id: "zz2".into(),
+                    title: "Splitkick – Mac 2".into(),
+                    vault: Some("Private".into()),
+                },
+            ]
+        );
+        assert_eq!(parse_item_list("[]").unwrap(), vec![]);
+        assert!(parse_item_list("not json").is_err());
+    }
+
+    #[test]
+    fn list_args_never_reveal_secrets() {
+        let args = list_args();
+        assert!(!args.iter().any(|arg| arg == "--reveal"), "{args:?}");
+        assert_eq!(
+            args,
+            ["item", "list", "--tags", "splitkick", "--format", "json"]
+        );
+        assert!(get_args("aa1").iter().any(|arg| arg == "--reveal"));
+    }
+
+    #[test]
+    fn item_gives_name_urls_primary_first_and_token() {
+        let connection = parse_connection_item(&item_json(TWO_URLS, &token_fields())).unwrap();
+        assert_eq!(connection.name, "Mac 1");
+        assert_eq!(
+            connection
+                .urls
+                .iter()
+                .map(|u| u.href.as_str())
+                .collect::<Vec<_>>(),
+            ["https://box.tail1234.ts.net", "http://192.168.1.20:3456"]
+        );
+        assert_eq!(connection.urls[0].label, "Tailscale");
+        assert_eq!(connection.token.as_deref(), Some(TOKEN));
+    }
+
+    #[test]
+    fn item_debug_output_hides_the_token() {
+        let connection = parse_connection_item(&item_json(TWO_URLS, &token_fields())).unwrap();
+        let debug = format!("{connection:?}");
+        assert!(!debug.contains(TOKEN), "{debug}");
+        assert!(debug.contains("<redacted>"), "{debug}");
+    }
+
+    #[test]
+    fn item_token_found_by_purpose_too() {
+        let fields =
+            format!(r#"[{{"id":"x9","type":"CONCEALED","purpose":"PASSWORD","value":"{TOKEN}"}}]"#);
+        let connection = parse_connection_item(&item_json(TWO_URLS, &fields)).unwrap();
+        assert_eq!(connection.token.as_deref(), Some(TOKEN));
+    }
+
+    #[test]
+    fn item_without_token_has_none() {
+        let notes = r#"[{"id":"notesPlain","type":"STRING","purpose":"NOTES","value":"x"}]"#;
+        assert_eq!(
+            parse_connection_item(&item_json(TWO_URLS, notes))
+                .unwrap()
+                .token,
+            None
+        );
+        // Without --reveal, `op` writes a placeholder instead of the value.
+        let hidden = r#"[{"id":"password","type":"CONCEALED","purpose":"PASSWORD","value":"[use 'op item get aa1 --reveal' to reveal]"}]"#;
+        assert_eq!(
+            parse_connection_item(&item_json(TWO_URLS, hidden))
+                .unwrap()
+                .token,
+            None
+        );
+        // An item with no fields key at all.
+        let bare = r#"{"id":"aa1","title":"Splitkick – Mac 1","urls":[{"href":"http://h:1"}]}"#;
+        let connection = parse_connection_item(bare).unwrap();
+        assert_eq!(connection.token, None);
+        assert_eq!(connection.urls[0].label, "URL");
+    }
+
+    #[test]
+    fn item_without_url_is_an_error_without_the_token() {
+        let error = parse_connection_item(&item_json("[]", &token_fields())).unwrap_err();
+        assert!(error.contains("has no URL"), "{error}");
+        assert!(!error.contains(TOKEN), "{error}");
+        let error =
+            parse_connection_item(&item_json(r#"[{"href":"  "}]"#, &token_fields())).unwrap_err();
+        assert!(error.contains("has no URL"), "{error}");
+        let error = parse_connection_item("not json").unwrap_err();
+        assert!(!error.contains("not json"), "{error}");
+    }
+
+    #[test]
+    fn instance_name_comes_from_the_title() {
+        assert_eq!(instance_name_from_title("Splitkick – Mac 1"), "Mac 1");
+        assert_eq!(instance_name_from_title("My server"), "My server");
+    }
+
+    #[test]
+    fn item_ids_are_checked() {
+        assert!(is_valid_item_id("abc123XYZ"));
+        assert!(!is_valid_item_id(""));
+        assert!(!is_valid_item_id("--reveal"));
+        assert!(!is_valid_item_id("a b"));
+    }
+
+    #[test]
+    fn several_accounts_get_a_hint() {
+        let error = friendly_op_error(
+            "[ERROR] 2026/11/23 10:00:00 multiple accounts found. Use the --account flag or set the OP_ACCOUNT environment variable to specify the account to use",
+        );
+        assert!(error.contains("Several 1Password accounts"), "{error}");
+    }
+
+    /// A fake `op` that answers `item list` and `item get` like the real one
+    /// and logs its argv.
+    #[cfg(unix)]
+    fn fake_reader_op(dir: &Path, list_output: &str, item_output: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let op = dir.join("op");
+        std::fs::write(dir.join("list.json"), list_output).unwrap();
+        std::fs::write(dir.join("item.json"), item_output).unwrap();
+        let script = format!(
+            "#!/bin/sh\necho \"ARGS $*\" >> '{d}/calls.log'\nif [ \"$2\" = list ]; then cat '{d}/list.json'; else cat '{d}/item.json'; fi\n",
+            d = dir.display()
+        );
+        std::fs::write(&op, script).unwrap();
+        std::fs::set_permissions(&op, std::fs::Permissions::from_mode(0o755)).unwrap();
+        op
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lists_then_reads_the_picked_item_with_mocked_op() {
+        let dir = tempfile::tempdir().unwrap();
+        let op = fake_reader_op(dir.path(), LIST_JSON, &item_json(TWO_URLS, &token_fields()));
+        let items = list_connection_items(&op).unwrap();
+        assert_eq!(items.len(), 2);
+        let connection = read_connection_item(&op, &items[0].id).unwrap();
+        assert_eq!(connection.token.as_deref(), Some(TOKEN));
+        let log = std::fs::read_to_string(dir.path().join("calls.log")).unwrap();
+        assert_eq!(
+            log.lines().collect::<Vec<_>>(),
+            [
+                "ARGS item list --tags splitkick --format json",
+                "ARGS item get aa1 --reveal --format json"
+            ]
+        );
+        assert!(read_connection_item(&op, "--help").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_hanging_op_times_out() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let op = dir.path().join("op");
+        std::fs::write(&op, "#!/bin/sh\nsleep 5\n").unwrap();
+        std::fs::set_permissions(&op, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let started = Instant::now();
+        let error =
+            run_op_with_timeout(&op, &list_args(), None, Duration::from_millis(200)).unwrap_err();
+        assert!(error.contains("did not answer in time"), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(3));
     }
 }

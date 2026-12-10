@@ -27,12 +27,23 @@ const {
   warnRemoteVersionMismatch,
   invoke,
   isNativeApp,
+  isLocalBackend,
   listenLocal,
   listenMenu,
   removeRemoteConnection,
   connections,
   windowState,
+  toastMock,
 } = vi.hoisted(() => ({
+  isLocalBackend: vi.fn(() => false),
+  toastMock: Object.assign(vi.fn(), {
+    success: vi.fn(),
+    error: vi.fn(),
+    loading: vi.fn(),
+    message: vi.fn(),
+    warning: vi.fn(),
+    info: vi.fn(),
+  }),
   listenMenu: vi.fn(async (_event: string, _handler: () => void) => () => {
     // no-op unsubscribe
   }),
@@ -136,6 +147,12 @@ vi.mock('@/lib/remote-version', () => ({
 
 vi.mock('@/lib/environment', () => ({
   isNativeApp: () => isNativeApp(),
+  isLocalBackend: () => isLocalBackend(),
+}))
+
+vi.mock('sonner', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  toast: toastMock,
 }))
 
 vi.mock('@/lib/transport', () => ({
@@ -156,6 +173,7 @@ describe('RemoteConnectionsDialog', () => {
     })
     warnRemoteVersionMismatch.mockReturnValue(false)
     isNativeApp.mockReturnValue(false)
+    isLocalBackend.mockReturnValue(false)
     connections.list = []
     windowState.activeId = 'local'
     windowState.connectionWindow = false
@@ -635,5 +653,226 @@ describe('RemoteConnectionsDialog', () => {
 
     expect(await screen.findByDisplayValue('Lab')).toBeInTheDocument()
     expect(screen.getByDisplayValue('https://lab.example')).toBeInTheDocument()
+  })
+
+  describe('From 1Password', () => {
+    const TOKEN = 'SECRET-TOKEN-123'
+    const ITEMS = [
+      { id: 'aa1', title: 'Splitkick – Mac 1', vault: 'Private' },
+      { id: 'bb2', title: 'Splitkick – Mac 2', vault: 'Private' },
+    ]
+    const ONE_URL = {
+      name: 'Mac 1',
+      urls: [{ label: 'Web Access', href: 'http://192.168.1.20:3456' }],
+      token: TOKEN,
+    }
+
+    /** Route `invoke` like the backend; an Error value makes the call fail
+     * with its message as a string, like a Tauri command error. */
+    function backend(answers: Record<string, unknown>) {
+      invoke.mockImplementation(async (command: string) => {
+        if (command in answers) {
+          const answer = answers[command]
+          if (answer instanceof Error) throw answer.message
+          return answer
+        }
+        if (command === 'list_connection_windows') return []
+        return null
+      })
+    }
+
+    async function openFromOnePassword() {
+      render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Server connections' })
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+      fireEvent.click(
+        await screen.findByRole('tab', { name: /From 1Password/i })
+      )
+    }
+
+    beforeEach(() => {
+      remoteInstall.enabled = false
+      isNativeApp.mockReturnValue(true)
+      isLocalBackend.mockReturnValue(true)
+    })
+
+    it('is offered only with op and a local backend', async () => {
+      backend({ get_onepassword_status: { installed: false } })
+      const first = render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Server connections' })
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+      await waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith('get_onepassword_status')
+      )
+      expect(screen.queryByRole('tab', { name: /From 1Password/i })).toBeNull()
+      first.unmount()
+
+      // A remote window or a browser: someone else's 1Password, never asked.
+      invoke.mockClear()
+      isLocalBackend.mockReturnValue(false)
+      backend({ get_onepassword_status: { installed: true } })
+      render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Server connections' })
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+      expect(screen.queryByRole('tab', { name: /From 1Password/i })).toBeNull()
+      expect(invoke).not.toHaveBeenCalledWith('get_onepassword_status')
+    })
+
+    it('fills the form from the picked item and saves only on Save', async () => {
+      const consoleSpies = (
+        ['log', 'info', 'warn', 'error', 'debug'] as const
+      ).map(method =>
+        vi.spyOn(console, method).mockImplementation(() => undefined)
+      )
+      backend({
+        get_onepassword_status: { installed: true },
+        list_onepassword_connections: ITEMS,
+        read_onepassword_connection: ONE_URL,
+      })
+      await openFromOnePassword()
+      expect(
+        screen.getByText(/Reads the 1Password app on this computer/)
+      ).toBeInTheDocument()
+      // The list call asks for no secret; only the picked item is read.
+      expect(invoke).not.toHaveBeenCalledWith(
+        'read_onepassword_connection',
+        expect.anything()
+      )
+      fireEvent.click(
+        await screen.findByRole('button', { name: /Splitkick – Mac 1/ })
+      )
+
+      await waitFor(() =>
+        expect(screen.getByLabelText('Web Access URL')).toHaveValue(
+          'http://192.168.1.20:3456'
+        )
+      )
+      expect(invoke).toHaveBeenCalledWith('read_onepassword_connection', {
+        itemId: 'aa1',
+      })
+      expect(screen.getByLabelText('Name')).toHaveValue('Mac 1')
+      expect(screen.getByLabelText('Access token')).toHaveValue(TOKEN)
+      expect(screen.getByText(/Filled in from 1Password/)).toBeInTheDocument()
+      expect(addRemoteConnection).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save & Connect' }))
+      await waitFor(() =>
+        expect(addRemoteConnection).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: 'Mac 1',
+            url: 'http://192.168.1.20:3456',
+            token: TOKEN,
+          })
+        )
+      )
+
+      const shown = JSON.stringify([
+        toastMock.mock.calls,
+        toastMock.success.mock.calls,
+        toastMock.error.mock.calls,
+        toastMock.loading.mock.calls,
+        toastMock.message.mock.calls,
+        toastMock.warning.mock.calls,
+        toastMock.info.mock.calls,
+        ...consoleSpies.map(spy => spy.mock.calls),
+      ])
+      expect(shown).not.toContain(TOKEN)
+      consoleSpies.forEach(spy => spy.mockRestore())
+    })
+
+    it('lets the user choose a URL when the item has several', async () => {
+      backend({
+        get_onepassword_status: { installed: true },
+        list_onepassword_connections: ITEMS,
+        read_onepassword_connection: {
+          ...ONE_URL,
+          urls: [
+            { label: 'Tailscale', href: 'https://box.tail1234.ts.net' },
+            { label: 'Web Access', href: 'http://192.168.1.20:3456' },
+          ],
+        },
+      })
+      await openFromOnePassword()
+      fireEvent.click(
+        await screen.findByRole('button', { name: /Splitkick – Mac 1/ })
+      )
+      const primary = await screen.findByRole('radio', { name: /Tailscale/ })
+      expect(primary).toBeChecked()
+      fireEvent.click(screen.getByRole('radio', { name: /Web Access/ }))
+      expect(screen.queryByLabelText('Access token')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Use this URL' }))
+      expect(screen.getByLabelText('Web Access URL')).toHaveValue(
+        'http://192.168.1.20:3456'
+      )
+      expect(addRemoteConnection).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      [
+        'op is locked or signed out',
+        {
+          list_onepassword_connections: new Error(
+            'You are not currently signed in. Unlock the 1Password app and turn on Settings → Developer → Integrate with 1Password CLI, or run `op signin` in a terminal.'
+          ),
+        },
+        /not currently signed in/,
+      ],
+      [
+        'several accounts',
+        {
+          list_onepassword_connections: new Error(
+            'multiple accounts found. Several 1Password accounts are set up in the 1Password CLI.'
+          ),
+        },
+        /Several 1Password accounts/,
+      ],
+      [
+        'no items',
+        { list_onepassword_connections: [] },
+        /No 1Password items have the tag “splitkick”/,
+      ],
+      [
+        'an item without a URL',
+        {
+          list_onepassword_connections: ITEMS,
+          read_onepassword_connection: new Error(
+            'The 1Password item "Splitkick – Mac 1" has no URL.'
+          ),
+        },
+        /has no URL/,
+      ],
+    ])('shows a message when %s', async (_case, answers, message) => {
+      backend({ get_onepassword_status: { installed: true }, ...answers })
+      await openFromOnePassword()
+      if ('read_onepassword_connection' in answers) {
+        fireEvent.click(
+          await screen.findByRole('button', { name: /Splitkick – Mac 1/ })
+        )
+      }
+      expect(await screen.findByText(message)).toBeInTheDocument()
+      expect(addRemoteConnection).not.toHaveBeenCalled()
+    })
+
+    it('tells the user when the item has no access token', async () => {
+      backend({
+        get_onepassword_status: { installed: true },
+        list_onepassword_connections: ITEMS,
+        read_onepassword_connection: { ...ONE_URL, token: null },
+      })
+      await openFromOnePassword()
+      fireEvent.click(
+        await screen.findByRole('button', { name: /Splitkick – Mac 1/ })
+      )
+      expect(
+        await screen.findByText(/The item has no access token/)
+      ).toBeInTheDocument()
+      expect(screen.getByLabelText('Access token')).toHaveValue('')
+    })
   })
 })
