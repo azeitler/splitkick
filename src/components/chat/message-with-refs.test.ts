@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildMessageWithRefs } from './message-with-refs'
 import type { QueuedMessage } from '@/types/chat'
+import sharedFixture from '../../../jean-core/src/chat/testdata/queued_message_with_refs.json'
 
 function queuedMessage(overrides: Partial<QueuedMessage>): QueuedMessage {
   return {
@@ -103,5 +104,16 @@ describe('buildMessageWithRefs', () => {
     expect(message).toBe(
       '[File: /tmp/docs/docs/intro.md - Use the Read tool to view this file]'
     )
+  })
+})
+
+describe('buildMessageWithRefs shared fixture', () => {
+  // The backend builds the same text from the same queued message
+  // (`backend_builds_the_shared_queued_message_text` in commands.rs). The
+  // stored sender of a dequeued message is bound to this text.
+  it('builds the text the backend expects for a queued message', () => {
+    expect(
+      buildMessageWithRefs(sharedFixture.queued as unknown as QueuedMessage)
+    ).toBe(sharedFixture.expected)
   })
 })

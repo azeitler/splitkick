@@ -50,12 +50,15 @@ pub async fn current_sent_by() -> Option<SentBy> {
     lookup(peer).await
 }
 
-/// The sender of a `send_chat_message`. A queued message that a client
-/// dequeued (`queued_message_id`) keeps the sender the server stored when it
-/// was queued, also when it was queued without one; the client only names
-/// the message. Any other send gets the connection's sender.
-pub async fn sent_by_for_send(queued_message_id: Option<&str>) -> Option<SentBy> {
-    match queued_message_id.and_then(crate::chat::take_dequeued_sender) {
+/// The sender of a `send_chat_message` with text `message`. A queued message
+/// that a client dequeued (`queued_message_id`) keeps the sender the server
+/// stored when it was queued, also when it was queued without one, but only
+/// when the send carries the stored text: the client names the message, it
+/// cannot attach the sender to other text. Any other send gets the
+/// connection's sender.
+pub async fn sent_by_for_send(queued_message_id: Option<&str>, message: &str) -> Option<SentBy> {
+    let stored = queued_message_id.and_then(|id| crate::chat::take_dequeued_sender(id, message));
+    match stored {
         Some(stored) => stored,
         None => current_sent_by().await,
     }

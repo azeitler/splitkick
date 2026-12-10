@@ -40,8 +40,14 @@ The first attribution step is built (whois only, no headers):
   (`update_queued_message`) changes the text only. The backend drain (also
   "Send now") sends with the stored sender. When the desktop queue processor
   dequeues a message and sends it itself, `dequeue_message` keeps the stored
-  sender by message id; the send names the id (`queuedMessageId`) and
-  `sent_by_for_send` uses the stored value, once.
+  sender by message id, together with the exact text the send must carry
+  (`build_queued_message_with_refs`, the same text as the frontend's
+  `buildMessageWithRefs`; shared fixture
+  `jean-core/src/chat/testdata/queued_message_with_refs.json`). The send names
+  the id (`queuedMessageId`); `sent_by_for_send` uses the stored sender only
+  when the sent text equals the stored text, and removes the entry either
+  way. Other text under that id gets the connection's sender, so a client
+  cannot put another user's name on its own text.
 - Fails closed: loopback, LAN, no CLI, an error or a timeout give no sender.
   Native IPC, MCP calls and schedules have no peer scope and give no sender.
   The value never comes from the request args.

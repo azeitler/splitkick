@@ -1,0 +1,52 @@
+{
+  "_comment": "One queued message with every attachment kind and the exact text its send carries. The backend (build_queued_message_with_refs) and the frontend (buildMessageWithRefs) must both build `expected`; the stored sender of a dequeued message is bound to this text.",
+  "queued": {
+    "id": "q-fixture",
+    "message": "Please inspect these",
+    "pendingFiles": [
+      {
+        "id": "f1",
+        "relativePath": "src/main.rs",
+        "sourceRootPath": "/repo",
+        "isDirectory": false,
+        "extension": "rs"
+      },
+      {
+        "id": "f2",
+        "relativePath": "src-tauri",
+        "sourceRootPath": "/repo",
+        "isDirectory": true,
+        "extension": ""
+      }
+    ],
+    "pendingSkills": [
+      {
+        "id": "s1",
+        "name": "rust",
+        "path": "/skills/rust/SKILL.md"
+      }
+    ],
+    "pendingImages": [
+      {
+        "id": "i1",
+        "path": "/tmp/screenshot.png",
+        "filename": "screenshot.png"
+      }
+    ],
+    "pendingTextFiles": [
+      {
+        "id": "t1",
+        "path": "/tmp/notes.txt",
+        "filename": "notes.txt",
+        "size": 5,
+        "content": "notes"
+      }
+    ],
+    "model": "sonnet",
+    "provider": null,
+    "executionMode": "build",
+    "thinkingLevel": "off",
+    "queuedAt": 1
+  },
+  "expected": "Please inspect these\n\n[File: /repo/src/main.rs - Use the Read tool to view this file]\n[Directory: /repo/src-tauri - Use Glob and Read tools to explore this directory]\n\n[Skill: /skills/rust/SKILL.md - Read and use this skill to guide your response]\n\n[Image attached: /tmp/screenshot.png - Use the Read tool to view this image]\n\n[Text file attached: /tmp/notes.txt - Use the Read tool to view this file]"
+}

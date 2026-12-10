@@ -1859,7 +1859,8 @@ pub async fn dispatch_command(
             // queued; otherwise the sender is the connection's.
             let queued_message_id: Option<String> =
                 field_opt(&args, "queuedMessageId", "queued_message_id")?;
-            let sent_by = super::sender::sent_by_for_send(queued_message_id.as_deref()).await;
+            let sent_by =
+                super::sender::sent_by_for_send(queued_message_id.as_deref(), &message).await;
             let result = crate::chat::send_chat_message(
                 app.clone(),
                 session_id,

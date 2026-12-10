@@ -10411,7 +10411,8 @@ fn queued_sender(message: &Value) -> Option<super::types::SentBy> {
 /// How long a dequeued message's sender waits for its send.
 const DEQUEUED_SENDER_TTL: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
-type DequeuedSenders = HashMap<String, (std::time::Instant, Option<super::types::SentBy>)>;
+/// When it was dequeued, the text its send must carry, and its sender.
+type DequeuedSenders = HashMap<String, (std::time::Instant, String, Option<super::types::SentBy>)>;
 
 /// Senders of messages that `dequeue_message` handed to a client (the
 /// desktop queue processor), by queued message id. The client's
@@ -10419,24 +10420,37 @@ type DequeuedSenders = HashMap<String, (std::time::Instant, Option<super::types:
 /// the client.
 static DEQUEUED_SENDERS: Lazy<Mutex<DequeuedSenders>> = Lazy::new(|| Mutex::new(HashMap::new()));
 
+/// Store the sender of a dequeued message with the exact text its send must
+/// carry: the queued message with its attachment refs, as both the backend
+/// (`build_queued_message_with_refs`) and the frontend (`buildMessageWithRefs`)
+/// build it.
 fn remember_dequeued_sender(message: &Value) {
     let Some(id) = message.get("id").and_then(Value::as_str) else {
         return;
     };
+    let Ok(text) = build_queued_message_with_refs(message) else {
+        return;
+    };
     if let Ok(mut senders) = DEQUEUED_SENDERS.lock() {
-        senders.retain(|_, (at, _)| at.elapsed() < DEQUEUED_SENDER_TTL);
+        senders.retain(|_, (at, _, _)| at.elapsed() < DEQUEUED_SENDER_TTL);
         senders.insert(
             id.to_string(),
-            (std::time::Instant::now(), queued_sender(message)),
+            (std::time::Instant::now(), text, queued_sender(message)),
         );
     }
 }
 
-/// The stored sender of a dequeued message, once. `None` when no message
-/// with this id was dequeued; `Some(None)` when it was queued without one.
-pub fn take_dequeued_sender(message_id: &str) -> Option<Option<super::types::SentBy>> {
-    let (at, sent_by) = DEQUEUED_SENDERS.lock().ok()?.remove(message_id)?;
-    (at.elapsed() < DEQUEUED_SENDER_TTL).then_some(sent_by)
+/// The stored sender of a dequeued message, once: the entry is removed on
+/// every call, so an id cannot be tried twice. Only a send of the stored
+/// text gets it; a client that names the id with other text gets `None`
+/// (no stored sender), like an unknown id. `Some(None)`: the message was
+/// queued without a sender.
+pub fn take_dequeued_sender(
+    message_id: &str,
+    message: &str,
+) -> Option<Option<super::types::SentBy>> {
+    let (at, text, sent_by) = DEQUEUED_SENDERS.lock().ok()?.remove(message_id)?;
+    (at.elapsed() < DEQUEUED_SENDER_TTL && text == message).then_some(sent_by)
 }
 
 /// Queue a message. `sent_by` comes from the connection (the dispatch arm),
@@ -12736,10 +12750,29 @@ mod tests {
         }
     }
 
+    /// Shared with `src/components/chat/message-with-refs.test.ts`.
+    const QUEUED_WITH_REFS: &str = include_str!("testdata/queued_message_with_refs.json");
+
+    fn queued_with_refs_fixture() -> (Value, String) {
+        let fixture: Value = serde_json::from_str(QUEUED_WITH_REFS).unwrap();
+        (
+            fixture["queued"].clone(),
+            fixture["expected"].as_str().unwrap().to_string(),
+        )
+    }
+
+    /// The text that a dequeued message's send must carry is the text the
+    /// frontend builds (the shared fixture checks the frontend side).
+    #[test]
+    fn backend_builds_the_shared_queued_message_text() {
+        let (queued, expected) = queued_with_refs_fixture();
+        assert_eq!(build_queued_message_with_refs(&queued).unwrap(), expected);
+    }
+
     /// The desktop queue processor dequeues a remote client's prompt and
-    /// sends it itself (no peer). The stored sender wins, once; a prompt
-    /// queued on this machine stays without sender even when a tailnet client
-    /// sends it; an unknown id falls back to the connection.
+    /// sends it itself (no peer). The stored sender goes only with the stored
+    /// text, and only once. A client that names a dequeued id with its own
+    /// text gets its connection's sender, not the stored one.
     #[test]
     fn dequeued_message_keeps_its_stored_sender_for_the_send() {
         let temp = tempfile::tempdir().unwrap();
@@ -12747,14 +12780,25 @@ mod tests {
             crate::runtime::RuntimeContext::new(temp.path().into(), temp.path().into()).unwrap();
         let session_id = "session-dequeued-sender";
         held_queue_session(&app, session_id);
-        let peer: std::net::IpAddr = "100.64.20.2".parse().unwrap();
-        crate::http_server::sender::seed_for_test(peer, Some(alice()));
-        let mut remote = serde_json::json!({"id": "q-remote", "message": "from afar"});
-        set_queued_sender(&mut remote, Some(&alice()));
+        let alice_peer: std::net::IpAddr = "100.64.20.2".parse().unwrap();
+        let bob_peer: std::net::IpAddr = "100.64.20.4".parse().unwrap();
+        let bob = crate::chat::types::SentBy {
+            login: Some("bob@example.com".to_string()),
+            display_name: None,
+            device: "desktop".to_string(),
+            tags: vec![],
+        };
+        crate::http_server::sender::seed_for_test(alice_peer, Some(alice()));
+        crate::http_server::sender::seed_for_test(bob_peer, Some(bob.clone()));
+
+        let (mut with_refs, with_refs_text) = queued_with_refs_fixture();
+        set_queued_sender(&mut with_refs, Some(&alice()));
+        let mut hijacked = serde_json::json!({"id": "q-hijacked", "message": "from afar"});
+        set_queued_sender(&mut hijacked, Some(&alice()));
         let local = serde_json::json!({"id": "q-local", "message": "from here"});
         crate::chat::storage::with_existing_metadata_mut(&app, session_id, |m| {
             m.waiting_for_input = false;
-            m.queued_messages = vec![remote, local];
+            m.queued_messages = vec![with_refs, hijacked, local];
         })
         .unwrap();
 
@@ -12769,22 +12813,47 @@ mod tests {
                 .unwrap()
                 .unwrap()
         };
-        let sent_by_for = |peer: Option<std::net::IpAddr>, id: Option<&str>| {
+        let sent_by_for = |peer: Option<std::net::IpAddr>, id: Option<&str>, text: &str| {
             test_runtime().block_on(crate::http_server::sender::with_peer(
                 peer,
-                crate::http_server::sender::sent_by_for_send(id),
+                crate::http_server::sender::sent_by_for_send(id, text),
             ))
         };
 
-        assert_eq!(dequeue(&app)["id"], "q-remote");
-        assert_eq!(sent_by_for(None, Some("q-remote")), Some(alice()));
-        // Taken once: a second send with the same id gets the connection's.
-        assert_eq!(sent_by_for(None, Some("q-remote")), None);
+        // The same text (with attachment refs) gets the stored sender, once.
+        assert_eq!(dequeue(&app)["id"], "q-fixture");
+        assert_eq!(
+            sent_by_for(None, Some("q-fixture"), &with_refs_text),
+            Some(alice())
+        );
+        assert_eq!(sent_by_for(None, Some("q-fixture"), &with_refs_text), None);
+        assert_eq!(
+            sent_by_for(Some(bob_peer), Some("q-fixture"), &with_refs_text),
+            Some(bob.clone())
+        );
 
+        // Other text under a dequeued id: the connection's sender, and the
+        // entry is gone, so the right text cannot be tried after it.
+        assert_eq!(dequeue(&app)["id"], "q-hijacked");
+        assert_eq!(
+            sent_by_for(Some(bob_peer), Some("q-hijacked"), "my own words"),
+            Some(bob.clone())
+        );
+        assert_eq!(sent_by_for(None, Some("q-hijacked"), "my own words"), None);
+        assert_eq!(sent_by_for(None, Some("q-hijacked"), "from afar"), None);
+
+        // Queued on this machine: no sender, also when a tailnet client sends it.
         assert_eq!(dequeue(&app)["id"], "q-local");
-        assert_eq!(sent_by_for(Some(peer), Some("q-local")), None);
+        assert_eq!(
+            sent_by_for(Some(bob_peer), Some("q-local"), "from here"),
+            None
+        );
 
-        assert_eq!(sent_by_for(Some(peer), Some("q-unknown")), Some(alice()));
+        // An id that was never dequeued: the connection's sender.
+        assert_eq!(
+            sent_by_for(Some(alice_peer), Some("q-unknown"), "hello"),
+            Some(alice())
+        );
     }
 
     #[test]
