@@ -173,7 +173,7 @@ pub fn instance_id(app: &AppHandle) -> Result<String, String> {
     Ok(id)
 }
 
-/// The macOS ComputerName ("Andreas's MacBook Pro"), else the host name.
+/// The macOS ComputerName ("Alice's MacBook Pro"), else the host name.
 pub fn default_device_name() -> String {
     #[cfg(target_os = "macos")]
     if let Ok(output) = crate::platform::silent_command("scutil")

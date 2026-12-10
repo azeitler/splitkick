@@ -81,7 +81,7 @@ nodes:
   estimate: 3
 - id: x91ffa
   title: Design
-owner: andreas
+owner: alice
 "#;
 
 #[test]

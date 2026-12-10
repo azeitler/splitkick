@@ -714,7 +714,7 @@ mod tests {
             name: format!("box-{id}"),
             url: "http://box.tail1234.ts.net:3460/".to_string(),
             token: token.map(str::to_string),
-            ssh_user: Some(" andreas ".to_string()),
+            ssh_user: Some(" alice ".to_string()),
             ssh_host: None,
             ssh_port: Some(22),
         }
@@ -731,7 +731,7 @@ mod tests {
         let view = save_in(temp.path(), &store, input("a", Some("SECRET-TOKEN"))).unwrap();
         assert!(view.has_token);
         assert_eq!(view.connection.url, "http://box.tail1234.ts.net:3460");
-        assert_eq!(view.connection.ssh_user.as_deref(), Some("andreas"));
+        assert_eq!(view.connection.ssh_user.as_deref(), Some("alice"));
         assert_eq!(view.connection.ssh_port, None, "22 is implied");
 
         let on_disk = std::fs::read_to_string(temp.path().join(CONNECTIONS_FILE)).unwrap();

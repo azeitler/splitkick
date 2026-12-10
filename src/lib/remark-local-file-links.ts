@@ -30,7 +30,7 @@
  *   tells `` `open out/report.html` `` (a command) from `` `04 report.html` ``
  *   (a name), so such code goes to the candidate rule below instead.
  * - **Inline code that looks like any other path** (`` `~/Projects/jean` ``,
- *   `` `src/lib/` ``, `` `lib.rs` ``, `` `PV Anlage/Liste.md` ``) becomes a
+ *   `` `src/lib/` ``, `` `lib.rs` ``, `` `Solar plan/List.md` ``) becomes a
  *   *candidate* link (`PATH_CANDIDATE_PROPERTY`). The renderer draws it as
  *   plain code until the backend confirms the path exists, so `` `and/or` ``
  *   or a command never turns into a link. See `pathLikeInlineCode` for what
@@ -161,7 +161,7 @@ const COMMAND_FLAG_RE = / --?[\p{L}]/u
  * - Relative: holds a `/` and a letter (`src/lib/`), so `1/2` is not one.
  * - A bare file name with an extension (`lib.rs`).
  * - Spaces are allowed, because folder and file names hold them
- *   (`PV Anlage/Materialliste.md`, `Offer 2 - final.pdf`). A command
+ *   (`Solar plan/Parts list.md`, `Offer 2 - final.pdf`). A command
  *   (`open out/report.html`) looks the same, but it names no path on disk,
  *   so it never becomes a link. To keep such lookups rare: single spaces
  *   only, no command flag (` -m`, ` --force`; a ` - ` between words is

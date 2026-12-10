@@ -196,14 +196,14 @@ describe('remarkLocalFileLinks', () => {
       paragraph(
         { type: 'inlineCode', value: 'open out/report.html' },
         { type: 'text', value: ' and ' },
-        { type: 'inlineCode', value: 'PV Plan Haus 2/Materialliste.md' }
+        { type: 'inlineCode', value: 'Plan Floor 2/Parts list.md' }
       )
     )
 
     // Neither is a direct link: each shows only once the path exists.
     expect(linkUrls(nodes)).toEqual([
       'open out/report.html',
-      'PV Plan Haus 2/Materialliste.md',
+      'Plan Floor 2/Parts list.md',
     ])
     for (const node of [nodes[0], nodes[2]]) {
       expect(
@@ -288,9 +288,9 @@ describe('pathLikeInlineCode', () => {
     'Cargo.toml',
     '/Users/me/My Documents',
     '~/Library/Mobile Documents/notes',
-    'PV Plan Haus 2/Materialliste.md',
-    '07_Ausführung/Elektro/Elektrokonzept Haus 2.html',
-    'PV Plan Haus 2/',
+    'Plan Floor 2/Parts list.md',
+    '02_Übersicht/Elektro/Wiring plan Floor 2.html',
+    'Plan Floor 2/',
     // A dash between words is part of a name (issue: these stayed plain).
     '#Inbox/2026-12-07 Acme - Offer 42-A/',
     'Attachments/Appendix 1 - Signed form.pdf',

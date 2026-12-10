@@ -243,7 +243,7 @@ describe('Markdown', () => {
       // modal provides its own worktree path instead.
       useChatStore.setState({ activeWorktreePath: null })
       const root = '/Users/me/Library/Mobile Documents/com~apple~CloudDocs/Haus'
-      const relative = '07_Ausführung/Technikraum/Datenblätter/nibe-s6.png'
+      const relative = '02_Übersicht/Technik/Datenblätter/pump-a1.png'
 
       const { container } = render(
         <LocalPathRootContext.Provider value={root}>
@@ -292,9 +292,9 @@ describe('Markdown', () => {
       const image = container.querySelector('img') as HTMLImageElement
 
       expect(image.className).toContain('max-h-[min(50vh,640px)]')
-      expect(image.closest('[data-local-path]')?.getAttribute(
-        'data-local-path'
-      )).toBe('/tmp/tall.png')
+      expect(
+        image.closest('[data-local-path]')?.getAttribute('data-local-path')
+      ).toBe('/tmp/tall.png')
 
       fireEvent.click(image)
 
@@ -402,7 +402,7 @@ describe('Markdown', () => {
     // GFM reads `~apple~` as strikethrough, which silently rewrote the folder
     // name: `com~apple~CloudDocs` came out as `comappleCloudDocs`.
     const path =
-      '/Users/me/Library/Mobile Documents/com~apple~CloudDocs/Paperwork/x.png'
+      '/Users/me/Library/Mobile Documents/com~apple~CloudDocs/Notes/x.png'
     const { container } = render(<Markdown>{path}</Markdown>)
 
     expect(container.textContent).toBe(path)

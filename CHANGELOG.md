@@ -654,7 +654,7 @@ Built on Jean 0.1.73.
   error". It is not an error, so it no longer shows or goes to the log.
 
 - **Paths with spaces in inline code are links.** A path in backticks such as
-  `PV Anlage/Materialliste.md` or `~/Library/Mobile Documents/notes` now
+  `Solar plan/Parts list.md` or `~/Library/Mobile Documents/notes` now
   becomes a link when it exists. A bare file name (`lib.rs`, `Cargo.toml`)
   does too. A command in backticks stays plain code, because it names no path
   on disk. (#145)
