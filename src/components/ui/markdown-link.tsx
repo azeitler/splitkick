@@ -1,5 +1,5 @@
 import { useContext, useState, type MouseEvent, type ReactNode } from 'react'
-import { ExternalLink, Folder } from 'lucide-react'
+import { Ban, ExternalLink, Folder } from 'lucide-react'
 import { toast } from 'sonner'
 import {
   Tooltip,
@@ -9,6 +9,7 @@ import {
 import { FileReferencePicker } from '@/components/ui/file-reference-picker'
 import { MissingFileReference } from '@/components/ui/missing-file-reference'
 import {
+  blockedLinkScheme,
   canOpenInEmbeddedBrowser,
   classifyChatLink,
   LocalPathRootContext,
@@ -16,6 +17,7 @@ import {
   openPathInSystem,
   toLocalReferencePath,
 } from '@/lib/chat-links'
+import { PRODUCT_NAME } from '@/lib/build-info'
 import { copyToClipboard } from '@/lib/clipboard'
 import { canOpenNativeApps } from '@/lib/environment'
 import { getFileManagerName } from '@/lib/platform'
@@ -86,6 +88,15 @@ function ChatLink({
   const reference = useFileReference(href, {
     enabled: kind === 'page' || kind === 'file',
   })
+
+  // A target the markdown transform removed (a script scheme) or `[x]()`:
+  // a link that goes nowhere would only look broken.
+  if (href === '') return <>{children}</>
+
+  const blockedScheme = blockedLinkScheme(href)
+  if (blockedScheme) {
+    return <BlockedLink scheme={blockedScheme}>{children}</BlockedLink>
+  }
 
   if (!kind) {
     return (
@@ -292,6 +303,41 @@ function FolderLink({
         </a>
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+/**
+ * A link with a URL scheme that Splitkick does not open (see
+ * `APP_LINK_SCHEMES`). It says why, on hover and on tap, so it is not a link
+ * that silently does nothing (#164).
+ */
+function BlockedLink({
+  scheme,
+  children,
+}: {
+  scheme: string
+  children: ReactNode
+}) {
+  const message = `${PRODUCT_NAME} does not open ${scheme}: links.`
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span
+          role="button"
+          tabIndex={0}
+          data-blocked-link={scheme}
+          onClick={() => toast.info(message)}
+          className="inline-flex items-baseline gap-0.5 rounded-sm text-muted-foreground underline decoration-dotted underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {children}
+          <Ban
+            aria-label="Link blocked"
+            className="size-3 shrink-0 self-center no-underline"
+          />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{message}</TooltipContent>
     </Tooltip>
   )
 }

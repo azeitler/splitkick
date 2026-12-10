@@ -33,6 +33,12 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- **App links in chat open on the phone.** A link such as
+  `shareddocuments://…` (the iOS Files app), `sms:`, `facetime:` or `maps:`
+  now goes to the operating system, in the iOS app, mobile Safari and the
+  desktop app. Before, the link target was removed and a tap did nothing. A
+  link with any other scheme now shows that Splitkick does not open it. (#164)
+
 - **A folder whose name starts with # opens from an answer.** A path in code
   such as `#Outbox/` did nothing when clicked and showed
   `localhost://#Outbox/`: the app read the `#` as a jump mark on the page.

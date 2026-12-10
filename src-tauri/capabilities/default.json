@@ -19,6 +19,16 @@
     "core:window:allow-start-resize-dragging",
     "opener:default",
     "opener:allow-open-path",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [
+        { "url": "shareddocuments:*" },
+        { "url": "sms:*" },
+        { "url": "facetime:*" },
+        { "url": "facetime-audio:*" },
+        { "url": "maps:*" }
+      ]
+    },
     "clipboard-manager:default",
     "clipboard-manager:allow-write-text",
     "dialog:default",

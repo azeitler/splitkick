@@ -65,6 +65,20 @@ export async function openExternal(
 }
 
 /**
+ * Open a URL with a custom scheme (`shareddocuments:`, `sms:` …) in the app
+ * the operating system has for it. Web access navigates the page itself: a
+ * new window (`window.open`) is dropped by the iOS app's web view, while a
+ * navigation reaches the browser or the iOS app, which give it to the OS.
+ */
+export async function openAppUrl(url: string): Promise<void> {
+  if (isNativeApp()) {
+    await openUrl(url)
+    return
+  }
+  window.location.href = url
+}
+
+/**
  * Returns the correct modifier key symbol based on platform and environment.
  * Mac native app uses ⌘, Mac web uses ⌃ (Ctrl works in browser, Cmd is intercepted).
  */

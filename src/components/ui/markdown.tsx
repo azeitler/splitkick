@@ -305,9 +305,14 @@ function tableToMarkdown(data: string[][]): string {
  * mailto, irc(s) and xmpp. Image sources and link targets also keep file://
  * URLs and Windows drive paths, which MarkdownImage and MarkdownLink resolve
  * themselves; image sources also keep inline data images. Link targets also
- * keep `splitkick://` links, which MarkdownLink opens itself. All other URL
- * attributes keep the default filtering.
+ * keep every other scheme except script-capable ones (`javascript:`,
+ * `vbscript:`, `data:`): MarkdownLink opens `splitkick://` links and the
+ * schemes in `APP_LINK_SCHEMES`, and draws all others as blocked links that
+ * say why, not as links that do nothing. All other URL attributes keep the
+ * default filtering.
  */
+const SCRIPT_SCHEME_RE = /^(?:javascript|vbscript|data):/i
+
 const markdownUrlTransform: UrlTransform = (url, key, node) => {
   const isImageSrc = key === 'src' && node.tagName === 'img'
   const isLinkHref = key === 'href' && node.tagName === 'a'
@@ -318,7 +323,9 @@ const markdownUrlTransform: UrlTransform = (url, key, node) => {
     return url
   }
   if (isImageSrc && /^data:image\//i.test(url)) return url
-  if (isLinkHref && /^splitkick:\/\//i.test(url)) return url
+  // Browsers drop tabs and newlines inside a scheme (`java\tscript:`).
+  const bareUrl = url.trim().replace(/[\t\n\r]/g, '')
+  if (isLinkHref && !SCRIPT_SCHEME_RE.test(bareUrl)) return url
   return defaultUrlTransform(url)
 }
 

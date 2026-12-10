@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { classifyChatLink, openChatLink, resolveLocalPath } from './chat-links'
+import {
+  blockedLinkScheme,
+  classifyChatLink,
+  openChatLink,
+  resolveLocalPath,
+} from './chat-links'
 import { isLocalBackend, isNativeApp } from '@/lib/environment'
-import { openExternal } from '@/lib/platform'
+import { openAppUrl, openExternal } from '@/lib/platform'
 import { invoke } from '@/lib/transport'
 import { openUrlInEmbeddedBrowser } from '@/hooks/useBrowserPane'
 import { getRemotePreviewUrl } from '@/lib/remote-preview'
@@ -15,7 +20,10 @@ vi.mock('@/lib/environment', async importOriginal => ({
   isNativeApp: vi.fn(),
   isLocalBackend: vi.fn(),
 }))
-vi.mock('@/lib/platform', () => ({ openExternal: vi.fn() }))
+vi.mock('@/lib/platform', () => ({
+  openAppUrl: vi.fn(),
+  openExternal: vi.fn(),
+}))
 vi.mock('@/lib/transport', async importOriginal => ({
   ...(await importOriginal<typeof Transport>()),
   invoke: vi.fn(),
@@ -73,10 +81,42 @@ describe('classifyChatLink', () => {
   })
 })
 
+describe('app and blocked link schemes', () => {
+  it('classifies schemes from the allowlist as app links', () => {
+    expect(classifyChatLink('shareddocuments:///private/var/a.pdf')).toBe('app')
+    expect(classifyChatLink('SMS:+100')).toBe('app')
+    expect(classifyChatLink('maps:?q=Example')).toBe('app')
+  })
+
+  it('names the scheme of a link that does not open', () => {
+    expect(blockedLinkScheme('vscode://file/a.ts')).toBe('vscode')
+    expect(blockedLinkScheme('Javascript:alert(1)')).toBe('javascript')
+  })
+
+  it('blocks nothing that opens elsewhere', () => {
+    for (const href of [
+      undefined,
+      '',
+      '#top',
+      'https://example.com',
+      'mailto:a@b.c',
+      'tel:+100',
+      'file:///tmp/a.html',
+      'C:\\site\\a.html',
+      'splitkick://session/abc',
+      'shareddocuments:///a.pdf',
+      'docs/a.md',
+    ]) {
+      expect(blockedLinkScheme(href)).toBeNull()
+    }
+  })
+})
+
 describe('openChatLink', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(openExternal).mockResolvedValue(undefined)
+    vi.mocked(openAppUrl).mockResolvedValue(undefined)
     vi.mocked(invoke).mockResolvedValue(undefined)
     vi.mocked(openUrlInEmbeddedBrowser).mockResolvedValue(true)
     useChatStore.setState({ activeWorktreePath: '/repo/wt' })
@@ -206,6 +246,18 @@ describe('openChatLink', () => {
 
     expect(useUIStore.getState().viewingFilePath).toBe('/repo/wt/src/main.ts')
     expect(openUrlInEmbeddedBrowser).not.toHaveBeenCalled()
+  })
+
+  it('hands app-scheme links to the operating system', () => {
+    setEnvironment({ native: false, local: false })
+    const href =
+      'shareddocuments:///private/var/mobile/Example%20Folder/%23Drafts/Example.pdf'
+
+    expect(openChatLink(href)).toBe(true)
+
+    expect(openAppUrl).toHaveBeenCalledWith(href)
+    expect(openExternal).not.toHaveBeenCalled()
+    expect(useUIStore.getState().viewingFilePath).toBeNull()
   })
 
   it('leaves links it does not handle to the default behaviour', () => {

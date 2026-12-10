@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@/test/test-utils'
 import { Markdown } from './markdown'
 import { isLocalBackend, isNativeApp } from '@/lib/environment'
-import { openExternal } from '@/lib/platform'
+import { openAppUrl, openExternal } from '@/lib/platform'
 import { openUrlInEmbeddedBrowser } from '@/hooks/useBrowserPane'
 import { useChatStore } from '@/store/chat-store'
 import type * as Environment from '@/lib/environment'
@@ -16,6 +16,7 @@ vi.mock('@/lib/environment', async importOriginal => ({
 }))
 vi.mock('@/lib/platform', async importOriginal => ({
   ...(await importOriginal<typeof Platform>()),
+  openAppUrl: vi.fn(),
   openExternal: vi.fn(),
 }))
 vi.mock('@/hooks/useBrowserPane', async importOriginal => ({
@@ -32,6 +33,7 @@ describe('Markdown links', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(openExternal).mockResolvedValue(undefined)
+    vi.mocked(openAppUrl).mockResolvedValue(undefined)
     vi.mocked(openUrlInEmbeddedBrowser).mockResolvedValue(true)
     useChatStore.setState({ activeWorktreePath: '/repo/wt' })
     setNative(true)
@@ -139,6 +141,36 @@ describe('Markdown links', () => {
     fireEvent.click(screen.getByRole('link', { name: 'docs' }))
     expect(openExternal).toHaveBeenCalledWith('https://example.com')
     expect(openUrlInEmbeddedBrowser).not.toHaveBeenCalled()
+  })
+
+  it('opens shareddocuments links with the OS in web access (#164)', () => {
+    setNative(false)
+    const href =
+      'shareddocuments:///private/var/mobile/Library/Mobile%20Documents/com~apple~CloudDocs/Example%20Folder/%23Drafts/Example.pdf'
+    render(<Markdown>{`[Example.pdf](${href})`}</Markdown>)
+
+    const link = screen.getByRole('link', { name: 'Example.pdf' })
+    expect(link.getAttribute('href')).toBe(href)
+    fireEvent.click(link)
+    expect(openAppUrl).toHaveBeenCalledWith(href)
+    expect(openExternal).not.toHaveBeenCalled()
+  })
+
+  it('marks a link with an unknown scheme as blocked, not as a dead link', () => {
+    render(<Markdown>{'[open](vscode://file/a.ts)'}</Markdown>)
+
+    expect(screen.queryByRole('link', { name: 'open' })).toBeNull()
+    const blocked = screen.getByRole('button', { name: /open/ })
+    expect(blocked.getAttribute('data-blocked-link')).toBe('vscode')
+    expect(screen.getByLabelText('Link blocked')).not.toBeNull()
+  })
+
+  it('draws a javascript: link as plain text', () => {
+    render(<Markdown>{'[click](javascript:alert(1))'}</Markdown>)
+
+    expect(screen.queryByRole('link', { name: 'click' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /click/ })).toBeNull()
+    expect(screen.getByText('click')).not.toBeNull()
   })
 
   it('leaves mailto links to the global interceptor', () => {

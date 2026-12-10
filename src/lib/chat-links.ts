@@ -8,7 +8,7 @@ import {
   splitFileRefSuffix,
   toFileUrl,
 } from '@/lib/path-utils'
-import { openExternal } from '@/lib/platform'
+import { openAppUrl, openExternal } from '@/lib/platform'
 import { getRemotePreviewUrl } from '@/lib/remote-preview'
 import { invoke } from '@/lib/transport'
 import { openUrlInEmbeddedBrowser } from '@/hooks/useBrowserPane'
@@ -21,13 +21,62 @@ const WINDOWS_DRIVE_RE = /^[a-z]:(?:[\\/]|%5c)/i
 const URL_SCHEME_RE = /^[a-z][a-z\d+.-]*:/i
 
 /**
+ * URL schemes that a chat link may hand to the operating system. Keep this
+ * list short: a link opens whatever app owns the scheme, and the agent wrote
+ * the link, not the user. `shareddocuments:` opens the iOS Files app at a
+ * path. The native app also needs each scheme in the `opener:allow-open-url`
+ * scope (`src-tauri/capabilities/default.json`).
+ */
+const APP_LINK_SCHEMES = new Set([
+  'shareddocuments',
+  'sms',
+  'facetime',
+  'facetime-audio',
+  'maps',
+])
+
+/** Schemes that other code handles (the global interceptor, SplitkickLink). */
+const HANDLED_SCHEMES = new Set([
+  'http',
+  'https',
+  'mailto',
+  'tel',
+  'irc',
+  'ircs',
+  'xmpp',
+  'file',
+  'splitkick',
+])
+
+/** The lowercase URL scheme of a link, or null for a path or an anchor. */
+function linkScheme(href: string | undefined): string | null {
+  if (!href || WINDOWS_DRIVE_RE.test(href)) return null
+  const match = URL_SCHEME_RE.exec(href)
+  return match ? match[0].slice(0, -1).toLowerCase() : null
+}
+
+/**
+ * The scheme of a link that Splitkick does not open, so the link can say so
+ * instead of doing nothing when clicked. Null for every link that opens.
+ */
+export function blockedLinkScheme(href: string | undefined): string | null {
+  const scheme = linkScheme(href)
+  if (!scheme || HANDLED_SCHEMES.has(scheme) || APP_LINK_SCHEMES.has(scheme)) {
+    return null
+  }
+  return scheme
+}
+
+/**
  * What a link in a chat response points to.
  * - `web`: an http(s) URL.
+ * - `app`: a URL with a scheme from `APP_LINK_SCHEMES`, which the operating
+ *   system opens.
  * - `page`: a local file the embedded browser renders itself — an HTML page,
  *   an image, a PDF, a movie or plain text (see `isBrowsableFile`).
  * - `file`: any other local file, which the file viewer shows.
  */
-export type ChatLinkKind = 'web' | 'page' | 'file'
+export type ChatLinkKind = 'web' | 'app' | 'page' | 'file'
 
 /**
  * Worktree path that relative links and images in chat markdown resolve
@@ -105,6 +154,8 @@ export function classifyChatLink(
 ): ChatLinkKind | null {
   if (!href || href.startsWith('#')) return null
   if (/^https?:/i.test(href)) return 'web'
+  const scheme = linkScheme(href)
+  if (scheme && APP_LINK_SCHEMES.has(scheme)) return 'app'
   if (
     URL_SCHEME_RE.test(href) &&
     !/^file:/i.test(href) &&
@@ -152,8 +203,9 @@ export function openPathInSystem(path: string): void {
  * the embedded browser; `system: true` (Cmd/Ctrl-click or the external-link
  * button) opens them in the system browser instead. Other local files open
  * in the file viewer. Where the embedded browser is not available, web links
- * open in the system browser and local pages in the file viewer. Relative
- * paths resolve against `rootPath` (see `resolveLocalPath`).
+ * open in the system browser and local pages in the file viewer. `app`
+ * links (`shareddocuments:` …) go to the operating system. Relative paths
+ * resolve against `rootPath` (see `resolveLocalPath`).
  *
  * Returns true when the link was handled (the caller should prevent the
  * default navigation).
@@ -177,6 +229,13 @@ export function openChatLink(
 ): boolean {
   const kind = classifyChatLink(href)
   if (!href || !kind) return false
+
+  if (kind === 'app') {
+    void openAppUrl(href).catch(error => {
+      toast.error(`Cannot open ${href}: ${error}`)
+    })
+    return true
+  }
 
   if (kind === 'web') {
     if (system || !canOpenInEmbeddedBrowser(kind)) {
