@@ -2236,6 +2236,45 @@ impl SessionMetadata {
         self.runs.iter_mut().find(|r| r.run_id == run_id)
     }
 
+    /// Take back the last turn when it failed before the model answered, so a
+    /// retry does not show the same prompt twice. The run stays for
+    /// diagnostics but is hidden like an instant cancel. When it was the only
+    /// visible turn, the backend conversation it opened holds nothing useful:
+    /// clear the resume ids so the retry starts clean. Returns whether it
+    /// changed anything.
+    pub fn withdraw_failed_turn(&mut self, user_message_id: &str) -> bool {
+        let Some(run) = self.runs.last_mut() else {
+            return false;
+        };
+        if run.user_message_id != user_message_id
+            || matches!(run.status, RunStatus::Running | RunStatus::Resumable)
+            || run.effective_error().is_none()
+        {
+            return false;
+        }
+        run.status = RunStatus::Cancelled;
+        run.cancelled = true;
+        run.assistant_message_id = None;
+        run.run_error = None;
+
+        if !self
+            .runs
+            .iter()
+            .any(RunEntry::is_renderable_in_chat_history)
+        {
+            self.claude_session_id = None;
+            self.codex_thread_id = None;
+            self.opencode_session_id = None;
+            self.cursor_chat_id = None;
+            self.pi_session_id = None;
+            self.commandcode_session_id = None;
+            self.grok_session_id = None;
+            self.kimi_session_id = None;
+            self.antigravity_session_id = None;
+        }
+        true
+    }
+
     /// Get the latest Claude session ID from runs
     #[allow(dead_code)]
     pub fn latest_claude_session_id(&self) -> Option<&str> {
@@ -2288,6 +2327,73 @@ mod tests {
             run.effective_error().map(|e| e.message),
             Some("API Error: 529 Overloaded".to_string())
         );
+    }
+
+    fn run_with(id: &str, status: &str) -> RunEntry {
+        serde_json::from_value(serde_json::json!({
+            "run_id": format!("r-{id}"),
+            "user_message_id": id,
+            "user_message": "hi",
+            "started_at": 1,
+            "status": status,
+            "assistant_message_id": format!("a-{id}")
+        }))
+        .unwrap()
+    }
+
+    fn api_error() -> RunError {
+        RunError {
+            kind: RunErrorKind::ApiError,
+            message: "API Error: 500".to_string(),
+            retry_message: None,
+        }
+    }
+
+    #[test]
+    fn withdraw_failed_first_turn_hides_it_and_clears_resume_ids() {
+        let mut metadata =
+            SessionMetadata::new("s".to_string(), "w".to_string(), "S".to_string(), 0);
+        let mut failed = run_with("u1", "completed");
+        failed.run_error = Some(api_error());
+        metadata.runs.push(failed);
+        metadata.claude_session_id = Some("claude-1".to_string());
+
+        assert!(metadata.withdraw_failed_turn("u1"));
+        let run = &metadata.runs[0];
+        assert!(!run.is_renderable_in_chat_history());
+        assert_eq!(run.effective_error(), None);
+        assert_eq!(metadata.claude_session_id, None);
+        assert_eq!(metadata.to_session().last_run_error, None);
+    }
+
+    #[test]
+    fn withdraw_failed_later_turn_keeps_the_conversation() {
+        let mut metadata =
+            SessionMetadata::new("s".to_string(), "w".to_string(), "S".to_string(), 0);
+        metadata.runs.push(run_with("u1", "completed"));
+        metadata.runs.push(run_with("u2", "crashed"));
+        metadata.claude_session_id = Some("claude-1".to_string());
+
+        assert!(metadata.withdraw_failed_turn("u2"));
+        assert!(!metadata.runs[1].is_renderable_in_chat_history());
+        assert_eq!(metadata.claude_session_id.as_deref(), Some("claude-1"));
+    }
+
+    #[test]
+    fn withdraw_refuses_turns_that_did_not_fail_or_are_not_last() {
+        let mut metadata =
+            SessionMetadata::new("s".to_string(), "w".to_string(), "S".to_string(), 0);
+        let mut failed = run_with("u1", "completed");
+        failed.run_error = Some(api_error());
+        metadata.runs.push(failed);
+        metadata.runs.push(run_with("u2", "completed"));
+
+        assert!(!metadata.withdraw_failed_turn("u1"), "not the last turn");
+        assert!(!metadata.withdraw_failed_turn("u2"), "no error");
+        metadata.runs[1].status = RunStatus::Running;
+        metadata.runs[1].run_error = Some(api_error());
+        assert!(!metadata.withdraw_failed_turn("u2"), "still running");
+        assert!(metadata.runs[0].is_renderable_in_chat_history());
     }
 
     use super::*;

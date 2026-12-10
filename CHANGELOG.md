@@ -40,6 +40,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   trailing `/`. A long folder part is cut with "…" so the file name stays
   readable, and hovering the row shows the full link.
 
+- **Retry a prompt that failed before any answer.** When a run fails (API
+  error, failed login, crash) before the model answered, the error banner
+  offers Retry and Edit message instead of Resume. Retry sends the same prompt
+  again and removes the failed try from the chat, so the prompt shows once and
+  no extra "continue" message is sent. When the failed prompt was the first one
+  of the session, the retry starts a clean conversation.
+
 ### Fixed
 
 - **App links in chat open on the phone.** A link such as

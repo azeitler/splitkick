@@ -1641,10 +1641,14 @@ fn load_session_messages_inner(
                 inject_synthetic_exit_plan(run_backend, &run.run_id, &mut assistant_msg);
             }
 
-            // The backend answered only with an error: the error banner shows
-            // it, so there is no reply to render (#112).
+            // The backend answered only with an error, or the run failed
+            // before any output: the error banner shows it, so there is no
+            // reply to render (#112). The banner then offers Retry.
             if run.run_error.as_ref().is_some_and(|e| {
-                matches!(e.kind, RunErrorKind::ApiError | RunErrorKind::AuthFailed)
+                matches!(
+                    e.kind,
+                    RunErrorKind::ApiError | RunErrorKind::AuthFailed | RunErrorKind::Crashed
+                )
             }) && assistant_msg.content.is_empty()
                 && assistant_msg.content_blocks.is_empty()
                 && assistant_msg.tool_calls.is_empty()

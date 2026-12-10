@@ -1706,6 +1706,19 @@ pub async fn dispatch_command(
             emit_cache_invalidation(app, &["sessions"]);
             to_value(result)
         }
+        "withdraw_failed_turn" => {
+            let worktree_id: String = field(&args, "worktreeId", "worktree_id")?;
+            let session_id: String = field(&args, "sessionId", "session_id")?;
+            let user_message_id: String = field(&args, "userMessageId", "user_message_id")?;
+            let changed = crate::chat::withdraw_failed_turn(
+                app.clone(),
+                worktree_id,
+                session_id,
+                user_message_id,
+            )
+            .await?;
+            to_value(changed)
+        }
         "rename_session" => {
             let worktree_id: String = field(&args, "worktreeId", "worktree_id")?;
             let worktree_path: String = field(&args, "worktreePath", "worktree_path")?;

@@ -4,14 +4,17 @@ import type { RunError } from '@/types/chat'
 import { RunErrorBanner } from './RunErrorBanner'
 import { formatRunError, getRunErrorTitle } from './run-error'
 
-function renderBanner(error: RunError) {
+function renderBanner(error: RunError, failedPrompt?: string) {
   const handlers = {
     onResume: vi.fn(),
     onResumeWithMessage: vi.fn(),
+    onEditFailedPrompt: vi.fn(),
     onRetry: vi.fn(),
     onLogin: vi.fn(),
   }
-  render(<RunErrorBanner error={error} {...handlers} />)
+  render(
+    <RunErrorBanner error={error} failedPrompt={failedPrompt} {...handlers} />
+  )
   return handlers
 }
 
@@ -99,6 +102,29 @@ describe('RunErrorBanner', () => {
     expect(h.onRetry).toHaveBeenCalledWith('Fix the sidebar')
     fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
     expect(h.onResumeWithMessage).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
+  })
+
+  it('retries a turn that failed before any reply instead of resuming', () => {
+    const h = renderBanner(
+      { kind: 'api_error', message: 'API Error: 500' },
+      'Fix the sidebar'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(h.onRetry).toHaveBeenCalledWith('Fix the sidebar')
+    fireEvent.click(screen.getByRole('button', { name: 'Edit message' }))
+    expect(h.onEditFailedPrompt).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
+  })
+
+  it('retries after a failed login when the model has not answered', () => {
+    const h = renderBanner(
+      { kind: 'auth_failed', message: 'Invalid API key' },
+      'Fix the sidebar'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(h.onRetry).toHaveBeenCalledWith('Fix the sidebar')
+    expect(screen.getByRole('button', { name: 'Log in' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
   })
 })

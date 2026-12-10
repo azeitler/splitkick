@@ -6,11 +6,15 @@ import { getRunErrorTitle, isRunAuthError } from './run-error'
 
 interface RunErrorBannerProps {
   error: RunError
+  /** The prompt of a turn that failed before the model answered */
+  failedPrompt?: string
   /** Sends "continue" so the agent picks up where it stopped */
   onResume: () => void
   /** Focuses the composer so the user can write their own follow-up */
   onResumeWithMessage: () => void
-  /** Sends the aborted message again */
+  /** Takes the failed turn back and puts its prompt into the composer */
+  onEditFailedPrompt?: () => void
+  /** Sends the aborted or failed message again */
   onRetry: (message: string) => void
   /** Opens the backend login flow */
   onLogin: () => void
@@ -22,19 +26,33 @@ interface RunErrorBannerProps {
  */
 export const RunErrorBanner = memo(function RunErrorBanner({
   error,
+  failedPrompt,
   onResume,
   onResumeWithMessage,
+  onEditFailedPrompt,
   onRetry,
   onLogin,
 }: RunErrorBannerProps) {
   const retryMessage = error.retry_message
   let actions
   if (isRunAuthError(error)) {
+    // The model has not answered yet: "continue" would be a superfluous
+    // message, so retry the prompt instead.
     actions = (
       <>
-        <Button size="sm" variant="outline" onClick={onResume}>
-          Resume
-        </Button>
+        {failedPrompt ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => onRetry(failedPrompt)}
+          >
+            Retry
+          </Button>
+        ) : (
+          <Button size="sm" variant="outline" onClick={onResume}>
+            Resume
+          </Button>
+        )}
         <Button size="sm" onClick={onLogin}>
           Log in
         </Button>
@@ -51,6 +69,21 @@ export const RunErrorBanner = memo(function RunErrorBanner({
             Retry
           </Button>
         )}
+      </>
+    )
+  } else if (failedPrompt) {
+    actions = (
+      <>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={onEditFailedPrompt ?? onResumeWithMessage}
+        >
+          Edit message
+        </Button>
+        <Button size="sm" onClick={() => onRetry(failedPrompt)}>
+          Retry
+        </Button>
       </>
     )
   } else {

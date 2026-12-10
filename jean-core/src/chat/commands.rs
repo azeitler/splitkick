@@ -1867,6 +1867,24 @@ pub async fn rename_session(
     })
 }
 
+/// Hide the session's last turn when it failed before the model answered, so
+/// the retry that follows does not show the prompt twice. See
+/// `SessionMetadata::withdraw_failed_turn`.
+pub async fn withdraw_failed_turn(
+    app: AppHandle,
+    worktree_id: String,
+    session_id: String,
+    user_message_id: String,
+) -> Result<bool, String> {
+    let changed = super::storage::update_metadata_if_exists(&app, &session_id, |metadata| {
+        metadata.withdraw_failed_turn(&user_message_id)
+    })?;
+    if changed {
+        emit_worktree_sessions_cache_invalidation(&app, &worktree_id);
+    }
+    Ok(changed)
+}
+
 /// Regenerate session name using AI based on the first user message
 pub async fn regenerate_session_name(
     app: AppHandle,

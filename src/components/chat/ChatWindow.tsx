@@ -3002,17 +3002,57 @@ export function ChatWindow({
     () => inputRef.current?.focus(),
     []
   )
-  const handleRetryAbortedSend = useCallback(
-    (message: string) => {
-      // The failed send was restored into the composer; drop that copy.
+  // The last turn failed before the model answered: its prompt is the last
+  // message. Retry sends it again instead of a superfluous "continue".
+  const failedPrompt = useMemo(() => {
+    if (!session?.last_run_error) return null
+    const last = session.messages.at(-1)
+    return last?.role === 'user' ? last : null
+  }, [session?.last_run_error, session?.messages])
+  // Take the failed turn back, so the retry does not show the prompt twice.
+  const withdrawFailedPrompt = useCallback(async () => {
+    if (!failedPrompt || !activeSessionId || !activeWorktreeId) return
+    const sessionId = activeSessionId
+    try {
+      await invoke<boolean>('withdraw_failed_turn', {
+        worktreeId: activeWorktreeId,
+        sessionId,
+        userMessageId: failedPrompt.id,
+      })
+    } catch (error) {
+      console.error('Failed to withdraw the failed turn:', error)
+      return
+    }
+    queryClient.setQueryData<Session>(chatQueryKeys.session(sessionId), old =>
+      old && old.messages.at(-1)?.id === failedPrompt.id
+        ? {
+            ...old,
+            messages: old.messages.slice(0, -1),
+            last_run_error: undefined,
+          }
+        : old
+    )
+  }, [activeSessionId, activeWorktreeId, failedPrompt, queryClient])
+  const handleRetryFailedSend = useCallback(
+    async (message: string) => {
+      // An aborted send was restored into the composer; drop that copy.
       const { inputDrafts, setInputDraft } = useChatStore.getState()
       if (activeSessionId && inputDrafts[activeSessionId] === message) {
         setInputDraft(activeSessionId, '')
       }
+      await withdrawFailedPrompt()
       sendTextMessage(message)
     },
-    [activeSessionId, sendTextMessage]
+    [activeSessionId, sendTextMessage, withdrawFailedPrompt]
   )
+  const handleEditFailedPrompt = useCallback(async () => {
+    if (failedPrompt && activeSessionId) {
+      const text = stripAllMarkers(failedPrompt.content).trim()
+      await withdrawFailedPrompt()
+      useChatStore.getState().setInputDraft(activeSessionId, text)
+    }
+    inputRef.current?.focus()
+  }, [activeSessionId, failedPrompt, withdrawFailedPrompt])
   // "Send again" on an unsent message: the same outbox entry follows it, so
   // it stays saved until the backend confirms this try.
   const handleSendUnsent = useCallback(
@@ -3892,9 +3932,11 @@ export function ChatWindow({
                     {session?.last_run_error && !isSending && (
                       <RunErrorBanner
                         error={session.last_run_error}
+                        failedPrompt={failedPrompt?.content}
                         onResume={handleResumeWithContinue}
                         onResumeWithMessage={handleResumeWithMessage}
-                        onRetry={handleRetryAbortedSend}
+                        onEditFailedPrompt={handleEditFailedPrompt}
+                        onRetry={handleRetryFailedSend}
                         onLogin={handleRunErrorLogin}
                       />
                     )}
