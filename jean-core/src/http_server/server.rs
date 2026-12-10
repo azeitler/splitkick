@@ -640,7 +640,14 @@ async fn version_handler(
         return (StatusCode::UNAUTHORIZED, "Invalid token").into_response();
     }
 
-    Json(read_web_build_info(&state.dist_path).await).into_response()
+    let build_info = read_web_build_info(&state.dist_path).await;
+    let mut body = serde_json::to_value(build_info).unwrap_or_else(|_| serde_json::json!({}));
+    // Backend login failures, so `list_instances` on another instance shows
+    // them before it sends work here (#165).
+    if let Some(errors) = crate::chat::backend_health::issues_json(&state.app) {
+        body["errors"] = errors;
+    }
+    Json(body).into_response()
 }
 
 /// Maximum number of chat messages loaded per active session at init.

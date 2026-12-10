@@ -55,7 +55,13 @@ transport talks to the remote.
 ## MCP tools
 
 - `list_instances` → `{ instances: [{ id, name, url, reachable, version,
-error? }] }`. Probes `GET /api/version` with a 5 s timeout, all in parallel.
+error?, errors? }] }`. Probes `GET /api/version` with a 5 s timeout, all in parallel.
+  `errors` is the remote's backend login failures from its `/api/version`
+  answer, e.g. `{ claude: { kind: "auth_failed", message, seenAt, sessionId } }`
+  (#165). The remote stores the last one per backend in
+  `backend-health.json` (`chat/backend_health.rs`): a run that ends with
+  `AuthFailed` writes it, the next clean run of that backend clears it.
+  `get_usage` reports the same entry as `errors.claude`.
 - `remote_tool(instance, tool, arguments)` → the remote's MCP result unchanged,
   with one text block in front that names the instance and
   `_meta.splitkickInstance = { id, name }`. `instance` is a name (case

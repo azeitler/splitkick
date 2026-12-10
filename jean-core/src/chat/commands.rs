@@ -21,8 +21,8 @@ use super::storage::{
 };
 use super::types::{
     AllSessionsEntry, AllSessionsResponse, Backend, ChatMessage, ClaudeContext, EffortLevel,
-    LabelData, MessageRole, PendingFork, RunStatus, Session, ThinkingLevel, WorktreeIndex,
-    WorktreeSessions,
+    LabelData, MessageRole, PendingFork, RunEntry, RunError, RunStatus, Session, ThinkingLevel,
+    WorktreeIndex, WorktreeSessions,
 };
 use crate::claude_cli::resolve_cli_binary;
 use crate::http_server::EmitExt;
@@ -903,7 +903,16 @@ pub async fn list_sessions_summary(
 /// never disagree about what "idle" means. A live run always wins: a manual
 /// status (`status_override`) is reported separately and only describes what
 /// the user decided, not what the session is doing.
-pub fn run_status_label(actively_managed: bool, latest: Option<&RunStatus>) -> &'static str {
+///
+/// `failed` is true when the last run ended with an error (`RunEntry::run_error`,
+/// e.g. a Claude login that expired). Such a run is stored as `Completed`, but
+/// it reports `error` like a crash (#165). A cancel and a usage-limit stop keep
+/// their own states: a usage limit is not a run error.
+pub fn run_status_label(
+    actively_managed: bool,
+    latest: Option<&RunStatus>,
+    failed: bool,
+) -> &'static str {
     if actively_managed {
         return "running";
     }
@@ -911,7 +920,37 @@ pub fn run_status_label(actively_managed: bool, latest: Option<&RunStatus>) -> &
         Some(RunStatus::Running) | Some(RunStatus::Resumable) => "resumable",
         Some(RunStatus::Cancelled) => "cancelled",
         Some(RunStatus::Crashed) => "error",
+        Some(RunStatus::Completed) if failed => "error",
         Some(RunStatus::Completed) | None => "idle",
+    }
+}
+
+/// A run error as MCP tools report it: kind and text, never the retry payload.
+pub fn run_error_json(error: &RunError) -> serde_json::Value {
+    serde_json::json!({ "kind": error.kind, "message": error.message })
+}
+
+/// Text of the error the run that produced `assistant_message_id` ended with.
+pub(crate) fn finished_run_error(
+    app: &AppHandle,
+    session_id: &str,
+    assistant_message_id: &str,
+) -> Option<String> {
+    let metadata = load_metadata(app, session_id).ok().flatten()?;
+    let run = metadata
+        .runs
+        .iter()
+        .rev()
+        .find(|run| run.assistant_message_id.as_deref() == Some(assistant_message_id))?;
+    run.run_error.as_ref().map(run_error_text)
+}
+
+/// A run error as one line for a schedule or a notification.
+fn run_error_text(error: &RunError) -> String {
+    if error.message.trim().is_empty() {
+        format!("The run ended with an error ({:?}).", error.kind)
+    } else {
+        error.message.clone()
     }
 }
 
@@ -924,7 +963,12 @@ pub async fn get_session_status(
         .ok_or_else(|| format!("Unknown sessionId: {session_id}"))?;
     let latest_run = metadata.runs.last();
     let actively_managed = crate::chat::registry::is_session_actively_managed(&session_id);
-    let status = run_status_label(actively_managed, latest_run.map(|run| &run.status));
+    let latest_error = latest_run.and_then(RunEntry::effective_error);
+    let status = run_status_label(
+        actively_managed,
+        latest_run.map(|run| &run.status),
+        latest_error.is_some(),
+    );
 
     Ok(serde_json::json!({
         "sessionId": session_id,
@@ -937,16 +981,31 @@ pub async fn get_session_status(
         "selectedExecutionMode": metadata.selected_execution_mode,
         "waitingForInput": metadata.waiting_for_input,
         "waitingForInputType": metadata.waiting_for_input_type,
-        "latestRun": latest_run.map(|run| serde_json::json!({
-            "runId": run.run_id,
-            "status": run.status,
-            "startedAt": run.started_at,
-            "endedAt": run.ended_at,
-            "model": run.model,
-            "executionMode": run.execution_mode,
-            "cancelled": run.cancelled,
-            "recovered": run.recovered,
-        })),
+        "latestRun": latest_run.map(|run| {
+            let mut latest = serde_json::json!({
+                "runId": run.run_id,
+                // A run that ended with an error is stored as completed; report
+                // it as `error`, the session status vocabulary (#165).
+                "status": if run.status == RunStatus::Completed && latest_error.is_some() {
+                    serde_json::json!("error")
+                } else {
+                    serde_json::json!(run.status)
+                },
+                "startedAt": run.started_at,
+                "endedAt": run.ended_at,
+                "model": run.model,
+                "executionMode": run.execution_mode,
+                "cancelled": run.cancelled,
+                "recovered": run.recovered,
+            });
+            if let Some(error) = &latest_error {
+                latest["error"] = run_error_json(error);
+            }
+            if let Some(hit) = &run.limit_hit {
+                latest["limitHit"] = serde_json::json!({ "resetsAt": hit.resets_at });
+            }
+            latest
+        }),
     }))
 }
 
@@ -1349,12 +1408,21 @@ async fn drain_backend_queue(
         .await;
         let lost_race = matches!(&sent, Err(e) if e.contains("already has an active request"));
         if let (Some(schedule_id), false) = (&schedule_id, lost_race) {
+            // A send can succeed while its run ended with an error (an expired
+            // login): that run failed too (#165).
+            let error = match &sent {
+                Err(e) => Some(e.clone()),
+                Ok(message) if !message.cancelled => {
+                    finished_run_error(&app, &session_id, &message.id)
+                }
+                Ok(_) => None,
+            };
             super::schedules::scheduled_run_finished(
                 &app,
                 schedule_id,
                 &session_id,
                 &worktree_id,
-                sent.as_ref().err().map(String::as_str),
+                error.as_deref(),
                 sent.as_ref().is_ok_and(|m| m.cancelled),
             );
         }
@@ -6307,6 +6375,13 @@ pub async fn send_chat_message(
             &resume_id_for_log,
             has_resume_worthy_payload,
         );
+        // The last login failure per backend, for get_usage / list_instances (#165).
+        super::backend_health::record_run_end(
+            &app,
+            &response_backend,
+            &session_id,
+            unified_response.run_error.as_ref(),
+        );
         if let Some(error) = unified_response.run_error.clone() {
             if let Err(e) = run_log_writer.set_run_error(error) {
                 log::warn!("Failed to record run error: {e}");
@@ -9761,6 +9836,14 @@ pub async fn resume_session(
                     } else {
                         Some(resume_id.as_str())
                     };
+                    if !cancelled {
+                        super::backend_health::record_run_end(
+                            &app_clone,
+                            &Backend::Claude,
+                            &session_id_clone,
+                            run_error.as_ref(),
+                        );
+                    }
                     if let Some(error) = run_error {
                         if let Err(e) = writer.set_run_error(error) {
                             log::error!("Failed to record run error: {e}");

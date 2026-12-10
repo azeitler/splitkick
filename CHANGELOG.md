@@ -72,6 +72,18 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   input instead, unsent. The note now says that the message is saved until the
   connection is back.
 
+- **A run that fails to log in shows as failed over remote access and MCP.**
+  When a Claude run ended at once because the login had expired,
+  `get_session_status` said `completed` with no error, and
+  `read_session_messages` returned only the prompt. Now such a run has the
+  status `error` with `latestRun.error` (kind and text), `list_all_sessions`
+  shows the error text, and `read_session_messages` returns the error as a
+  message with the role `error` (the new role filter `error` returns only
+  those). `get_usage` and `list_instances` report the last Claude login
+  failure of an instance as `errors.claude`, and usage figures older than 15
+  minutes are marked stale. A scheduled run that fails this way counts as a
+  failed run and sends the notification. (#165)
+
 ## [1.6.5] - 2026-11-28
 
 Built on Jean 0.1.73.

@@ -594,6 +594,11 @@ async fn probe(connection: RemoteConnection, token: String) -> Value {
             if let Some(server_version) = info.get("serverVersion").filter(|v| !v.is_null()) {
                 row["serverVersion"] = server_version.clone();
             }
+            // Backend login failures the instance saw, e.g. an expired Claude
+            // login: `{ "claude": { kind, message, seenAt, sessionId } }` (#165).
+            if let Some(errors) = info.get("errors").filter(|v| v.is_object()) {
+                row["errors"] = errors.clone();
+            }
         }
         Err(error) => {
             row["reachable"] = json!(false);
@@ -954,6 +959,17 @@ mod tests {
         let temp_b = tempfile::tempdir().unwrap();
         let a = runtime(temp_a.path());
         let b = runtime(temp_b.path());
+        // B's last Claude run failed to log in: A's list_instances shows it (#165).
+        crate::chat::backend_health::record_run_end(
+            &b,
+            &crate::chat::types::Backend::Claude,
+            "session-b",
+            Some(&crate::chat::types::RunError {
+                kind: crate::chat::types::RunErrorKind::AuthFailed,
+                message: "Failed to authenticate: login expired".to_string(),
+                retry_message: None,
+            }),
+        );
         let server_b = crate::http_server::server::start_server(
             b,
             0,
@@ -1016,6 +1032,12 @@ mod tests {
         let row = |name: &str| rows.iter().find(|r| r["name"] == name).unwrap().clone();
         assert_eq!(row("box-b")["reachable"], true);
         assert!(row("box-b")["version"].is_string());
+        assert_eq!(row("box-b")["errors"]["claude"]["kind"], "auth_failed");
+        assert_eq!(
+            row("box-b")["errors"]["claude"]["message"],
+            "Failed to authenticate: login expired"
+        );
+        assert!(row("box-b")["errors"]["claude"]["seenAt"].is_u64());
         assert_eq!(row("bad-token")["reachable"], false);
         assert!(row("bad-token")["error"]
             .as_str()

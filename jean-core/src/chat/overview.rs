@@ -156,6 +156,9 @@ pub struct SessionOverviewRecord {
     pub link: String,
     /// Effective status: idle, running, resumable, cancelled or error.
     pub status: String,
+    /// Text of the error the last run ended with (#165), e.g. an expired login.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_message_at: Option<u64>,
     /// Whole days since the last activity. Saves the caller from doing date
@@ -262,7 +265,17 @@ pub fn build_record(
         worktree_id: worktree.id.clone(),
         worktree_name: worktree.name.clone(),
         link: crate::links::splitkick_link("session", &session.id),
-        status: run_status_label(actively_managed, session.last_run_status.as_ref()).to_string(),
+        status: run_status_label(
+            actively_managed,
+            session.last_run_status.as_ref(),
+            session.last_run_error.is_some(),
+        )
+        .to_string(),
+        error: session
+            .last_run_error
+            .as_ref()
+            .map(|error| error.message.clone())
+            .filter(|message| !message.is_empty()),
         last_message_at: session.last_message_at,
         idle_days: idle_days(last_activity, now),
         message_count: session.message_count,
@@ -545,6 +558,46 @@ mod tests {
 
         let plain = serde_json::to_string(&record_for_unmarked()).unwrap();
         assert!(!plain.contains("todoAt"), "{plain}");
+    }
+
+    #[test]
+    fn a_run_that_ended_with_an_error_reports_error_and_its_text() {
+        use crate::chat::types::{LimitHit, RunError, RunErrorKind, RunStatus};
+        let build = |session: &Session| {
+            build_record(
+                session,
+                "p1",
+                "jean",
+                &worktree("w1"),
+                false,
+                false,
+                false,
+                false,
+                100,
+            )
+        };
+        let mut failed = session("s1", 100);
+        failed.last_run_status = Some(RunStatus::Completed);
+        failed.last_run_error = Some(RunError {
+            kind: RunErrorKind::AuthFailed,
+            message: "Failed to authenticate: login expired".to_string(),
+            retry_message: None,
+        });
+        let record = build(&failed);
+        assert_eq!(record.status, "error");
+        assert_eq!(
+            record.error.as_deref(),
+            Some("Failed to authenticate: login expired")
+        );
+
+        // A usage-limit stop is not a run error, and a cancel stays a cancel.
+        let mut limited = session("s2", 100);
+        limited.last_run_status = Some(RunStatus::Completed);
+        limited.last_run_limit_hit = Some(LimitHit { resets_at: None });
+        assert_eq!(build(&limited).status, "idle");
+        let mut cancelled = failed.clone();
+        cancelled.last_run_status = Some(RunStatus::Cancelled);
+        assert_eq!(build(&cancelled).status, "cancelled");
     }
 
     fn record_for_unmarked() -> SessionOverviewRecord {

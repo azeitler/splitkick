@@ -451,7 +451,7 @@ fn tool_registry_folders() -> Value {
 /// `docs/developer/remote-mcp.md`.
 fn tool_registry_remote() -> Value {
     json!([
-        {"name":"list_instances","description":"List the other Splitkick instances the user connected (Remote Connections): id, name, url, reachable, version, and error when unreachable. Use the name or id with remote_tool.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+        {"name":"list_instances","description":"List the other Splitkick instances the user connected (Remote Connections): id, name, url, reachable, version, and error when unreachable. errors.claude is set when the instance's last Claude run failed to log in (kind auth_failed, message, seenAt): do not send Claude work there until someone logs in again. Use the name or id with remote_tool.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"remote_tool","description":"Run one Splitkick MCP tool on another connected Splitkick instance and return its result unchanged, tagged with the instance. Example: instance \"Mac 2\", tool \"list_projects\", then \"send_chat_message\" with a sessionId from that instance. Ids and links in the result belong to that instance: pass them back through remote_tool, never to local tools. One hop only: the remote cannot forward further. Graph writes (create_node, update_node, set_node_state, send_request, set_serves, create_graph) are refused remotely; read and session tools work. Tools that act on the calling session (get_current_context, set_session_status without sessionId) have no session on the remote side.","inputSchema":{"type":"object","properties":{"instance":{"type":"string","description":"Instance name or id from list_instances."},"tool":{"type":"string","description":"MCP tool name on the remote instance, e.g. list_projects, list_all_sessions, read_session_messages, send_chat_message."},"arguments":{"type":"object","description":"Arguments for that tool, as its own schema describes.","additionalProperties":true}},"required":["instance","tool"],"additionalProperties":false}},
     ])
 }
@@ -517,9 +517,9 @@ fn tool_registry_session() -> Value {
         {"name":"archive_session","description":"Archive a chat session (hide it from the active session list). Prefer this over delete when history may still be useful. Cannot run send_chat_message on an archived session until unarchive_session is called.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string"}},"required":["sessionId"],"additionalProperties":false}},
         {"name":"unarchive_session","description":"Restore an archived chat session so it can run again. Also unarchives the parent worktree when it is archived. Call this before send_chat_message if a previous attempt failed because the session was archived.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string"}},"required":["sessionId"],"additionalProperties":false}},
         {"name":"move_session","description":"Move a Splitkick session to another active worktree, in the same or another project, while preserving its session id, complete message/run history, attachments and settings. Claude resumes its own conversation in the new folder; other backends get the Splitkick history replayed on the next turn. A session with queued messages is refused. An idle session moves immediately. A running session is scheduled to move automatically after its current turn finishes; do not cancel the run or retry the move.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string"},"targetWorktreeId":{"type":"string"}},"required":["sessionId","targetWorktreeId"],"additionalProperties":false}},
-        {"name":"get_session_status","description":"Get whether a Splitkick session is idle/running/resumable/cancelled/error plus latest run metadata. Use after send_chat_message to poll fire-and-forget work.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string"}},"required":["sessionId"],"additionalProperties":false}},
+        {"name":"get_session_status","description":"Get whether a Splitkick session is idle/running/resumable/cancelled/error plus latest run metadata. Use after send_chat_message to poll fire-and-forget work. A run that ended with a backend error (for example an expired Claude login) has status error and latestRun.error {kind, message}; kind auth_failed means the instance must log in again.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string"}},"required":["sessionId"],"additionalProperties":false}},
         {"name":"cancel_session_run","description":"Cancel the currently running request for a session. Returns whether Splitkick found an active process/turn/flag to cancel.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string"}},"required":["sessionId"],"additionalProperties":false}},
-        {"name":"read_session_messages","description":"Read the most recent messages of one session, in chronological order. Keep the output small: role \"user\" returns only the user prompts (the cheapest way to see what a session was for), excludeTools drops tool calls, and maxCharsPerMessage cuts long messages. Use list_all_sessions or search_sessions first to pick the session.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":200,"default":50,"description":"Maximum number of messages returned, counted from the end of the session."},"role":{"type":"string","enum":["user","assistant","all"],"default":"all","description":"user reads the prompts from session metadata and never touches a run log."},"excludeTools":{"type":"boolean","default":false,"description":"Drop tool calls. Tool payloads are most of the bytes in a normal session."},"maxCharsPerMessage":{"type":"integer","minimum":100,"maximum":20000,"description":"Cut each message to this many characters."}},"required":["sessionId"],"additionalProperties":false}},
+        {"name":"read_session_messages","description":"Read the most recent messages of one session, in chronological order. Keep the output small: role \"user\" returns only the user prompts (the cheapest way to see what a session was for), excludeTools drops tool calls, and maxCharsPerMessage cuts long messages. Use list_all_sessions or search_sessions first to pick the session.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":200,"default":50,"description":"Maximum number of messages returned, counted from the end of the session."},"role":{"type":"string","enum":["user","assistant","error","all"],"default":"all","description":"user reads the prompts from session metadata and never touches a run log. error returns only the errors runs ended with (an expired login, an API error). all includes them: a run that ended with an error without a reply has a message with role error in the reply's place; when the run did reply, the assistant message carries error."},"excludeTools":{"type":"boolean","default":false,"description":"Drop tool calls. Tool payloads are most of the bytes in a normal session."},"maxCharsPerMessage":{"type":"integer","minimum":100,"maximum":20000,"description":"Cut each message to this many characters."}},"required":["sessionId"],"additionalProperties":false}},
         {"name":"set_session_model","description":"Persist the selected model (and optionally backend) on a Splitkick session without sending a message. Prefer this when switching models for later turns; pass model on send_chat_message for a one-shot override only. When backend is omitted, Splitkick infers it from the model id when possible (e.g. grok/*, gpt-*, cursor/*). Returns sessionId, model, backend.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string"},"model":{"type":"string","description":"Model id as used in Splitkick (e.g. claude-sonnet-4-6[1m], gpt-5.6-sol, grok/grok-4.6)."},"backend":{"type":"string","enum":["claude","codex","cursor","opencode","pi","commandcode","grok","kimi","antigravity"],"description":"Optional backend override. Inferred from model when omitted."}},"required":["sessionId","model"],"additionalProperties":false}},
         {"name":"rename_session","description":"Rename a Splitkick session. Omit sessionId to rename the calling session. A renamed session is never auto-named afterwards, so this also undoes a wrong auto-name. Returns sessionId and name.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string","description":"Session to rename. Defaults to the calling session."},"name":{"type":"string","description":"The new name."}},"required":["name"],"additionalProperties":false}},
         {"name":"set_session_status","description":"Set or clear the manual status on a Splitkick session. Use \"completed\" after you finish the work in the current session so it leaves Splitkick's unread/attention list. Omit sessionId to target the calling session. Live automatic states (running, waiting for input, plan approval, crashed) still take priority while the session is active; the manual status shows once the session goes idle. Sending a new message clears \"paused\" and \"review\" automatically. Pass status null to clear. Returns sessionId and status.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string","description":"Session to update. Defaults to the calling session."},"status":{"type":["string","null"],"enum":["idle","review","paused","completed","cancelled",null],"description":"Manual status to pin, or null to clear it."}},"required":["status"],"additionalProperties":false}},
@@ -532,7 +532,7 @@ fn tool_registry_session() -> Value {
         {"name":"list_schedules","description":"List Splitkick schedules (agent and user ones), soonest first: id, origin, name, target (session or new_session), sessionId, worktreeId, prompt, next run (fireAtUnix), repeat rule, enabled, last run and outcome. Filter with sessionId or worktreeId.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string"},"worktreeId":{"type":"string"}},"additionalProperties":false}},
         {"name":"cancel_schedule","description":"Delete one Splitkick schedule by id (from list_schedules or create_schedule). Returns whether it existed.","inputSchema":{"type":"object","properties":{"scheduleId":{"type":"string"}},"required":["scheduleId"],"additionalProperties":false}},
         {"name":"add_artifact","description":"Register a file or URL you produced that the user should look at (report, screenshot, generated doc, HTML page, preview URL) in the Artifacts tab of a Splitkick session. Not for every edited source file: only outputs worth opening. Register it again with the same target after you change the file: Splitkick keeps a copy of the file per version, so the user can open and compare versions; pass change to say what changed. Unchanged content adds no version. The Artifacts tab does not replace your reply: also show every artifact in the chat (embed an image as ![title](path), put short text or its key part in the reply, link files and URLs). Omit sessionId to target the calling session. Returns sessionId and the artifact with its versions.","inputSchema":{"type":"object","properties":{"title":{"type":"string","minLength":1,"description":"Short name shown in the list."},"target":{"type":"string","minLength":1,"description":"Absolute path, path relative to the worktree, or http(s)/file URL."},"note":{"type":"string","description":"What the artifact is, one line. Omit it for a new version: the current note stays (a different note on a new version is stored as its change)."},"change":{"type":"string","description":"What changed since the last version, one short line (e.g. \"Added the Q3 table\"). Pass it every time you register a changed file. Also adds a version for a URL."},"sessionId":{"type":"string","description":"Session whose list gets the artifact. Defaults to the calling session."}},"required":["title","target"],"additionalProperties":false}},
-        {"name":"get_usage","description":"Fetch subscription/usage snapshots for Claude, Codex, and/or Grok (same data as Splitkick Settings → Usage). claude is the active Claude account (the one every Claude run uses); claude_accounts lists every configured Claude account (label, active flag, usage or error). Use to decide whether to switch models when a plan is near limits. Optional backend filters to one provider; omit or pass \"all\" for every available snapshot. Per-backend failures are reported in errors without failing the whole call.","inputSchema":{"type":"object","properties":{"backend":{"type":"string","enum":["claude","codex","grok","all"],"default":"all","description":"Which provider usage to fetch. Default all."}},"additionalProperties":false}},
+        {"name":"get_usage","description":"Fetch subscription/usage snapshots for Claude, Codex, and/or Grok (same data as Splitkick Settings → Usage). claude is the active Claude account (the one every Claude run uses); claude_accounts lists every configured Claude account (label, active flag, usage or error). Use to decide whether to switch models when a plan is near limits. Optional backend filters to one provider; omit or pass \"all\" for every available snapshot. Per-backend failures are reported in errors without failing the whole call. When the last Claude run on this instance failed to log in, errors.claude is {kind: \"auth_failed\", message, seenAt, sessionId}: Claude runs will fail until someone logs in again on this instance. A snapshot older than 15 minutes has stale: true and ageSeconds.","inputSchema":{"type":"object","properties":{"backend":{"type":"string","enum":["claude","codex","grok","all"],"default":"all","description":"Which provider usage to fetch. Default all."}},"additionalProperties":false}},
         {"name":"get_worktree_changes","description":"Get a bounded summary of a worktree's git changes: porcelain status, ahead/behind counts, diff stats, and changed files. Does not return full diffs.","inputSchema":{"type":"object","properties":{"worktreeId":{"type":"string"},"maxFiles":{"type":"integer","minimum":1,"maximum":500,"default":100}},"required":["worktreeId"],"additionalProperties":false}},
         {"name":"get_worktree_diff","description":"Get a bounded unified git diff for a worktree. diffType is uncommitted (HEAD vs working tree) or branch (origin/base...HEAD). Optional path limits to one pathspec; maxBytes is capped.","inputSchema":{"type":"object","properties":{"worktreeId":{"type":"string"},"diffType":{"type":"string","enum":["uncommitted","branch"],"default":"uncommitted"},"path":{"type":"string"},"maxBytes":{"type":"integer","minimum":1,"maximum":200000,"default":60000}},"required":["worktreeId"],"additionalProperties":false}},
         {"name":"get_current_context","description":"Return the calling session's context: sessionId, worktreeId, projectId, projectPath, projectName, sessionLink/worktreeLink/projectLink for markdown links in chat, and its graph context: serves (refs with graphTitle and nodeTitle), roleId and graphPermission; agent ({ id, name, scope }) when the session is a named agent (read, write or manage). Use this so the agent knows what 'this project' refers to without guessing.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
@@ -2683,6 +2683,8 @@ fn get_project_context(app: &AppHandle, project_id: &str) -> Result<Value, ToolE
 enum MessageRoleFilter {
     User,
     Assistant,
+    /// Only the errors runs ended with (#165).
+    Error,
     All,
 }
 
@@ -2691,8 +2693,9 @@ fn parse_message_role_arg(args: &Value) -> Result<MessageRoleFilter, ToolError> 
         None | Some("all") => Ok(MessageRoleFilter::All),
         Some("user") => Ok(MessageRoleFilter::User),
         Some("assistant") => Ok(MessageRoleFilter::Assistant),
+        Some("error") => Ok(MessageRoleFilter::Error),
         Some(other) => Err(ToolError::invalid_params(format!(
-            "'role' must be user, assistant or all, got {other:?}"
+            "'role' must be user, assistant, error or all, got {other:?}"
         ))),
     }
 }
@@ -2753,6 +2756,90 @@ fn shape_message(
     shaped
 }
 
+/// Shape loaded messages and add the errors runs ended with (#165).
+///
+/// The history loader drops the reply of a run that answered only with an
+/// error (the UI shows the error in a banner instead). Here the error takes
+/// that reply's place as a message with role `error`, so a remote caller sees
+/// it and the count still matches `messageCount`. When the run did reply, the
+/// error goes on that assistant message as `error`.
+fn shape_messages_with_errors(
+    runs: &[crate::chat::types::RunEntry],
+    messages: &[crate::chat::types::ChatMessage],
+    role: MessageRoleFilter,
+    exclude_tools: bool,
+    max_chars: Option<usize>,
+) -> Vec<Value> {
+    use crate::chat::types::{MessageRole, RunEntry, RunError};
+
+    let errors: std::collections::HashMap<&str, (&RunEntry, RunError)> = runs
+        .iter()
+        .filter_map(|run| {
+            run.effective_error()
+                .map(|error| (run.user_message_id.as_str(), (run, error)))
+        })
+        .collect();
+    let mut shaped = Vec::new();
+    let mut current: Option<&(&RunEntry, RunError)> = None;
+    for (index, message) in messages.iter().enumerate() {
+        let keep = match role {
+            MessageRoleFilter::Assistant => message.role == MessageRole::Assistant,
+            MessageRoleFilter::Error => false,
+            _ => true,
+        };
+        if keep {
+            shaped.push(shape_message(message, exclude_tools, max_chars));
+        }
+        if message.role == MessageRole::User {
+            current = errors.get(message.id.as_str());
+        }
+        let run_ends = messages
+            .get(index + 1)
+            .is_none_or(|next| next.role == MessageRole::User);
+        let Some((run, error)) = current.filter(|_| run_ends) else {
+            continue;
+        };
+        current = None;
+        let replied = message.role == MessageRole::Assistant;
+        if replied && keep {
+            if let Some(last) = shaped.last_mut() {
+                last["error"] = crate::chat::run_error_json(error);
+            }
+        } else if role != MessageRoleFilter::Assistant {
+            shaped.push(error_message(run, error, max_chars));
+        }
+    }
+    shaped
+}
+
+/// A run's error as a message of its own (role `error`).
+fn error_message(
+    run: &crate::chat::types::RunEntry,
+    error: &crate::chat::types::RunError,
+    max_chars: Option<usize>,
+) -> Value {
+    let text = if error.message.trim().is_empty() {
+        "The run ended with an error.".to_string()
+    } else {
+        error.message.clone()
+    };
+    let cut = max_chars.map(|max| crate::chat::recap::truncate_chars(&text, max));
+    let truncated = cut
+        .as_ref()
+        .is_some_and(|cut| cut.chars().count() < text.chars().count());
+    let mut shaped = json!({
+        "id": format!("error-{}", run.run_id),
+        "role": "error",
+        "timestamp": run.ended_at.unwrap_or(run.started_at),
+        "text": cut.unwrap_or(text),
+        "errorKind": error.kind,
+    });
+    if truncated {
+        shaped["truncated"] = Value::Bool(true);
+    }
+    shaped
+}
+
 /// Read the tail of one session.
 ///
 /// Goes straight to the session's own metadata and run logs instead of through
@@ -2769,8 +2856,6 @@ fn read_session_messages(
     exclude_tools: bool,
     max_chars: Option<usize>,
 ) -> Result<Value, ToolError> {
-    use crate::chat::types::MessageRole;
-
     let metadata = crate::chat::storage::load_metadata(app, session_id)
         .map_err(ToolError::internal)?
         .ok_or_else(|| ToolError::invalid_params(format!("Unknown sessionId: {session_id}")))?;
@@ -2808,19 +2893,15 @@ fn read_session_messages(
         let loaded =
             crate::chat::run_log::load_session_messages_window(app, session_id, Some(limit), None)
                 .map_err(ToolError::internal)?;
-        let filtered: Vec<&crate::chat::types::ChatMessage> = loaded
-            .messages
-            .iter()
-            .filter(|message| match role {
-                MessageRoleFilter::Assistant => message.role == MessageRole::Assistant,
-                _ => true,
-            })
-            .collect();
-        let start = filtered.len().saturating_sub(limit);
-        filtered[start..]
-            .iter()
-            .map(|message| shape_message(message, exclude_tools, max_chars))
-            .collect()
+        let shaped = shape_messages_with_errors(
+            &metadata.runs,
+            &loaded.messages,
+            role,
+            exclude_tools,
+            max_chars,
+        );
+        let start = shaped.len().saturating_sub(limit);
+        shaped[start..].to_vec()
     };
 
     Ok(json!({
@@ -4979,11 +5060,70 @@ async fn get_usage_snapshots(app: &AppHandle, backend_filter: &str) -> Result<Va
         }
     }
 
+    if want_all || backend_filter == "claude" {
+        add_login_issue(app, &mut errors);
+    }
+    mark_stale_usage(&mut result, now_unix_secs());
     if !errors.is_empty() {
         result.insert("errors".to_string(), Value::Object(errors));
     }
 
     Ok(Value::Object(result))
+}
+
+/// Usage older than this is reported as stale. The usage caches refresh
+/// every 5 minutes, but serve old figures while the API refuses (429, an
+/// expired login), so 15 minutes means "this is not current" (#165).
+const USAGE_STALE_AFTER_SECS: u64 = 15 * 60;
+
+fn now_unix_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Mark one usage snapshot stale (`stale: true`, `ageSeconds`) when its
+/// `fetchedAt` is old.
+fn mark_stale_snapshot(snapshot: &mut Value, now: u64) {
+    let Some(fetched_at) = snapshot.get("fetchedAt").and_then(Value::as_u64) else {
+        return;
+    };
+    let age = now.saturating_sub(fetched_at);
+    if age > USAGE_STALE_AFTER_SECS {
+        snapshot["stale"] = Value::Bool(true);
+        snapshot["ageSeconds"] = json!(age);
+    }
+}
+
+fn mark_stale_usage(result: &mut serde_json::Map<String, Value>, now: u64) {
+    for key in ["claude", "codex", "grok"] {
+        if let Some(snapshot) = result.get_mut(key) {
+            mark_stale_snapshot(snapshot, now);
+        }
+    }
+    if let Some(Value::Array(accounts)) = result.get_mut("claude_accounts") {
+        for account in accounts {
+            if let Some(usage) = account.get_mut("usage") {
+                mark_stale_snapshot(usage, now);
+            }
+        }
+    }
+}
+
+/// The last Claude login failure this instance saw (#165), as `errors.claude`:
+/// `{ kind, message, seenAt, sessionId }`, plus `usageError` when the usage
+/// fetch failed as well. Read from a file, no model call.
+fn add_login_issue(app: &AppHandle, errors: &mut serde_json::Map<String, Value>) {
+    let Some(issue) = crate::chat::backend_health::issue(app, &crate::chat::types::Backend::Claude)
+    else {
+        return;
+    };
+    let mut value = serde_json::to_value(issue).unwrap_or(Value::Null);
+    if let Some(usage_error) = errors.remove("claude") {
+        value["usageError"] = usage_error;
+    }
+    errors.insert("claude".to_string(), value);
 }
 
 /// `get_claude_usage` args for the active Claude account (#131).
@@ -6408,7 +6548,7 @@ mod tests {
 
         assert_eq!(
             tool["inputSchema"]["properties"]["role"]["enum"],
-            json!(["user", "assistant", "all"])
+            json!(["user", "assistant", "error", "all"])
         );
         assert_eq!(
             tool["inputSchema"]["properties"]["excludeTools"]["type"],
@@ -7013,6 +7153,238 @@ mod tests {
         )
         .expect("a response");
         assert_eq!(failed["error"]["code"], -32602);
+    }
+
+    /// Run a tool on a thread with room for `dispatch_command`'s future.
+    fn call_big_stack(app: &AppHandle, name: &str, args: Value) -> Result<Value, ToolError> {
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(32 * 1024 * 1024)
+                .spawn_scoped(scope, || call(app, name, args))
+                .unwrap()
+                .join()
+                .unwrap()
+        })
+    }
+
+    /// Finish one Claude run on `tool-s1` the way `send_chat_message` does:
+    /// the CLI lines go to the run log, the error state folds them, then the
+    /// error is recorded and the run completed.
+    fn finish_claude_run(
+        app: &AppHandle,
+        prompt: &str,
+        lines: &[&str],
+        cancel: bool,
+    ) -> crate::chat::types::RunEntry {
+        use crate::chat::claude::{merge_limit_hit, ClaudeRunErrorState};
+        // The run entry `start_run` writes, without its argument list.
+        let run_id = format!("run-{prompt}");
+        crate::chat::storage::with_existing_metadata_mut(app, "tool-s1", |metadata| {
+            metadata.runs.push(
+                serde_json::from_value(json!({
+                    "run_id": run_id,
+                    "user_message_id": format!("user-{prompt}"),
+                    "user_message": prompt,
+                    "model": "claude-opus-4-8",
+                    "backend": "claude",
+                    "started_at": 1,
+                    "status": "running",
+                }))
+                .unwrap(),
+            );
+        })
+        .unwrap();
+        let path = crate::chat::run_log::get_run_log_path(app, "tool-s1", &run_id).unwrap();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut log = String::new();
+        let mut state = ClaudeRunErrorState::default();
+        let mut limit_hit = None;
+        for line in lines {
+            let value: Value = serde_json::from_str(line).unwrap();
+            state.observe(&value);
+            merge_limit_hit(&mut limit_hit, &value);
+            log.push_str(line);
+            log.push('\n');
+        }
+        std::fs::write(&path, log).unwrap();
+        let mut writer =
+            crate::chat::run_log::RunLogWriter::resume(app, "tool-s1", &run_id).unwrap();
+        if cancel {
+            writer.cancel(None, None).unwrap();
+        } else {
+            crate::chat::backend_health::record_run_end(
+                app,
+                &crate::chat::types::Backend::Claude,
+                "tool-s1",
+                state.run_error.as_ref(),
+            );
+            if let Some(error) = state.run_error.clone() {
+                writer.set_run_error(error).unwrap();
+            }
+            writer
+                .complete(&format!("assistant-{prompt}"), None, None, limit_hit)
+                .unwrap();
+        }
+        crate::chat::storage::load_metadata(app, "tool-s1")
+            .unwrap()
+            .unwrap()
+            .runs
+            .last()
+            .unwrap()
+            .clone()
+    }
+
+    /// Real-shaped stdout of a Claude run whose login expired (#165).
+    const AUTH_FAILED_LINES: [&str; 2] = [
+        r#"{"type":"assistant","message":{"id":"m1","model":"<synthetic>","role":"assistant","type":"message","content":[{"type":"text","text":"Failed to authenticate: this login reached its time limit and cannot be renewed."}]},"parent_tool_use_id":null,"session_id":"c1","error":"authentication_failed","is_api_error_message":true}"#,
+        r#"{"type":"result","subtype":"success","is_error":true,"api_error_status":401,"num_turns":1,"result":"Failed to authenticate: this login reached its time limit and cannot be renewed.","session_id":"c1","terminal_reason":"api_error"}"#,
+    ];
+
+    #[test]
+    fn an_auth_failure_is_visible_to_every_mcp_reader() {
+        let (_temp, app) = tool_fixture();
+        let run = finish_claude_run(&app, "go", &AUTH_FAILED_LINES, false);
+        assert_eq!(
+            run.run_error.as_ref().map(|e| &e.kind),
+            Some(&crate::chat::types::RunErrorKind::AuthFailed)
+        );
+
+        let status = call_big_stack(
+            &app,
+            "get_session_status",
+            json!({ "sessionId": "tool-s1" }),
+        )
+        .unwrap();
+        assert_eq!(status["status"], "error");
+        assert_eq!(status["latestRun"]["status"], "error");
+        assert_eq!(status["latestRun"]["error"]["kind"], "auth_failed");
+        assert!(status["latestRun"]["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("Failed to authenticate"));
+
+        // The error takes the dropped reply's place, so the count matches.
+        let read =
+            read_session_messages(&app, "tool-s1", 50, MessageRoleFilter::All, true, None).unwrap();
+        let roles: Vec<&str> = read["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["role"].as_str().unwrap())
+            .collect();
+        assert_eq!(roles, ["user", "error"]);
+        assert_eq!(read["messages"][1]["errorKind"], "auth_failed");
+        assert!(read["messages"][1]["text"]
+            .as_str()
+            .unwrap()
+            .contains("cannot be renewed"));
+        let listed = call_big_stack(&app, "list_all_sessions", json!({})).unwrap();
+        assert_eq!(listed["sessions"][0]["messageCount"], read["returned"]);
+        assert_eq!(listed["sessions"][0]["status"], "error");
+        assert!(listed["sessions"][0]["error"]
+            .as_str()
+            .unwrap()
+            .contains("Failed to authenticate"));
+
+        // The role filter still filters.
+        let users =
+            read_session_messages(&app, "tool-s1", 50, MessageRoleFilter::User, false, None)
+                .unwrap();
+        assert_eq!(users["returned"], 1);
+        assert_eq!(users["messages"][0]["role"], "user");
+        let replies = read_session_messages(
+            &app,
+            "tool-s1",
+            50,
+            MessageRoleFilter::Assistant,
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(replies["returned"], 0);
+        let errors =
+            read_session_messages(&app, "tool-s1", 50, MessageRoleFilter::Error, false, None)
+                .unwrap();
+        assert_eq!(errors["returned"], 1);
+        assert_eq!(errors["messages"][0]["role"], "error");
+
+        // A scheduled run that ended like this is reported as failed.
+        assert!(
+            crate::chat::finished_run_error(&app, "tool-s1", "assistant-go")
+                .unwrap()
+                .contains("cannot be renewed")
+        );
+
+        // get_usage names the login problem without a model call.
+        let mut errors = serde_json::Map::new();
+        add_login_issue(&app, &mut errors);
+        assert_eq!(errors["claude"]["kind"], "auth_failed");
+        assert_eq!(errors["claude"]["sessionId"], "tool-s1");
+
+        // A later clean run clears it and the session is idle again.
+        let ok = [
+            r#"{"type":"assistant","message":{"id":"m2","model":"claude-opus-4-8","role":"assistant","content":[{"type":"text","text":"Done."}]},"parent_tool_use_id":null,"session_id":"c1"}"#,
+            r#"{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"c1"}"#,
+        ];
+        finish_claude_run(&app, "again", &ok, false);
+        let mut errors = serde_json::Map::new();
+        add_login_issue(&app, &mut errors);
+        assert!(errors.is_empty());
+        let status = call_big_stack(
+            &app,
+            "get_session_status",
+            json!({ "sessionId": "tool-s1" }),
+        )
+        .unwrap();
+        assert_eq!(status["status"], "idle");
+        assert!(status["latestRun"].get("error").is_none());
+    }
+
+    #[test]
+    fn a_usage_limit_and_a_cancel_keep_their_own_states() {
+        let (_temp, app) = tool_fixture();
+        let limit = [
+            r#"{"type":"assistant","message":{"id":"m1","model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"You've hit your session limit"}]},"parent_tool_use_id":null,"session_id":"c1","error":"rate_limit","api_error":"usage_limit_reached"}"#,
+            r#"{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"result":"You've hit your session limit","session_id":"c1"}"#,
+        ];
+        let run = finish_claude_run(&app, "limit", &limit, false);
+        assert!(run.limit_hit.is_some());
+        assert!(run.run_error.is_none());
+        let status = call_big_stack(
+            &app,
+            "get_session_status",
+            json!({ "sessionId": "tool-s1" }),
+        )
+        .unwrap();
+        assert_eq!(status["status"], "idle");
+        assert_eq!(status["latestRun"]["status"], "completed");
+        assert!(status["latestRun"]["limitHit"].is_object());
+
+        finish_claude_run(&app, "stop", &[], true);
+        let status = call_big_stack(
+            &app,
+            "get_session_status",
+            json!({ "sessionId": "tool-s1" }),
+        )
+        .unwrap();
+        assert_eq!(status["status"], "cancelled");
+        assert_eq!(status["latestRun"]["status"], "cancelled");
+    }
+
+    #[test]
+    fn old_usage_says_it_is_stale() {
+        let mut result = serde_json::Map::new();
+        result.insert("claude".into(), json!({ "fetchedAt": 1_000 }));
+        result.insert("codex".into(), json!({ "fetchedAt": 10_000 }));
+        result.insert(
+            "claude_accounts".into(),
+            json!([{ "usage": { "fetchedAt": 1_000 } }, { "usage": null }]),
+        );
+        mark_stale_usage(&mut result, 10_000);
+        assert_eq!(result["claude"]["stale"], true);
+        assert_eq!(result["claude"]["ageSeconds"], 9_000);
+        assert!(result["codex"].get("stale").is_none());
+        assert_eq!(result["claude_accounts"][0]["usage"]["stale"], true);
     }
 
     /// A data directory with one project, one worktree and one session named

@@ -1,5 +1,6 @@
 pub(crate) mod antigravity;
 pub mod artifacts;
+pub mod backend_health;
 pub(crate) mod claude;
 pub mod claude_dialog;
 pub(crate) mod claude_dialog_tool;

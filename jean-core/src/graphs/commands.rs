@@ -338,7 +338,11 @@ fn registry_entry(app: &AppHandle, graph_id: &str) -> Result<RegistryEntry, Stri
 /// The status label of a session as shown on a node.
 fn session_status(session: &crate::chat::types::Session) -> String {
     let running = crate::chat::registry::is_session_actively_managed(&session.id);
-    let label = crate::chat::run_status_label(running, session.last_run_status.as_ref());
+    let label = crate::chat::run_status_label(
+        running,
+        session.last_run_status.as_ref(),
+        session.last_run_error.is_some(),
+    );
     if running {
         label.to_string()
     } else if session.waiting_for_input {
