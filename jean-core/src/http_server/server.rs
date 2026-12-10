@@ -439,8 +439,7 @@ async fn ws_handler(
 
     let app = state.app.clone();
     let compression = WsCompression::from_query(params.compress.as_deref());
-    let peer = Some(peer.ip());
-    super::sender::prewarm(peer);
+    let peer = super::sender::connection_peer(peer);
     ws.on_upgrade(move |socket| handle_ws_connection(socket, app, event_rx, compression, peer))
 }
 
@@ -570,10 +569,11 @@ async fn invoke_handler(
 
     // Same as the WebSocket path: dispatch targets do blocking work (file I/O,
     // git, `PROJECTS_LOCK`), so keep them off the async workers.
+    let peer = super::sender::connection_peer(peer);
     let app = state.app.clone();
     let result = tokio::task::spawn_blocking(move || {
         tauri::async_runtime::block_on(super::sender::with_peer(
-            Some(peer.ip()),
+            peer,
             super::dispatch::dispatch_command(&app, &request.command, request.args),
         ))
     })

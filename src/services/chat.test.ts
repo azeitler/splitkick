@@ -712,3 +712,49 @@ describe('formatAnswersAsNaturalLanguage', () => {
     ).toBe('No specific preferences selected.')
   })
 })
+
+describe('useSendMessage queued message id', () => {
+  // The server keeps the sender of a queued prompt; the queue processor's
+  // send names the message so the server can use the stored sender.
+  const send = async (extra: { fromQueue?: boolean; outboxId?: string }) => {
+    vi.mocked(invoke).mockReset()
+    vi.mocked(invoke).mockImplementation(async (command: string) =>
+      command === 'send_chat_message'
+        ? { id: 'm1', role: 'assistant', content: '', tool_calls: [] }
+        : []
+    )
+    const client = new QueryClient({
+      defaultOptions: { mutations: { retry: false } },
+    })
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children)
+    const { result } = renderHook(() => useSendMessage(), { wrapper })
+    result.current.mutate({
+      sessionId: 's1',
+      worktreeId: 'w1',
+      worktreePath: '/w',
+      message: 'hello',
+      ...extra,
+    })
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith(
+        'send_chat_message',
+        expect.anything()
+      )
+    )
+    const call = vi
+      .mocked(invoke)
+      .mock.calls.find(([command]) => command === 'send_chat_message')
+    return call?.[1] as Record<string, unknown>
+  }
+
+  it('names the queued message when the queue processor sends it', async () => {
+    const args = await send({ fromQueue: true, outboxId: 'q-1' })
+    expect(args.queuedMessageId).toBe('q-1')
+  })
+
+  it('names no queued message for a direct send', async () => {
+    const args = await send({ outboxId: 'q-2' })
+    expect(args.queuedMessageId).toBeUndefined()
+  })
+})

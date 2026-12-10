@@ -1989,6 +1989,8 @@ export function useSendMessage() {
       customProfileName,
       backend,
       includeRecap,
+      fromQueue,
+      outboxId,
     }: {
       sessionId: string
       worktreeId: string
@@ -2052,6 +2054,9 @@ export function useSendMessage() {
         customProfileName,
         backend,
         includeRecap,
+        // A dequeued message keeps the sender the server stored when it was
+        // queued; the server looks it up by id (the client cannot set it).
+        queuedMessageId: fromQueue ? outboxId : undefined,
       })
       logger.info('Chat message sent', { responseId: response.id })
       return response

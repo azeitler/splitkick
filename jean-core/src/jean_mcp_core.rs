@@ -2522,6 +2522,8 @@ async fn run_tool(
                 worktree_path.clone(),
                 session_id.clone(),
                 queued,
+                // Agent-built: no remote sender.
+                None,
             )
             .await
             .map_err(ToolError::internal)?;
@@ -2580,6 +2582,8 @@ async fn queue_chat_message(
         worktree_path,
         session_id.to_string(),
         queued,
+        // Agent-built: no remote sender.
+        None,
     )
     .await?;
     Ok(queue.len())
@@ -4674,6 +4678,8 @@ pub async fn start_background_investigation_impl(
         worktree_path,
         session_id.clone(),
         queued_message,
+        // Agent-built: no remote sender.
+        None,
     )
     .await?;
     log::info!("Background investigation prompt queued (source={source}) session={session_id}");

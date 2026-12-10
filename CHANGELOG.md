@@ -16,7 +16,8 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   (`tailscale whois`) about the connection's address, so a client cannot set
   the label itself. Prompts typed on the host, and prompts that come through
   `tailscale serve` or Cloudflare, have no label. The labels show only when
-  the prompts of a session come from more than one sender.
+  the prompts of a session come from more than one sender. A prompt that waits
+  in the queue keeps its sender until it is sent.
 
 - **Agents can read and edit follow-ups, and you see each new one.** Two new
   MCP tools, `list_follow_ups` and `edit_follow_up`, let an agent read the

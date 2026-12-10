@@ -1404,7 +1404,7 @@ async fn drain_backend_queue(
             request.custom_profile_name,
             request.backend,
             None,
-            None,
+            request.sent_by,
         )
         .await;
         let lost_race = matches!(&sent, Err(e) if e.contains("already has an active request"));
@@ -1469,6 +1469,8 @@ struct QueuedSendRequest {
     chrome_enabled: Option<bool>,
     custom_profile_name: Option<String>,
     backend: Option<String>,
+    /// Stored by the server when the message was queued (`queued_sender`).
+    sent_by: Option<super::types::SentBy>,
 }
 
 async fn queued_message_to_send_request(
@@ -1568,6 +1570,7 @@ async fn queued_message_to_send_request(
         chrome_enabled,
         custom_profile_name,
         backend: json_string(queued, "backend"),
+        sent_by: queued_sender(queued),
     })
 }
 
@@ -10384,13 +10387,69 @@ pub fn respond_codex_dynamic_tool_call(
 
 /// Push a message onto a session's queue. Returns the updated queue.
 /// Uses per-session metadata locking to avoid racing with send_chat_message.
+/// Key of the sender in a queued message. Only the server writes it.
+const QUEUED_SENDER_KEY: &str = "sentBy";
+
+/// Replace whatever sender a client put into a queued message with the one
+/// the server knows from the connection (`None`: drop it).
+fn set_queued_sender(message: &mut Value, sent_by: Option<&super::types::SentBy>) {
+    let Some(fields) = message.as_object_mut() else {
+        return;
+    };
+    fields.remove("sent_by");
+    fields.remove(QUEUED_SENDER_KEY);
+    if let Some(value) = sent_by.and_then(|s| serde_json::to_value(s).ok()) {
+        fields.insert(QUEUED_SENDER_KEY.to_string(), value);
+    }
+}
+
+/// The sender stored with a queued message by `enqueue_message`.
+fn queued_sender(message: &Value) -> Option<super::types::SentBy> {
+    serde_json::from_value(message.get(QUEUED_SENDER_KEY)?.clone()).ok()
+}
+
+/// How long a dequeued message's sender waits for its send.
+const DEQUEUED_SENDER_TTL: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+type DequeuedSenders = HashMap<String, (std::time::Instant, Option<super::types::SentBy>)>;
+
+/// Senders of messages that `dequeue_message` handed to a client (the
+/// desktop queue processor), by queued message id. The client's
+/// `send_chat_message` names the id; the sender comes from here, never from
+/// the client.
+static DEQUEUED_SENDERS: Lazy<Mutex<DequeuedSenders>> = Lazy::new(|| Mutex::new(HashMap::new()));
+
+fn remember_dequeued_sender(message: &Value) {
+    let Some(id) = message.get("id").and_then(Value::as_str) else {
+        return;
+    };
+    if let Ok(mut senders) = DEQUEUED_SENDERS.lock() {
+        senders.retain(|_, (at, _)| at.elapsed() < DEQUEUED_SENDER_TTL);
+        senders.insert(
+            id.to_string(),
+            (std::time::Instant::now(), queued_sender(message)),
+        );
+    }
+}
+
+/// The stored sender of a dequeued message, once. `None` when no message
+/// with this id was dequeued; `Some(None)` when it was queued without one.
+pub fn take_dequeued_sender(message_id: &str) -> Option<Option<super::types::SentBy>> {
+    let (at, sent_by) = DEQUEUED_SENDERS.lock().ok()?.remove(message_id)?;
+    (at.elapsed() < DEQUEUED_SENDER_TTL).then_some(sent_by)
+}
+
+/// Queue a message. `sent_by` comes from the connection (the dispatch arm),
+/// never from `message`: a sender the client put in is replaced.
 pub async fn enqueue_message(
     app: AppHandle,
     worktree_id: String,
     worktree_path: String,
     session_id: String,
-    message: serde_json::Value,
+    mut message: serde_json::Value,
+    sent_by: Option<super::types::SentBy>,
 ) -> Result<Vec<serde_json::Value>, String> {
+    set_queued_sender(&mut message, sent_by.as_ref());
     let queue = with_existing_metadata_mut(&app, &session_id, |metadata| {
         metadata.queued_messages.push(message);
         metadata.queued_messages.clone()
@@ -10446,6 +10505,9 @@ pub async fn dequeue_message(
         let remaining = metadata.queued_messages.clone();
         (dequeued, remaining)
     })?;
+    if let Some(message) = &dequeued {
+        remember_dequeued_sender(message);
+    }
 
     app.emit_all(
         "queue:updated",
@@ -12516,6 +12578,222 @@ mod tests {
         let popped = dequeue_front_unless_held(&mut metadata).expect("front message");
         assert_eq!(popped["id"], "q1");
         assert_eq!(metadata.queued_messages.len(), 1);
+    }
+
+    fn alice() -> crate::chat::types::SentBy {
+        crate::chat::types::SentBy {
+            login: Some("alice@example.com".to_string()),
+            display_name: Some("Alice Example".to_string()),
+            device: "laptop".to_string(),
+            tags: vec![],
+        }
+    }
+
+    fn test_runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+    }
+
+    /// A session whose queue is held, so the drain that `enqueue_message`
+    /// starts sends nothing.
+    fn held_queue_session(app: &AppHandle, session_id: &str) {
+        crate::chat::storage::with_metadata_mut(app, session_id, "worktree-1", "S", 0, |m| {
+            m.waiting_for_input = true;
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    /// Run a command as a client on `peer` would (WebSocket / invoke path).
+    /// Debug builds need a big stack for `dispatch_command`.
+    fn dispatch_as(
+        app: &AppHandle,
+        peer: Option<std::net::IpAddr>,
+        command: &str,
+        args: Value,
+    ) -> Value {
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(32 * 1024 * 1024)
+                .spawn_scoped(scope, || {
+                    test_runtime().block_on(crate::http_server::sender::with_peer(
+                        peer,
+                        crate::http_server::dispatch::dispatch_command(app, command, args),
+                    ))
+                })
+                .unwrap()
+                .join()
+                .unwrap()
+        })
+        .unwrap()
+    }
+
+    fn first_queued(app: &AppHandle, session_id: &str) -> Value {
+        crate::chat::storage::load_metadata(app, session_id)
+            .unwrap()
+            .unwrap()
+            .queued_messages[0]
+            .clone()
+    }
+
+    fn queue_args(session_id: &str, extra: Value) -> Value {
+        let mut args = serde_json::json!({
+            "worktreeId": "worktree-1",
+            "worktreePath": "/tmp/no-worktree",
+            "sessionId": session_id,
+        });
+        args.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        args
+    }
+
+    /// A prompt that a remote client queues keeps its sender, also when the
+    /// client edits it, and the drain sends it with that sender. A sender the
+    /// client puts into the message or the edit is ignored.
+    #[test]
+    fn queued_message_from_a_tailnet_peer_keeps_its_sender_through_the_drain() {
+        let temp = tempfile::tempdir().unwrap();
+        let app =
+            crate::runtime::RuntimeContext::new(temp.path().into(), temp.path().into()).unwrap();
+        let session_id = "session-queued-sender";
+        held_queue_session(&app, session_id);
+        let peer: std::net::IpAddr = "100.64.20.1".parse().unwrap();
+        crate::http_server::sender::seed_for_test(peer, Some(alice()));
+        let forged = serde_json::json!({"login": "forged@example.com", "device": "forged"});
+
+        dispatch_as(
+            &app,
+            Some(peer),
+            "enqueue_message",
+            queue_args(
+                session_id,
+                serde_json::json!({"message": {
+                    "id": "q1", "message": "hello", "sentBy": forged, "sent_by": forged
+                }}),
+            ),
+        );
+        let queued = first_queued(&app, session_id);
+        assert_eq!(queued_sender(&queued), Some(alice()));
+        assert!(queued.get("sent_by").is_none());
+
+        // An edit, from any client, changes the text only.
+        dispatch_as(
+            &app,
+            None,
+            "update_queued_message",
+            queue_args(
+                session_id,
+                serde_json::json!({
+                    "messageId": "q1", "message": "hello again",
+                    "sentBy": forged, "sent_by": forged
+                }),
+            ),
+        );
+        let queued = first_queued(&app, session_id);
+        assert_eq!(queued["message"], "hello again");
+        assert_eq!(queued_sender(&queued), Some(alice()));
+
+        // The drain builds its send from the queued message.
+        let request = test_runtime()
+            .block_on(queued_message_to_send_request(&app, &queued))
+            .unwrap();
+        assert_eq!(request.sent_by, Some(alice()));
+    }
+
+    /// A client without a tailnet peer (the native app, loopback) cannot
+    /// queue a message with a sender.
+    #[test]
+    fn enqueue_ignores_a_sender_from_the_client() {
+        let temp = tempfile::tempdir().unwrap();
+        let app =
+            crate::runtime::RuntimeContext::new(temp.path().into(), temp.path().into()).unwrap();
+        let session_id = "session-forged-sender";
+        held_queue_session(&app, session_id);
+        let forged = serde_json::json!({"login": "forged@example.com", "device": "forged"});
+
+        for peer in [None, Some("127.0.0.1".parse().unwrap())] {
+            dispatch_as(
+                &app,
+                peer,
+                "enqueue_message",
+                queue_args(
+                    session_id,
+                    serde_json::json!({"message": {
+                        "id": "q-forged", "message": "hi", "sentBy": forged, "sent_by": forged
+                    }}),
+                ),
+            );
+        }
+        let metadata = crate::chat::storage::load_metadata(&app, session_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(metadata.queued_messages.len(), 2);
+        for queued in &metadata.queued_messages {
+            assert!(queued.get("sentBy").is_none() && queued.get("sent_by").is_none());
+        }
+    }
+
+    /// The desktop queue processor dequeues a remote client's prompt and
+    /// sends it itself (no peer). The stored sender wins, once; a prompt
+    /// queued on this machine stays without sender even when a tailnet client
+    /// sends it; an unknown id falls back to the connection.
+    #[test]
+    fn dequeued_message_keeps_its_stored_sender_for_the_send() {
+        let temp = tempfile::tempdir().unwrap();
+        let app =
+            crate::runtime::RuntimeContext::new(temp.path().into(), temp.path().into()).unwrap();
+        let session_id = "session-dequeued-sender";
+        held_queue_session(&app, session_id);
+        let peer: std::net::IpAddr = "100.64.20.2".parse().unwrap();
+        crate::http_server::sender::seed_for_test(peer, Some(alice()));
+        let mut remote = serde_json::json!({"id": "q-remote", "message": "from afar"});
+        set_queued_sender(&mut remote, Some(&alice()));
+        let local = serde_json::json!({"id": "q-local", "message": "from here"});
+        crate::chat::storage::with_existing_metadata_mut(&app, session_id, |m| {
+            m.waiting_for_input = false;
+            m.queued_messages = vec![remote, local];
+        })
+        .unwrap();
+
+        let dequeue = |app: &AppHandle| {
+            test_runtime()
+                .block_on(dequeue_message(
+                    app.clone(),
+                    "worktree-1".to_string(),
+                    "/tmp/no-worktree".to_string(),
+                    session_id.to_string(),
+                ))
+                .unwrap()
+                .unwrap()
+        };
+        let sent_by_for = |peer: Option<std::net::IpAddr>, id: Option<&str>| {
+            test_runtime().block_on(crate::http_server::sender::with_peer(
+                peer,
+                crate::http_server::sender::sent_by_for_send(id),
+            ))
+        };
+
+        assert_eq!(dequeue(&app)["id"], "q-remote");
+        assert_eq!(sent_by_for(None, Some("q-remote")), Some(alice()));
+        // Taken once: a second send with the same id gets the connection's.
+        assert_eq!(sent_by_for(None, Some("q-remote")), None);
+
+        assert_eq!(dequeue(&app)["id"], "q-local");
+        assert_eq!(sent_by_for(Some(peer), Some("q-local")), None);
+
+        assert_eq!(sent_by_for(Some(peer), Some("q-unknown")), Some(alice()));
+    }
+
+    #[test]
+    fn set_queued_sender_replaces_and_drops() {
+        let mut message = serde_json::json!({"id": "q", "sentBy": {"device": "x"}, "sent_by": 1});
+        set_queued_sender(&mut message, None);
+        assert_eq!(message, serde_json::json!({"id": "q"}));
+        set_queued_sender(&mut message, Some(&alice()));
+        assert_eq!(queued_sender(&message), Some(alice()));
     }
 
     #[test]

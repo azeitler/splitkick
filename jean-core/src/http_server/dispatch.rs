@@ -1854,8 +1854,12 @@ pub async fn dispatch_command(
                 field_opt(&args, "customProfileName", "custom_profile_name")?;
             let backend: Option<String> = field_opt(&args, "backend", "backend")?;
             let include_recap: Option<bool> = field_opt(&args, "includeRecap", "include_recap")?;
-            // From the connection, never from `args`: a client cannot set it.
-            let sent_by = super::sender::current_sent_by().await;
+            // Never from `args`: a client cannot set it. A queued message
+            // that a client dequeued keeps the sender stored when it was
+            // queued; otherwise the sender is the connection's.
+            let queued_message_id: Option<String> =
+                field_opt(&args, "queuedMessageId", "queued_message_id")?;
+            let sent_by = super::sender::sent_by_for_send(queued_message_id.as_deref()).await;
             let result = crate::chat::send_chat_message(
                 app.clone(),
                 session_id,
@@ -3578,12 +3582,15 @@ pub async fn dispatch_command(
             let worktree_path: String = field(&args, "worktreePath", "worktree_path")?;
             let session_id: String = field(&args, "sessionId", "session_id")?;
             let message: Value = from_field(&args, "message")?;
+            // From the connection; `enqueue_message` drops any sender in `message`.
+            let sent_by = super::sender::current_sent_by().await;
             let result = crate::chat::enqueue_message(
                 app.clone(),
                 worktree_id,
                 worktree_path,
                 session_id,
                 message,
+                sent_by,
             )
             .await?;
             to_value(result)

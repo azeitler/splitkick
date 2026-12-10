@@ -24,8 +24,9 @@ The first attribution step is built (whois only, no headers):
 - The `send_chat_message` arm in `dispatch.rs` calls `current_sent_by()`. It
   looks up only tailnet peers (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) with
   `tailscale whois --json` (`tailscale.rs`, `whois` / `parse_whois`), with a
-  3 s timeout. A found sender is cached for 5 min, a miss for 30 s. A WebSocket
-  connect looks up its peer ahead of the first send (`prewarm`).
+  3 s timeout. A found sender is cached for 5 min, a miss for 30 s. Each
+  WebSocket connect and each `/api/invoke` request starts the lookup ahead of
+  the send (`connection_peer`), so a later send finds it cached.
 - The result is saved as `RunEntry.sent_by` and comes back as
   `ChatMessage.sent_by` (`SentBy { login, display_name, device, tags }`).
   The UI shows it in the meta line of the user message (`SentByLabel.tsx`).
@@ -33,12 +34,21 @@ The first attribution step is built (whois only, no headers):
   one source (`hasMultipleSenders`; no `sent_by` counts as "this machine").
   The three message lists compute it once and pass `showSentBy` to
   `MessageItem`.
+- Queued prompts keep their sender. The `enqueue_message` arm stores the
+  connection's sender in the queued message (`sentBy`); `chat::enqueue_message`
+  first drops any `sentBy` / `sent_by` the client put in. An edit
+  (`update_queued_message`) changes the text only. The backend drain (also
+  "Send now") sends with the stored sender. When the desktop queue processor
+  dequeues a message and sends it itself, `dequeue_message` keeps the stored
+  sender by message id; the send names the id (`queuedMessageId`) and
+  `sent_by_for_send` uses the stored value, once.
 - Fails closed: loopback, LAN, no CLI, an error or a timeout give no sender.
-  Native IPC, MCP calls, schedules and backend-queued prompts have no peer
-  scope and give no sender. The value never comes from the request args.
+  Native IPC, MCP calls and schedules have no peer scope and give no sender.
+  The value never comes from the request args.
 - Not covered: prompts through `tailscale serve` or Cloudflare (loopback peer),
-  queued prompts that the backend sends later, and other actions (archive,
-  plan approval).
+  queued prompts steered into a running turn (no new run), a queued prompt
+  that the desktop processor puts back after a failed send, and other actions
+  (archive, plan approval).
 - Verified live: a headless server bound to the tailnet IP saved the sender
   for a prompt over the tailnet address and ignored a forged `sent_by` arg.
   The same send over `127.0.0.1` saved no sender.

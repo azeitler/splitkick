@@ -50,13 +50,37 @@ pub async fn current_sent_by() -> Option<SentBy> {
     lookup(peer).await
 }
 
-/// Look up `peer` in the background, so the first send does not wait.
-pub fn prewarm(peer: Option<IpAddr>) {
-    if let Some(peer) = peer.filter(|ip| is_tailnet(*ip)) {
-        tokio::spawn(async move {
-            lookup(peer).await;
-        });
+/// The sender of a `send_chat_message`. A queued message that a client
+/// dequeued (`queued_message_id`) keeps the sender the server stored when it
+/// was queued, also when it was queued without one; the client only names
+/// the message. Any other send gets the connection's sender.
+pub async fn sent_by_for_send(queued_message_id: Option<&str>) -> Option<SentBy> {
+    match queued_message_id.and_then(crate::chat::take_dequeued_sender) {
+        Some(stored) => stored,
+        None => current_sent_by().await,
     }
+}
+
+/// The peer address of a new request or connection. Starts its lookup in
+/// the background, so a later send finds it cached and does not wait.
+/// Used by every handler that runs commands (`/ws`, `/api/invoke`).
+pub fn connection_peer(addr: std::net::SocketAddr) -> Option<IpAddr> {
+    let peer = addr.ip();
+    prewarm_with(peer, |ip| super::tailscale::whois(ip, WHOIS_TIMEOUT));
+    Some(peer)
+}
+
+fn prewarm_with<W>(peer: IpAddr, whois: W)
+where
+    W: FnOnce(IpAddr) -> Result<Option<SentBy>, String> + Send + 'static,
+{
+    // Cached or not a tailnet address: nothing to do, no task.
+    if !is_tailnet(peer) || cached(peer.to_canonical()).is_some() {
+        return;
+    }
+    tokio::spawn(async move {
+        lookup_with(peer, whois).await;
+    });
 }
 
 fn is_tailnet(ip: IpAddr) -> bool {
@@ -104,6 +128,14 @@ fn cached(peer: IpAddr) -> Option<Option<SentBy>> {
     let (at, found) = cache.get(&peer)?;
     let ttl = if found.is_some() { FOUND_TTL } else { MISS_TTL };
     (at.elapsed() < ttl).then(|| found.clone())
+}
+
+/// Put an answer into the cache (tests in other modules).
+#[cfg(test)]
+pub(crate) fn seed_for_test(peer: IpAddr, sent_by: Option<SentBy>) {
+    if let Ok(mut cache) = CACHE.lock() {
+        cache.insert(peer.to_canonical(), (Instant::now(), sent_by));
+    }
 }
 
 #[cfg(test)]
@@ -161,6 +193,35 @@ mod tests {
             assert_eq!(found, Some(alice()));
         }
         assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn prewarm_caches_a_tailnet_peer_for_the_next_send() {
+        let peer: IpAddr = "100.64.10.3".parse().unwrap();
+        let (done_tx, done_rx) = tokio::sync::oneshot::channel();
+        prewarm_with(peer, move |_| {
+            let _ = done_tx.send(());
+            Ok(Some(alice()))
+        });
+        done_rx.await.unwrap();
+        // The lookup task stores its answer right after whois returns.
+        for _ in 0..100 {
+            if cached(peer).is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        // The send finds it cached: whois does not run again.
+        let found = lookup_with(peer, |_| panic!("whois must not run again")).await;
+        assert_eq!(found, Some(alice()));
+    }
+
+    #[tokio::test]
+    async fn prewarm_skips_loopback() {
+        prewarm_with("127.0.0.1".parse().unwrap(), |_| {
+            panic!("whois must not run for loopback")
+        });
+        tokio::task::yield_now().await;
     }
 
     #[tokio::test]
