@@ -14,7 +14,13 @@ import {
   useMemo,
   useState,
 } from 'react'
-import { Ban, icons, type LucideIcon, type LucideProps } from 'lucide-react'
+import {
+  Ban,
+  icons,
+  Loader2,
+  type LucideIcon,
+  type LucideProps,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -198,7 +204,10 @@ const InstanceIconPicker: React.FC<{
               />
             )}
             {!tags ? (
-              <p className="text-xs text-muted-foreground">Loading icons…</p>
+              <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                Loading icons
+              </p>
             ) : results.length === 0 ? (
               <p className="text-xs text-muted-foreground">
                 No icon matches “{query.trim()}”.
