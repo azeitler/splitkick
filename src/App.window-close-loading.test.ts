@@ -43,13 +43,15 @@ describe('window close during loading (#530)', () => {
   it('uses sync preventDefault and destroy for close handling', () => {
     expect(guardSource).toContain('event.preventDefault()')
     expect(guardSource).toContain('destroyAppWindow')
-    expect(guardSource).toContain('checkHasRunningSessions')
+    expect(guardSource).toContain('checkQuitInterruptsSessions')
     // Inside the close callback, preventDefault must run before awaited work.
     const callbackStart = guardSource.indexOf('async event => {')
     expect(callbackStart).toBeGreaterThan(-1)
     const callback = guardSource.slice(callbackStart, callbackStart + 500)
     const preventIdx = callback.indexOf('event.preventDefault()')
-    const firstAwaitedCall = callback.indexOf('await checkHasRunningSessions')
+    const firstAwaitedCall = callback.indexOf(
+      'await checkQuitInterruptsSessions'
+    )
     expect(preventIdx).toBeGreaterThan(-1)
     expect(firstAwaitedCall).toBeGreaterThan(preventIdx)
   })
@@ -61,8 +63,8 @@ describe('window close during loading (#530)', () => {
     expect(windowCloseSource).toContain('SESSION_CHECK_TIMEOUT_MS')
   })
 
-  it('routes has_running_sessions through the local shell when native', () => {
-    expect(transportSource).toContain("'has_running_sessions'")
+  it('routes has_nonsurvivable_running_sessions through the local shell when native', () => {
+    expect(transportSource).toContain("'has_nonsurvivable_running_sessions'")
     expect(transportSource).toContain('LOCAL_SHELL_COMMANDS')
   })
 

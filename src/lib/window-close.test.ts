@@ -37,9 +37,9 @@ describe('window-close helpers', () => {
     mockHasBackend.mockReturnValue(false)
     mockIsNativeApp.mockReturnValue(false)
     // Fresh import not required — module reads mocks at call time
-    const { checkHasRunningSessions } = await import('./window-close')
+    const { checkQuitInterruptsSessions } = await import('./window-close')
 
-    await expect(checkHasRunningSessions()).resolves.toBe(false)
+    await expect(checkQuitInterruptsSessions()).resolves.toBe(false)
     expect(mockInvoke).not.toHaveBeenCalled()
   })
 
@@ -47,30 +47,34 @@ describe('window-close helpers', () => {
     mockHasBackend.mockReturnValue(false)
     mockIsNativeApp.mockReturnValue(true)
     mockInvoke.mockResolvedValue(true)
-    const { checkHasRunningSessions } = await import('./window-close')
+    const { checkQuitInterruptsSessions } = await import('./window-close')
 
-    await expect(checkHasRunningSessions()).resolves.toBe(true)
-    expect(mockInvoke).toHaveBeenCalledWith('has_running_sessions')
+    await expect(checkQuitInterruptsSessions()).resolves.toBe(true)
+    expect(mockInvoke).toHaveBeenCalledWith(
+      'has_nonsurvivable_running_sessions'
+    )
   })
 
-  it('fail-opens when has_running_sessions times out', async () => {
+  it('fail-opens when the session check times out', async () => {
     mockInvoke.mockImplementation(
       () =>
         new Promise(() => {
           /* never resolves — hung WS during loading */
         })
     )
-    const { checkHasRunningSessions } = await import('./window-close')
+    const { checkQuitInterruptsSessions } = await import('./window-close')
 
-    await expect(checkHasRunningSessions(30)).resolves.toBe(false)
+    await expect(checkQuitInterruptsSessions(30)).resolves.toBe(false)
   })
 
-  it('returns true when sessions are running', async () => {
+  it('returns true when quitting would interrupt a run', async () => {
     mockInvoke.mockResolvedValue(true)
-    const { checkHasRunningSessions } = await import('./window-close')
+    const { checkQuitInterruptsSessions } = await import('./window-close')
 
-    await expect(checkHasRunningSessions()).resolves.toBe(true)
-    expect(mockInvoke).toHaveBeenCalledWith('has_running_sessions')
+    await expect(checkQuitInterruptsSessions()).resolves.toBe(true)
+    expect(mockInvoke).toHaveBeenCalledWith(
+      'has_nonsurvivable_running_sessions'
+    )
   })
 
   it('destroys the window when quit is allowed', async () => {
@@ -81,6 +85,66 @@ describe('window-close helpers', () => {
     // In vitest import.meta.env.DEV is typically true, so session check is
     // skipped and destroy runs immediately — same as production-allowed path.
     expect(mockDestroy).toHaveBeenCalledOnce()
+  })
+
+  describe('requestAppQuit in a production build', () => {
+    let requested: ReturnType<typeof vi.fn<(event: Event) => void>>
+
+    beforeEach(() => {
+      vi.stubEnv('DEV', false)
+      requested = vi.fn<(event: Event) => void>()
+      window.addEventListener('quit-confirmation-requested', requested)
+    })
+
+    afterEach(() => {
+      window.removeEventListener('quit-confirmation-requested', requested)
+      vi.unstubAllEnvs()
+    })
+
+    // Same rule as Cmd+Q and the tray: detached runs (Claude, Codex on Unix)
+    // keep going after quit, so the backend answers false for them.
+    it('quits without a dialog when only survivable runs are active', async () => {
+      mockInvoke.mockResolvedValue(false)
+      const { requestAppQuit } = await import('./window-close')
+
+      await requestAppQuit()
+
+      expect(mockInvoke).toHaveBeenCalledWith(
+        'has_nonsurvivable_running_sessions'
+      )
+      expect(mockInvoke).not.toHaveBeenCalledWith('has_running_sessions')
+      expect(requested).not.toHaveBeenCalled()
+      expect(mockDestroy).toHaveBeenCalledOnce()
+    })
+
+    it('asks first when a run would stop with the app', async () => {
+      mockInvoke.mockResolvedValue(true)
+      const { requestAppQuit } = await import('./window-close')
+
+      await requestAppQuit()
+
+      expect(requested).toHaveBeenCalledOnce()
+      expect(mockDestroy).not.toHaveBeenCalled()
+    })
+
+    it('quits when the session check times out', async () => {
+      vi.useFakeTimers()
+      mockInvoke.mockImplementation(
+        () =>
+          new Promise(() => {
+            /* never resolves */
+          })
+      )
+      const { requestAppQuit, SESSION_CHECK_TIMEOUT_MS } =
+        await import('./window-close')
+
+      const pending = requestAppQuit()
+      await vi.advanceTimersByTimeAsync(SESSION_CHECK_TIMEOUT_MS)
+      await pending
+
+      expect(requested).not.toHaveBeenCalled()
+      expect(mockDestroy).toHaveBeenCalledOnce()
+    })
   })
 
   it('no-ops when not running as a native app', async () => {

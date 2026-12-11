@@ -18,6 +18,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- **Closing the last window warns only when a run would stop.** Closing the
+  last window asked for confirmation for every running session, also for
+  Claude runs that keep going after the app quits. It now uses the same rule
+  as Cmd+Q, the app menu and the tray icon: it warns only when a run would
+  stop with the app (OpenCode, Cursor, Codex on Windows). Detached runs are
+  picked up on the next start.
+
 - **The main window no longer reloads by itself when the Mac is overloaded.**
   The window watchdog ended and reloaded a window that did not answer two
   pings within 8 s each. On an overloaded Mac (for example a load average

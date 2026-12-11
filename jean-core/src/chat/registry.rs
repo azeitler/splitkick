@@ -579,6 +579,38 @@ mod tests {
     }
 
     #[test]
+    fn detached_runs_survive_quit_but_cancel_flag_runs_do_not() {
+        let _guard = lock_recover(&TEST_LOCK, "TEST_LOCK");
+        clear_registries();
+        lock_recover(&DETACHED_SESSIONS, "DETACHED_SESSIONS").clear();
+
+        assert!(!has_nonsurvivable_running_sessions());
+
+        // A detached Claude run keeps going after quit: no warning.
+        assert!(register_detached_process(
+            "claude-session".to_string(),
+            4242
+        ));
+        assert!(!has_nonsurvivable_running_sessions());
+
+        // An OpenCode run (cancel flag) stops with the app: warn.
+        assert!(register_cancel_flag(
+            "opencode-session".to_string(),
+            Arc::new(AtomicBool::new(false))
+        ));
+        assert!(has_nonsurvivable_running_sessions());
+
+        clear_registries();
+        lock_recover(&DETACHED_SESSIONS, "DETACHED_SESSIONS").clear();
+
+        // A piped (not detached) CLI child stops with the app: warn.
+        assert!(register_process("cursor-session".to_string(), 4343));
+        assert!(has_nonsurvivable_running_sessions());
+
+        clear_registries();
+    }
+
+    #[test]
     fn get_running_sessions_includes_all_backend_registries() {
         let _guard = lock_recover(&TEST_LOCK, "TEST_LOCK");
         clear_registries();

@@ -5,10 +5,14 @@
  * `onCloseRequested` handler only "falls through". Call `preventDefault()`
  * synchronously, then `destroy()` once the quit is allowed.
  *
+ * Quit asks only about runs that would stop with the app — the same rule as
+ * Cmd+Q, the app menu and the tray. Detached runs (Claude, Codex on Unix) keep
+ * going and are picked up on the next start, so they do not warn.
+ *
  * During loading / reconnect the backend may be unreachable. Never block quit
- * on a hung `has_running_sessions` call — fail open after a short timeout, and
- * skip the check entirely when neither native IPC nor another backend is
- * available.
+ * on a hung `has_nonsurvivable_running_sessions` call — fail open after a short
+ * timeout, and skip the check entirely when neither native IPC nor another
+ * backend is available.
  */
 
 import { hasBackend, isNativeApp } from './environment'
@@ -34,17 +38,17 @@ export async function destroyAppWindow(): Promise<void> {
 }
 
 /**
- * Returns whether any sessions are actively running.
+ * Returns whether quitting now would interrupt a running session.
  * Fail-open: false when the backend is unavailable or the check times out.
  */
-export async function checkHasRunningSessions(
+export async function checkQuitInterruptsSessions(
   timeoutMs: number = SESSION_CHECK_TIMEOUT_MS
 ): Promise<boolean> {
   if (!isNativeApp() && !hasBackend()) return false
 
   try {
     return await Promise.race([
-      invoke<boolean>('has_running_sessions'),
+      invoke<boolean>('has_nonsurvivable_running_sessions'),
       new Promise<boolean>((_, reject) =>
         setTimeout(() => reject(new Error('timeout')), timeoutMs)
       ),
@@ -56,15 +60,15 @@ export async function checkHasRunningSessions(
 
 /**
  * Attempt to quit the native app window.
- * Shows the quit confirmation dialog when production sessions are running;
+ * Shows the quit confirmation dialog when quitting would interrupt a run;
  * otherwise destroys the window (bypasses async close quirks on Windows).
  */
 export async function requestAppQuit(): Promise<void> {
   if (!isNativeApp()) return
 
   if (!import.meta.env.DEV) {
-    const hasRunning = await checkHasRunningSessions()
-    if (hasRunning) {
+    const interrupts = await checkQuitInterruptsSessions()
+    if (interrupts) {
       window.dispatchEvent(new CustomEvent('quit-confirmation-requested'))
       return
     }

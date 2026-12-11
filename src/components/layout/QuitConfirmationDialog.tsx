@@ -18,7 +18,8 @@ async function handleQuitAnyway() {
  * Only shown in production mode (dev mode allows immediate quit).
  *
  * Listens for the 'quit-confirmation-requested' custom event dispatched
- * by useNativeWindowCloseGuard / window-close when running sessions are detected.
+ * by useNativeWindowCloseGuard / window-close when quitting would interrupt a
+ * run (detached runs survive quit and do not count).
  */
 export function QuitConfirmationDialog() {
   const [open, setOpen] = useState(false)

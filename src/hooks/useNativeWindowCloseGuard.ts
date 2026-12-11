@@ -38,10 +38,10 @@ export function useNativeWindowCloseGuard(): void {
           event.preventDefault()
 
           try {
-            const { checkHasRunningSessions, destroyAppWindow } =
+            const { checkQuitInterruptsSessions, destroyAppWindow } =
               await import('@/lib/window-close')
-            const hasRunning = await checkHasRunningSessions()
-            if (hasRunning) {
+            const interrupts = await checkQuitInterruptsSessions()
+            if (interrupts) {
               window.dispatchEvent(
                 new CustomEvent('quit-confirmation-requested')
               )

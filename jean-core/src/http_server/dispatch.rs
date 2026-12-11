@@ -2027,6 +2027,11 @@ pub async fn dispatch_command(
             let result = crate::chat::has_running_sessions();
             to_value(result)
         }
+        // Quit confirmation: only runs that stop with the app (the same rule
+        // as Cmd+Q and the tray). Detached runs are picked up on next start.
+        "has_nonsurvivable_running_sessions" => {
+            to_value(crate::chat::has_nonsurvivable_running_sessions())
+        }
         "list_sending_sessions" => to_value(crate::chat::list_sending_sessions()),
 
         // =====================================================================
