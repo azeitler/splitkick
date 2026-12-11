@@ -225,6 +225,15 @@ pub async fn start_server(
     // Resolve the dist directory at runtime for static file serving
     let dist_path = resolve_dist_path(&app);
 
+    // Fill the `/api/auth` instance cache now, so the first client does not
+    // wait for the preferences file (#168).
+    {
+        let app = app.clone();
+        tokio::spawn(async move {
+            instance_info(&app).await;
+        });
+    }
+
     let state = AppState {
         app: app.clone(),
         token: token.clone(),
@@ -468,11 +477,46 @@ fn server_version() -> Option<&'static str> {
 /// `name` is the "Instance Name", else the computer name — the same value the
 /// connection link carries. Clients use it as the default name when they add
 /// this server, and color and group to tell several servers apart.
+///
+/// Kept in memory (#168): `load_preferences` per request made `/api/auth`
+/// take seconds. `save_preferences` refreshes it through
+/// [`refresh_instance_info`]; only the first call after start reads the file.
 async fn instance_info(app: &AppHandle) -> serde_json::Value {
+    if let Some(info) = app
+        .try_state::<InstanceInfoCache>()
+        .and_then(|cache| cache.0.read().ok()?.clone())
+    {
+        return info;
+    }
     let prefs = crate::load_preferences(app.clone())
         .await
         .unwrap_or_default();
-    instance_json(&prefs)
+    refresh_instance_info(app, &prefs)
+}
+
+/// The cached `instance` object of `/api/auth`.
+struct InstanceInfoCache(std::sync::RwLock<Option<serde_json::Value>>);
+
+/// Store the `instance` object for `prefs`. Called whenever preferences are
+/// saved, so `/api/auth` never reads the preferences file.
+pub(crate) fn refresh_instance_info(
+    app: &AppHandle,
+    prefs: &crate::AppPreferences,
+) -> serde_json::Value {
+    let info = instance_json(prefs);
+    match app.try_state::<InstanceInfoCache>() {
+        Some(cache) => {
+            if let Ok(mut slot) = cache.0.write() {
+                *slot = Some(info.clone());
+            }
+        }
+        None => {
+            app.manage(InstanceInfoCache(std::sync::RwLock::new(Some(
+                info.clone(),
+            ))));
+        }
+    }
+    info
 }
 
 fn instance_json(prefs: &crate::AppPreferences) -> serde_json::Value {
@@ -2293,5 +2337,66 @@ mod tests {
 
             let _ = handle.shutdown_tx.send(());
         }
+    }
+    /// `/api/auth` answers from memory and does not read the preferences file
+    /// per request; a save updates the answer at once (#168).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn auth_route_serves_instance_from_memory() {
+        use serde_json::{json, Value};
+
+        let temp = tempfile::tempdir().unwrap();
+        let app =
+            crate::runtime::RuntimeContext::new(temp.path().into(), temp.path().into()).unwrap();
+        crate::patch_preferences(
+            app.clone(),
+            json!({ "session_backup_device_name": "Mac 1" }),
+        )
+        .await
+        .unwrap();
+        let handle = crate::http_server::server::start_server(
+            app.clone(),
+            0,
+            "secret".to_string(),
+            "127.0.0.1".to_string(),
+            true,
+        )
+        .await
+        .unwrap();
+        let url = format!("http://127.0.0.1:{}/api/auth?token=secret", handle.port);
+        let instance = || async {
+            let body: Value = reqwest::get(&url).await.unwrap().json().await.unwrap();
+            body["instance"].clone()
+        };
+        assert_eq!(instance().await["name"], "Mac 1");
+
+        // A file that does not parse would fall back to the computer name if
+        // the handler read it; from memory the answer stays the same.
+        let prefs_path = crate::get_preferences_path(&app).unwrap();
+        let saved = std::fs::read_to_string(&prefs_path).unwrap();
+        std::fs::write(&prefs_path, "not json").unwrap();
+        assert_eq!(instance().await["name"], "Mac 1");
+        std::fs::write(&prefs_path, saved).unwrap();
+
+        crate::patch_preferences(
+            app.clone(),
+            json!({ "session_backup_device_name": "Mac 2", "web_access_instance_group": "Servers" }),
+        )
+        .await
+        .unwrap();
+        let after_save = instance().await;
+        assert_eq!(after_save["name"], "Mac 2");
+        assert_eq!(after_save["group"], "Servers");
+
+        let started = std::time::Instant::now();
+        for _ in 0..20 {
+            instance().await;
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "20 calls took {:?}",
+            started.elapsed()
+        );
+
+        let _ = handle.shutdown_tx.send(());
     }
 }

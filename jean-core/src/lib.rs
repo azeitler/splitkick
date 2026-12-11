@@ -3783,6 +3783,7 @@ async fn save_preferences(app: AppHandle, preferences: AppPreferences) -> Result
     })?;
 
     log::trace!("Successfully saved preferences to {prefs_path:?}");
+    http_server::server::refresh_instance_info(&app, &prefs_for_disk);
 
     // Keep WSL config cache in sync with saved preferences
     platform::update_wsl_config(

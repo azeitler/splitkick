@@ -152,6 +152,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   Then it shows the loaded view or the error. The project view now also
   retries the project list when it waits for it.
 
+### Fixed
+
+- **`/api/auth` answers at once again.** It read the preferences file on every
+  call to get the instance name, which took 2 to 15 seconds, so Splitkick Go
+  showed a running server as not available. The instance name, color and group
+  now stay in memory and update when the preferences are saved.
+  (Closes #168)
+
 ## [1.6.6] - 2026-12-10
 
 Built on Jean 0.1.73.
