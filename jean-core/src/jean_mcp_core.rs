@@ -9316,8 +9316,24 @@ mod tests {
 
     // An agent's automation never gets a higher mode than the agent: a
     // plan-mode caller asking for yolo gets plan.
-    #[tokio::test]
-    async fn create_automation_caps_the_mode_and_lists_it() {
+    #[test]
+    fn create_automation_caps_the_mode_and_lists_it() {
+        // dispatch_command needs a 32 MB stack in debug builds.
+        std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(|| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap()
+                    .block_on(create_automation_caps_the_mode_and_lists_it_body())
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    async fn create_automation_caps_the_mode_and_lists_it_body() {
         let (_temp, app) = tool_fixture();
         let project_id = crate::projects::storage::load_projects_data(&app)
             .unwrap()
