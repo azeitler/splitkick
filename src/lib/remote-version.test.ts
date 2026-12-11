@@ -3,6 +3,7 @@ import {
   buildRemoteAuthUrl,
   checkRemoteVersionCompatibility,
   fetchRemoteServerInfo,
+  parseInstanceStyle,
   formatJeanVersionLabel,
   formatRemoteServerLabel,
   isBlockingProbeError,
@@ -102,6 +103,7 @@ describe('remote version helpers', () => {
       serverVersion: null,
       webBuildId: '0.1.70-abc',
       instanceName: null,
+      instance: null,
     })
 
     expect(fetchImpl).toHaveBeenCalledWith(
@@ -335,5 +337,21 @@ describe('SSO login proxy detection (issue #15)', () => {
     expect(isSsoProxyMessage(SSO_PROXY_ERROR)).toBe(true)
     expect(isSsoProxyMessage('Connection lost.')).toBe(false)
     expect(isSsoProxyMessage(null)).toBe(false)
+  })
+})
+
+describe('parseInstanceStyle', () => {
+  it('keeps valid color, group and icon, drops the rest', () => {
+    expect(
+      parseInstanceStyle({
+        color: '#3b82f6',
+        group: ' Office ',
+        icon: 'building-2',
+      })
+    ).toEqual({ color: '#3B82F6', group: 'Office', icon: 'building-2' })
+    expect(
+      parseInstanceStyle({ color: 'blue', group: '', icon: 'Bad Icon' })
+    ).toEqual({ color: null, group: null, icon: null })
+    expect(parseInstanceStyle(undefined)).toBeNull()
   })
 })

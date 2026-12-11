@@ -6,6 +6,7 @@ import {
   Clock,
   FolderOpen,
   ListTodo,
+  Server,
   Star,
   Workflow,
 } from 'lucide-react'
@@ -27,6 +28,7 @@ export const TAB_META: Record<SidebarTab, { label: string; icon: ReactNode }> =
     agents: { label: 'Agents', icon: <BotMessageSquare /> },
     todo: { label: 'To-Do', icon: <ListTodo /> },
     graphs: { label: 'Graphs', icon: <Workflow /> },
+    servers: { label: 'Servers', icon: <Server /> },
     scheduled: { label: 'Scheduled', icon: <CalendarClock /> },
     archived: { label: 'Archived', icon: <Archive /> },
   }

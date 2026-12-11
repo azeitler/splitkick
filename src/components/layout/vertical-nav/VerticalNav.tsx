@@ -29,7 +29,7 @@ export const NAV_WIDTH_COLLAPSED = 46
  *  and Archived. */
 const NAV_TAB_GROUPS: SidebarTab[][] = [
   ['projects', 'recent', 'starred', 'todo'],
-  ['agents', 'graphs'],
+  ['agents', 'graphs', 'servers'],
   ['scheduled', 'archived'],
 ]
 

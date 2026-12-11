@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
 import { PRODUCT_NAME } from '@/lib/build-info'
 import { TitleBar } from '@/components/titlebar/TitleBar'
 import { ToolbarSlotsProvider } from '@/components/toolbar/toolbar-slots'
-import { RemoteConnectionsDialog } from '@/components/remote/RemoteConnectionsDialog'
+import { useServerTabLinks } from '@/hooks/useServerTabLinks'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { useDebugSessionListener } from '@/hooks/useDebugSessionListener'
 import { useIsTouchDevice } from '@/hooks/use-touch-device'
@@ -272,6 +272,7 @@ function useRetainedMount(active: boolean) {
 
 export function MainWindow() {
   useTerminalThemeSync()
+  useServerTabLinks()
   const isMaximized = useWindowMaximized()
   const { offset: toasterOffset, mobileOffset: toasterMobileOffset } =
     useToasterOffset()
@@ -654,7 +655,6 @@ export function MainWindow() {
       {/* One Server connections dialog per window, mounted here and not in the
           sidebar: a hidden sidebar must not drop "Manage all connections" or
           a splitkick://connect link. The sidebar button only opens it. */}
-      {isNativeApp() && <RemoteConnectionsDialog showTrigger={false} />}
 
       {/* Touch swipe-down pull indicator */}
       {isTouch && swipeDown.isSwiping && (

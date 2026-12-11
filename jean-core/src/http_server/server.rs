@@ -145,6 +145,15 @@ async fn read_web_build_info(dist_path: &std::path::Path) -> WebBuildInfo {
 
 /// Resolve the dist directory path at runtime.
 /// Checks multiple locations for development and production scenarios.
+/// App version of the web build this host serves: the same `appVersion` that
+/// `/api/auth` reports. A headless host's own version is the server track.
+pub(crate) async fn web_app_version(app: &AppHandle) -> Option<String> {
+    let version = read_web_build_info(&resolve_dist_path(app))
+        .await
+        .app_version;
+    (!version.is_empty()).then_some(version)
+}
+
 fn resolve_dist_path(app: &AppHandle) -> std::path::PathBuf {
     // Development: prefer local dist output first so `vite build --watch`
     // changes are served immediately instead of stale bundled resources.

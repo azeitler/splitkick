@@ -16,6 +16,7 @@ export function openGraphView(graphId: string, nodeId?: string): void {
   const ui = useUIStore.getState()
   ui.setArchivedViewOpen(false)
   ui.setActiveScheduleId(null)
+  ui.setActiveServerId(null)
   ui.setActiveGraphId(graphId)
   ui.setGraphFocusNodeId(nodeId ?? null)
 }

@@ -1,0 +1,88 @@
+# Servers tab
+
+The sidebar's **Servers** tab lists the server connections and shows, for
+each one, what it runs on and which services and accounts it uses.
+
+| Mode        | List                                     |
+| ----------- | ---------------------------------------- |
+| Desktop app | Local + every saved remote connection    |
+| Web Access  | One entry: "This server"                 |
+| Phone       | No tab; Mobile Settings keeps the dialog |
+
+## Files
+
+| Part                                 | File                                                                                 |
+| ------------------------------------ | ------------------------------------------------------------------------------------ |
+| Backend command                      | `jean-core/src/instance_info.rs` (`get_instance_info`)                               |
+| Dispatch                             | `jean-core/src/http_server/dispatch.rs` (core command, so no `lib.rs` entry)         |
+| Data + hooks                         | `src/lib/instance-info.ts`                                                           |
+| Open the view                        | `src/lib/servers-view.ts` (`openServerView`)                                         |
+| Sidebar list                         | `src/components/projects/SidebarServersSection.tsx`                                  |
+| Main-area detail                     | `src/components/servers/ServerDetailView.tsx`                                        |
+| Server tile (color, icon, status)    | `src/components/servers/ServerTile.tsx` (icon by name: lazy `server-icon-glyph.tsx`) |
+| Add / edit / 1Password / SSH install | `src/components/remote/RemoteConnectionsDialog.tsx`                                  |
+
+## How the info is fetched
+
+- **Local** in the desktop app: `invokeLocalCore` (`src/lib/transport.ts`)
+  calls this Mac's backend, also in a window that shows a remote.
+- **Remote**: `remoteInvoke` posts `get_instance_info` to the remote's
+  `POST /api/invoke` with its token. A server without the command answers
+  `Unknown command`; the view then asks to update it.
+- **Web Access**: the normal `invoke`.
+- Reachability and versions come from `/api/auth` (`fetchRemoteServerInfo`),
+  a cheap probe that the list also uses.
+
+## Cache
+
+Collecting runs every CLI's `--version` and auth check, `gh api user` and one
+Linear `viewer` query, each with a timeout. The result is cached in memory on
+the server. Only the first call and `refresh: true` (the Refresh button)
+collect again. Uptime base and Web Access state are filled on every call. The
+client query has `staleTime: Infinity`.
+
+## No secrets
+
+The response never holds a token, API key or MCP `config`/env value: MCP
+servers are reduced to name, backend, scope and disabled; Web Access status
+leaves out its token. A Rust test checks the serialized field names. Keep it
+this way when you add a field.
+
+## List design
+
+The rows match the connection list of Splitkick Go (iOS). Color, icon and
+group come from `/api/auth` `instance` (#167, parsed by
+`parseInstanceStyle` in `src/lib/remote-version.ts`); a host without them
+gets a neutral tile with the first letter. Rows without a group come first
+(Local is always first), then one section per group. The icon is looked up
+by name in a lazy chunk, so the full Lucide set stays out of the main bundle.
+
+## Create, read, update, delete
+
+The tab replaces the connection dialog on the desktop:
+
+- **Add server** (last row of the list) opens the add form in the main area
+  (`activeServerId === NEW_SERVER_ID`). A `splitkick://connect` link fills it
+  in through `serverAddPrefill`; nothing is saved until the user saves.
+- **Edit** in the detail view swaps the details for the same form.
+- **Delete** asks first, then closes the connection's window and selects Local.
+- `ConnectionEditor` is the one form; the dialog still uses it where the tab
+  does not exist (Mobile Settings, the connection recovery screen).
+
+## Connect / Show
+
+Each sidebar row (icon) and the title bar (`ToolbarContent actions`) show:
+
+- nothing when this window shows the server;
+- **Show** when another window shows it (Local is the main window);
+- **Connect** when no window shows it: it opens the connection window.
+
+The shell sends no event when a window closes, so the list of open windows
+(`list_connection_windows`) is read again on focus and every 3 s.
+
+## Entry points
+
+- The Servers nav tab, and the command "Open Servers".
+- The `connections:open` menu event (also "Manage all connections" in a
+  connection window) opens the tab on this window's connection.
+- A `splitkick://connect` link opens the add form, prefilled.

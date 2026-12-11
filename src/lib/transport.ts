@@ -348,6 +348,21 @@ export async function invoke<T>(
   return wsTransport.invoke<T>(command, args)
 }
 
+/**
+ * Run a core command on the backend of this machine, also in a window that
+ * shows a remote connection. Native app only (the Servers tab's "Local").
+ */
+export async function invokeLocalCore<T>(
+  command: string,
+  args?: Record<string, unknown>
+): Promise<T> {
+  const { invoke: tauriInvoke } = await import('@tauri-apps/api/core')
+  return withNativeReadTimeout(
+    command,
+    tauriInvoke<T>('dispatch_core_command', { command, args: args ?? {} })
+  )
+}
+
 /** Waits before each check of a dropped remote server, about 20 s in all. */
 export const REMOTE_DROP_PROBE_DELAYS_MS = [500, 1_500, 3_000, 5_000, 10_000]
 

@@ -29,6 +29,33 @@ export interface RemoteServerInfo {
   webBuildId: string | null
   /** The host's Settings → Web Access "Instance Name" (else its computer name). */
   instanceName: string | null
+  /** Color, group and icon the host sets in Settings → Web Access (#167); null on older hosts. */
+  instance?: RemoteInstanceStyle | null
+}
+
+export interface RemoteInstanceStyle {
+  /** `#RRGGBB` */
+  color: string | null
+  group: string | null
+  /** Lucide icon name in kebab-case (`server`, `building-2`). */
+  icon: string | null
+}
+
+/** Read `/api/auth` `instance`; drop values in a shape we do not expect. */
+export function parseInstanceStyle(raw: unknown): RemoteInstanceStyle | null {
+  if (!raw || typeof raw !== 'object') return null
+  const value = raw as Record<string, unknown>
+  const text = (key: string) => {
+    const field = value[key]
+    return typeof field === 'string' && field.trim() ? field.trim() : null
+  }
+  const color = text('color')
+  const icon = text('icon')
+  return {
+    color: color && /^#[0-9a-f]{6}$/i.test(color) ? color.toUpperCase() : null,
+    group: text('group')?.slice(0, 40) ?? null,
+    icon: icon && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(icon) ? icon : null,
+  }
 }
 
 export type VersionCompatibility =
@@ -224,6 +251,7 @@ export async function fetchRemoteServerInfo(
       serverVersion?: string | null
       webBuildId?: string | null
       instanceName?: string | null
+      instance?: unknown
     }
     try {
       body = await res.json()
@@ -237,6 +265,7 @@ export async function fetchRemoteServerInfo(
       serverVersion: body.serverVersion ?? null,
       webBuildId: body.webBuildId ?? null,
       instanceName: body.instanceName?.trim() || null,
+      instance: parseInstanceStyle(body.instance),
     }
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {

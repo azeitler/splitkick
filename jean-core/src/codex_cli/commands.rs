@@ -612,6 +612,13 @@ fn load_codex_auth_from_keychain() -> Option<CodexAuthFile> {
     parse_auth_payload(&payload)
 }
 
+/// Email of the signed-in Codex account, read from the local auth file (or
+/// the macOS Keychain). No network call. Used by the Servers tab.
+pub(crate) fn codex_signed_in_email() -> Option<String> {
+    let (_, auth) = load_codex_auth().ok()?;
+    codex_account_email(&auth)
+}
+
 fn codex_account_email(auth: &CodexAuthFile) -> Option<String> {
     email_from_id_token(auth.tokens.as_ref()?.id_token.as_deref()?)
 }

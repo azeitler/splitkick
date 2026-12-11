@@ -1041,7 +1041,7 @@ fn load_credentials_from_keychain(
 /// Reads the signed-in account email from `~/.claude.json` (or `<dir>/.claude.json`
 /// for another config folder). Claude Code keeps the OAuth profile there under
 /// `oauthAccount`. Returns `None` in WSL mode.
-fn read_claude_account_email(config_dir: Option<&str>) -> Option<String> {
+pub(crate) fn read_claude_account_email(config_dir: Option<&str>) -> Option<String> {
     if crate::platform::get_wsl_config().enabled {
         return None;
     }

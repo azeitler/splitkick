@@ -23,5 +23,6 @@ export function openHome(): void {
   useChatStore.getState().clearActiveWorktree()
   useUIStore.getState().setArchivedViewOpen(false)
   useUIStore.getState().setActiveScheduleId(null)
+  useUIStore.getState().setActiveServerId(null)
   useUIStore.getState().setActiveGraphId(null)
 }

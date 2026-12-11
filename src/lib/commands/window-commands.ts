@@ -1,8 +1,10 @@
-import { Maximize, Minus, Minimize, Square, X } from 'lucide-react'
+import { Maximize, Minus, Minimize, Server, Square, X } from 'lucide-react'
 
 import type { AppCommand } from './types'
 import { isNativeApp } from '@/lib/environment'
 import { requestAppQuit } from '@/lib/window-close'
+import { getActiveConnectionId } from '@/lib/remote-connections'
+import { openServerView } from '@/lib/servers-view'
 
 const getAppWindow = async () => {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
@@ -10,6 +12,17 @@ const getAppWindow = async () => {
 }
 
 export const windowCommands: AppCommand[] = [
+  {
+    id: 'open-servers',
+    label: 'Open Servers',
+    description: 'Server connections: setup, services and accounts',
+    keywords: ['server', 'connections', 'remote', 'instance'],
+    icon: Server,
+    group: 'window',
+    execute: () => {
+      openServerView(isNativeApp() ? getActiveConnectionId() : 'local')
+    },
+  },
   {
     id: 'window-close',
     label: 'Close Window',

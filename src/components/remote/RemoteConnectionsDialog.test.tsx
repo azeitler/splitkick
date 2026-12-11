@@ -203,24 +203,6 @@ describe('RemoteConnectionsDialog', () => {
     expect(screen.getByLabelText('Access token')).toHaveValue('secret')
   })
 
-  it('fills in Add remote from a pending splitkick://connect link', async () => {
-    isNativeApp.mockReturnValue(true)
-    invoke.mockImplementation(async (command: string) =>
-      command === 'take_pending_connection_link'
-        ? 'splitkick://connect?url=http%3A%2F%2Fmac-2%3A3456&token=tok&name=mac-2'
-        : []
-    )
-    render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
-
-    expect(await screen.findByLabelText('Web Access URL')).toHaveValue(
-      'http://mac-2:3456'
-    )
-    expect(screen.getByLabelText('Access token')).toHaveValue('tok')
-    expect(screen.getByLabelText('Name')).toHaveValue('mac-2')
-    // Nothing is saved until the user clicks Save & Connect.
-    expect(addRemoteConnection).not.toHaveBeenCalled()
-  })
-
   describe('in a connection window', () => {
     beforeEach(() => {
       isNativeApp.mockReturnValue(true)
@@ -292,28 +274,14 @@ describe('RemoteConnectionsDialog', () => {
     })
   })
 
-  it('opens when a connection window asks the main window', async () => {
-    isNativeApp.mockReturnValue(true)
-    invoke.mockResolvedValue([])
-    const handlers: Record<string, () => void> = {}
-    listenMenu.mockImplementation(
-      async (event: string, handler: () => void) => {
-        handlers[event] = handler
-        return () => undefined
-      }
-    )
-    render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
-
-    await waitFor(() => {
-      expect(listenMenu).toHaveBeenCalledWith(
-        'connections:open',
-        expect.any(Function)
+  it('opens the add form for the Servers tab', async () => {
+    render(<RemoteConnectionsDialog reloadApp={vi.fn()} showTrigger={false} />)
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent('open-remote-connections', { detail: { add: true } })
       )
     })
-    act(() => handlers['connections:open']?.())
-    expect(
-      await screen.findByRole('button', { name: 'Add remote' })
-    ).toBeInTheDocument()
+    expect(await screen.findByLabelText('Access token')).toBeInTheDocument()
   })
 
   it('uses the title bar tooltip instead of the native browser tooltip', async () => {

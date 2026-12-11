@@ -33,9 +33,6 @@ vi.mock('@/components/unread/UnreadBell', () => ({ UnreadBell: () => null }))
 vi.mock('@/components/titlebar/UsagePopover', () => ({
   UsagePopover: () => null,
 }))
-vi.mock('@/components/remote/RemoteConnectionsDialog', () => ({
-  RemoteConnectionsTrigger: () => <span data-testid="connections" />,
-}))
 vi.mock('@tauri-apps/api/app', () => ({
   getVersion: () => Promise.resolve('0.1.73'),
 }))
@@ -61,13 +58,9 @@ describe('SidebarFooter', () => {
     })
   })
 
-  it('offers remote connections only in the native app', () => {
-    const { unmount } = render(<SidebarFooter />)
-    expect(screen.getByTestId('connections')).toBeInTheDocument()
-    unmount()
-    native.value = false
+  it('has no Server connections button: the Servers tab replaced it', () => {
     render(<SidebarFooter />)
-    expect(screen.queryByTestId('connections')).toBeNull()
+    expect(screen.queryByLabelText('Server connections')).toBeNull()
   })
 
   it('shows Updates only while an update waits, with its own action', async () => {

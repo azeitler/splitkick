@@ -2219,6 +2219,13 @@ pub async fn dispatch_command(
         // =====================================================================
         // HTTP Server control (exposed so web clients can check status)
         // =====================================================================
+        "get_instance_info" => {
+            let refresh: Option<bool> = from_field_opt(&args, "refresh")?;
+            let result =
+                crate::instance_info::get_instance_info(app.clone(), refresh.unwrap_or(false))
+                    .await?;
+            to_value(result)
+        }
         "get_http_server_status" => {
             let result = crate::http_server::server::get_server_status(app.clone()).await;
             to_value(result)

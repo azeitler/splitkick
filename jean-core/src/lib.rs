@@ -54,6 +54,7 @@ mod gh_cli;
 pub mod graphs;
 mod grok_cli;
 pub mod http_server;
+mod instance_info;
 pub mod jean_import;
 pub mod jean_mcp_config;
 pub mod jean_mcp_core;
@@ -4854,6 +4855,7 @@ fn resolve_headless_token_required(
 
 /// Initialize the shared runtime used by both transport adapters.
 pub fn initialize_runtime(context: &RuntimeContext) -> Result<(), String> {
+    instance_info::mark_started();
     let (broadcaster, _) = http_server::WsBroadcaster::new();
     context.manage(broadcaster);
     context.manage(std::sync::Arc::new(tokio::sync::Mutex::new(

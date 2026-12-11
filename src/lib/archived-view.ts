@@ -17,6 +17,7 @@ export function openArchivedView(projectId: string | null = null): void {
   const ui = useUIStore.getState()
   ui.setActiveGraphId(null)
   ui.setActiveScheduleId(null)
+  ui.setActiveServerId(null)
   ui.setArchivedViewProjectId(projectId)
   ui.setArchivedViewOpen(true)
   ui.setSidebarTab('archived')

@@ -163,6 +163,29 @@ async fn linear_graphql(
     Ok(json)
 }
 
+/// Name and email of the user that owns `api_key` (`viewer` query). Used by
+/// the Servers tab (`instance_info`). Never returns the key.
+pub(crate) async fn linear_viewer(
+    api_key: &str,
+    timeout: std::time::Duration,
+) -> Result<String, String> {
+    let json = tokio::time::timeout(
+        timeout,
+        linear_graphql(api_key, "query { viewer { name email } }", None),
+    )
+    .await
+    .map_err(|_| "Linear API timed out".to_string())??;
+    let viewer = &json["data"]["viewer"];
+    let name = viewer["name"].as_str().unwrap_or("").trim();
+    let email = viewer["email"].as_str().unwrap_or("").trim();
+    Ok(match (name.is_empty(), email.is_empty()) {
+        (false, false) => format!("{name} <{email}>"),
+        (false, true) => name.to_string(),
+        (true, false) => email.to_string(),
+        (true, true) => return Err("Linear returned no viewer".to_string()),
+    })
+}
+
 // =============================================================================
 // Helpers
 // =============================================================================

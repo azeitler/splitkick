@@ -14,8 +14,9 @@ SidebarFooter (settings, usage, …)      │              │
   file browser toggle (opens the side panel on Files, see `context-panel.md`), the sidebar toggle and traffic-light inset when the
   sidebar is hidden, the zen variant, Linux window controls, drag regions.
 - `src/components/sidebar/SidebarFooter.tsx`: app-level
-  items (Settings, Connections, Usage, Updates, Unread, ⋯ GitHub/Sponsor/
-  release notes).
+  items (Settings, Usage, Updates, Unread, ⋯ GitHub/Sponsor/
+  release notes). Server connections are the Servers tab
+  (`servers-tab.md`), not a footer button.
 - `src/components/titlebar/TitleBar.tsx`: phone bar only (zen).
 - Height: `--titlebar-height` in `App.css` (52pt desktop). Traffic lights are
   centred with `trafficLightPosition` (`tauri*.conf.json`) and

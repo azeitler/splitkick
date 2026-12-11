@@ -35,6 +35,11 @@ const ArchivedView = lazy(() =>
   }))
 )
 
+const ServerDetailView = lazy(() =>
+  import('@/components/servers/ServerDetailView').then(mod => ({
+    default: mod.ServerDetailView,
+  }))
+)
 const ScheduleDetailView = lazy(() =>
   import('@/components/schedules/ScheduleDetailView').then(mod => ({
     default: mod.ScheduleDetailView,
@@ -113,6 +118,7 @@ export function MainWindowContent({
   const selectedProjectId = useProjectsStore(state => state.selectedProjectId)
   const archivedViewOpen = useUIStore(state => state.archivedViewOpen)
   const activeScheduleId = useUIStore(state => state.activeScheduleId)
+  const activeServerId = useUIStore(state => state.activeServerId)
   const activeGraphId = useUIStore(state => state.activeGraphId)
 
   // The Archived, graph and schedule views replace Home only while nothing is
@@ -123,6 +129,7 @@ export function MainWindowContent({
     if (selectedProjectId || activeWorktreeId) {
       useUIStore.getState().setArchivedViewOpen(false)
       useUIStore.getState().setActiveScheduleId(null)
+      useUIStore.getState().setActiveServerId(null)
       useUIStore.getState().setActiveGraphId(null)
     }
   }, [selectedProjectId, activeWorktreeId])
@@ -214,6 +221,10 @@ export function MainWindowContent({
         key={activeScheduleId}
         scheduleId={activeScheduleId}
       />
+    </Suspense>
+  ) : activeServerId ? (
+    <Suspense fallback={<JeanLoadingScreen />}>
+      <ServerDetailView key={activeServerId} serverId={activeServerId} />
     </Suspense>
   ) : realProjects.length > 0 ? (
     <HomeView

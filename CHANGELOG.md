@@ -9,6 +9,20 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- **Servers tab.** Server connections moved from the footer button to their
+  own sidebar tab. Each server (Local and every remote) shows its versions,
+  operating system, host, user, data folder, uptime, how it runs (desktop
+  app, headless server, systemd service), Web Access and Tailscale serve,
+  the AI CLIs with version, source and signed-in account, GitHub and Linear
+  accounts, MCP servers, git, node, npm and the git identity. The server
+  collects the details once and caches them; Refresh collects them again.
+  No token or key is shown. Add, edit and delete a server in the tab. Each
+  server has a Connect button (Show when its window is open) in the list
+  and in the title bar. The list looks like the one in Splitkick Go: a tile
+  with the server's color and icon and a status dot, the address, the app
+  or server version, a warning when the access token is missing, and one
+  section per server group.
+
 - **Scheduled run sessions are grouped, and a schedule can keep only the
   last few.** Sessions that a schedule starts for each run are no longer
   listed with the regular sessions. They appear in a collapsed "Scheduled
