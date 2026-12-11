@@ -1,6 +1,7 @@
 //! System-wide `splitkick://` links.
 //!
 //! Only `splitkick://connect?url=<Web Access URL>&token=<token>[&name=<name>]`
+//! (`&color=` and `&group=` are for Splitkick Go and ignored here)
 //! does something today: it opens the Server connections dialog in the main
 //! window with "Add remote" filled in. Nothing is saved until the user clicks
 //! Save & Connect, so a clicked link can never add a server on its own.

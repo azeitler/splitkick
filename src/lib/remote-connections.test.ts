@@ -68,12 +68,55 @@ describe('remote connections', () => {
   it('round-trips a splitkick://connect link', () => {
     const link = connectionLink('http://mac-2:3456', 'se cret', 'mac-2')
     expect(link).toBe(
-      'splitkick://connect?url=http%3A%2F%2Fmac-2%3A3456&token=se+cret&name=mac-2'
+      'splitkick://connect?url=http%3A%2F%2Fmac-2%3A3456&token=se%20cret&name=mac-2'
     )
     expect(parseConnectionLink(link)).toEqual({
       name: 'mac-2',
       url: 'http://mac-2:3456',
       token: 'se cret',
+    })
+  })
+
+  it('adds color without # and group to a connect link (#167)', () => {
+    const link = connectionLink('http://mac-2:3456', 'tok', 'Mac 2', {
+      color: '#3b82f6',
+      group: '  Home Office ',
+    })
+    expect(link).toBe(
+      'splitkick://connect?url=http%3A%2F%2Fmac-2%3A3456&token=tok&name=Mac%202&color=3B82F6&group=Home%20Office'
+    )
+    expect(link).not.toContain('#')
+    expect(link).not.toContain('%23')
+    // The desktop ignores both and still reads the rest.
+    expect(parseConnectionLink(link)).toEqual({
+      name: 'Mac 2',
+      url: 'http://mac-2:3456',
+      token: 'tok',
+    })
+    expect(new URL(link).searchParams.get('group')).toBe('Home Office')
+  })
+
+  it('leaves out an empty or invalid color and an empty group', () => {
+    const plain =
+      'splitkick://connect?url=http%3A%2F%2Fmac-2%3A3456&token=tok&name=Mac%202'
+    expect(connectionLink('http://mac-2:3456', 'tok', 'Mac 2')).toBe(plain)
+    expect(
+      connectionLink('http://mac-2:3456', 'tok', 'Mac 2', {
+        color: null,
+        group: '   ',
+      })
+    ).toBe(plain)
+    expect(
+      connectionLink('http://mac-2:3456', 'tok', 'Mac 2', { color: 'red' })
+    ).toBe(plain)
+  })
+
+  it('keeps a literal + in a connect link value', () => {
+    const link = connectionLink('http://mac-2:3456', 'a+b', 'C++ box')
+    expect(link).toContain('token=a%2Bb&name=C%2B%2B%20box')
+    expect(parseConnectionLink(link)).toMatchObject({
+      token: 'a+b',
+      name: 'C++ box',
     })
   })
 

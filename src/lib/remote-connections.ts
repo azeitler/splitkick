@@ -307,16 +307,37 @@ export interface ConnectionLinkPrefill {
   token: string
 }
 
+/** Instance color and group a connect link carries for remote clients (#167). */
+export interface ConnectionLinkInstance {
+  /** `#RRGGBB`; written to the link without `#`. */
+  color?: string | null
+  group?: string | null
+}
+
 /**
  * A link that opens "Add remote" filled in on another machine:
- * `splitkick://connect?url=<Web Access URL>&token=<token>[&name=<name>]`.
- * The OS hands it to Splitkick (src-tauri/src/deep_link.rs).
+ * `splitkick://connect?url=<Web Access URL>&token=<token>[&name=<name>][&color=<RRGGBB>][&group=<group>]`.
+ * The OS hands it to Splitkick (src-tauri/src/deep_link.rs). Splitkick Go
+ * (iOS) also reads `color` and `group`; the desktop ignores them.
  */
-export function connectionLink(url: string, token: string, name?: string) {
+export function connectionLink(
+  url: string,
+  token: string,
+  name?: string,
+  instance: ConnectionLinkInstance = {}
+) {
   const params = new URLSearchParams({ url })
   if (token) params.set('token', token)
   if (name) params.set('name', name)
-  return `splitkick://connect?${params.toString()}`
+  // Without `#`: in a query a `#` would have to be `%23`.
+  const color = instance.color?.trim().replace(/^#/, '')
+  if (color && /^[0-9a-f]{6}$/i.test(color))
+    params.set('color', color.toUpperCase())
+  const group = instance.group?.trim()
+  if (group) params.set('group', group)
+  // `%20`, not `+`, for a space: iOS `URLComponents` reads `+` literally.
+  // A literal `+` is already `%2B`, so every `+` left here is a space.
+  return `splitkick://connect?${params.toString().replace(/\+/g, '%20')}`
 }
 
 /** Read a connect link. `null` for any other link or a link without a URL. */
