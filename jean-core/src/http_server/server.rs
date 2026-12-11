@@ -472,7 +472,7 @@ fn server_version() -> Option<&'static str> {
 }
 
 /// Settings → Web Access identity of this instance (#167):
-/// `{ name, color: "#RRGGBB" | null, group: string | null }`.
+/// `{ name, color: "#RRGGBB" | null, group: string | null, icon: string | null }`.
 ///
 /// `name` is the "Instance Name", else the computer name — the same value the
 /// connection link carries. Clients use it as the default name when they add
@@ -524,7 +524,23 @@ fn instance_json(prefs: &crate::AppPreferences) -> serde_json::Value {
         "name": crate::session_backup::device_name(prefs),
         "color": instance_color(prefs),
         "group": instance_group(prefs),
+        "icon": instance_icon(prefs),
     })
+}
+
+/// The stored Lucide icon name when it is kebab-case (`server`,
+/// `building-2`), else `None`. Clients ignore names they do not know.
+fn instance_icon(prefs: &crate::AppPreferences) -> Option<String> {
+    let icon = prefs.web_access_instance_icon.as_deref()?.trim();
+    let valid = !icon.is_empty()
+        && icon.len() <= 64
+        && icon.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        });
+    valid.then(|| icon.to_string())
 }
 
 /// The stored color when it is a `#RRGGBB` hex, else `None`.
@@ -2244,12 +2260,38 @@ mod tests {
             session_backup_device_name: Some(" Mac 1 ".to_string()),
             web_access_instance_color: Some("#ff5a1f".to_string()),
             web_access_instance_group: Some(format!("  Office{}", " ".repeat(5))),
+            web_access_instance_icon: Some("building-2".to_string()),
             ..Default::default()
         };
         assert_eq!(
             super::instance_json(&prefs),
-            serde_json::json!({ "name": "Mac 1", "color": "#FF5A1F", "group": "Office" })
+            serde_json::json!({
+                "name": "Mac 1",
+                "color": "#FF5A1F",
+                "group": "Office",
+                "icon": "building-2",
+            })
         );
+
+        for bad in [
+            "Server",
+            "building_2",
+            "-server",
+            "server-",
+            "a--b",
+            "",
+            "../x",
+        ] {
+            let prefs = crate::AppPreferences {
+                web_access_instance_icon: Some(bad.to_string()),
+                ..Default::default()
+            };
+            assert_eq!(
+                super::instance_json(&prefs)["icon"],
+                serde_json::Value::Null,
+                "{bad}"
+            );
+        }
 
         for bad in ["FF5A1F", "#FF5A1", "#GGGGGG", ""] {
             let prefs = crate::AppPreferences {
@@ -2294,11 +2336,17 @@ mod tests {
                 "session_backup_device_name": "Mac 1",
                 "web_access_instance_color": "#3B82F6",
                 "web_access_instance_group": "Office",
+                "web_access_instance_icon": "server",
             }),
         )
         .await
         .unwrap();
-        let expected = json!({ "name": "Mac 1", "color": "#3B82F6", "group": "Office" });
+        let expected = json!({
+            "name": "Mac 1",
+            "color": "#3B82F6",
+            "group": "Office",
+            "icon": "server",
+        });
 
         for token_required in [true, false] {
             let handle = crate::http_server::server::start_server(
