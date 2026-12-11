@@ -145,6 +145,7 @@ const NAV_ITEMS = [
   'todo',
   'agents',
   'graphs',
+  'reports',
   'scheduled',
   'archived',
   'collapse',

@@ -3658,6 +3658,52 @@ pub async fn dispatch_command(
                 crate::chat::artifacts::get_artifact_snapshot_dir(app.clone(), session_id).await?;
             to_value(result)
         }
+        // Reports (#176). Mutations emit `reports` from the module.
+        "list_reports" => {
+            let project_id: Option<String> = field_opt(&args, "projectId", "project_id")?;
+            let tag: Option<String> = from_field_opt(&args, "tag")?;
+            let session_id: Option<String> = field_opt(&args, "sessionId", "session_id")?;
+            to_value(crate::reports::list_reports(app.clone(), project_id, tag, session_id).await?)
+        }
+        "get_report" => {
+            let report_id: String = field(&args, "reportId", "report_id")?;
+            to_value(crate::reports::get_report(app.clone(), report_id).await?)
+        }
+        "mark_report_read" => {
+            let report_id: String = field(&args, "reportId", "report_id")?;
+            to_value(crate::reports::mark_report_read(app.clone(), report_id).await?)
+        }
+        "update_report_meta" => {
+            let report_id: String = field(&args, "reportId", "report_id")?;
+            let title: Option<String> = from_field_opt(&args, "title")?;
+            let note: Option<String> = from_field_opt(&args, "note")?;
+            let tags: Option<Vec<String>> = from_field_opt(&args, "tags")?;
+            to_value(
+                crate::reports::update_report_meta(app.clone(), report_id, title, note, tags)
+                    .await?,
+            )
+        }
+        "delete_report" => {
+            let report_id: String = field(&args, "reportId", "report_id")?;
+            crate::reports::delete_report(app.clone(), report_id).await?;
+            Ok(Value::Null)
+        }
+        "export_report_version" => {
+            let report_id: String = field(&args, "reportId", "report_id")?;
+            let version: u32 = from_field(&args, "version")?;
+            let destination: String = from_field(&args, "destination")?;
+            crate::reports::export_report_version(app.clone(), report_id, version, destination)
+                .await?;
+            Ok(Value::Null)
+        }
+        "promote_artifact_to_report" => {
+            let session_id: String = field(&args, "sessionId", "session_id")?;
+            let artifact_id: String = field(&args, "artifactId", "artifact_id")?;
+            to_value(
+                crate::reports::promote_artifact_to_report(app.clone(), session_id, artifact_id)
+                    .await?,
+            )
+        }
         "dequeue_message" => {
             let worktree_id: String = field(&args, "worktreeId", "worktree_id")?;
             let worktree_path: String = field(&args, "worktreePath", "worktree_path")?;

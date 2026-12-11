@@ -71,7 +71,7 @@ pub fn resolve_target(target: &str, worktree_path: &str) -> String {
 }
 
 /// The local file a target names: a path, or a `file://` URL. None for web URLs.
-fn local_file(target: &str) -> Option<PathBuf> {
+pub(crate) fn local_file(target: &str) -> Option<PathBuf> {
     if let Some(rest) = target.strip_prefix("file://") {
         return Some(PathBuf::from(percent_decode(rest)));
     }
@@ -239,6 +239,24 @@ pub fn apply_artifact_op(
     }
 }
 
+/// Lowercase hex SHA-256 of a file, read in 64 KB chunks.
+pub(crate) fn sha256_file(path: &Path) -> std::io::Result<String> {
+    let mut hasher = Sha256::new();
+    let mut file = fs::File::open(path)?;
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        match file.read(&mut buf)? {
+            0 => break,
+            n => hasher.update(&buf[..n]),
+        }
+    }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
 /// Copy `source` into `dir` under a new name and hash it. None when the
 /// source is not a readable regular file.
 pub fn take_snapshot_into(dir: &Path, source: &Path) -> Option<Snapshot> {
@@ -261,24 +279,10 @@ pub fn take_snapshot_into(dir: &Path, source: &Path) -> Option<Snapshot> {
             return None;
         }
     };
-    let mut hasher = Sha256::new();
-    let mut file = fs::File::open(&dest).ok()?;
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        match file.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => hasher.update(&buf[..n]),
-            Err(_) => {
-                let _ = fs::remove_file(&dest);
-                return None;
-            }
-        }
-    }
-    let sha256 = hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let Ok(sha256) = sha256_file(&dest) else {
+        let _ = fs::remove_file(&dest);
+        return None;
+    };
     Some(Snapshot {
         file_name,
         size,

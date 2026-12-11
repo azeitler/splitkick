@@ -47,6 +47,7 @@ export const SIDEBAR_TABS = [
   'agents',
   'todo',
   'graphs',
+  'reports',
   'servers',
   'scheduled',
   'automations',

@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   session: { id: 's1', name: 'One' } as Session,
   edit: vi.fn(async () => true),
   openArtifact: vi.fn(),
+  promote: vi.fn(),
 }))
 
 vi.mock('@/hooks/use-mobile', () => ({
@@ -31,6 +32,9 @@ vi.mock('@/services/chat', async importOriginal => ({
   useSessions: () => ({ data: { sessions: [mocks.session] } }),
   useEditArtifacts: () => mocks.edit,
   useArtifactSnapshotDir: () => ({ data: '/data/s1/artifacts' }),
+}))
+vi.mock('@/services/reports', () => ({
+  promoteArtifactToReport: mocks.promote,
 }))
 vi.mock('./ArtifactDiffModal', () => ({
   ArtifactDiffModal: (props: {
@@ -189,5 +193,14 @@ describe('SessionArtifactsTab (#107)', () => {
     renderTab()
     fireEvent.click(screen.getByText('Report'))
     expect(useUIStore.getState().fileBrowserVisible).toBe(false)
+  })
+
+  it('promotes an artifact to a report (#176)', async () => {
+    mocks.promote.mockResolvedValue({ id: 'r1', title: 'Report' })
+    renderTab()
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Promote Report to a report' })
+    )
+    await waitFor(() => expect(mocks.promote).toHaveBeenCalledWith('s1', 'a'))
   })
 })

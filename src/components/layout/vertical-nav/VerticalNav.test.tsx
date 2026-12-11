@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   archivedCount: 0,
   sessions: [] as Partial<Session>[],
   graphs: [] as { id: string; openRequests: number }[],
+  reports: [] as { id: string; unread: boolean }[],
 }))
 
 vi.mock('./tab-meta', async importOriginal => ({
@@ -43,6 +44,9 @@ vi.mock('@/services/chat', () => ({
 }))
 vi.mock('@/services/graphs', () => ({
   useGraphs: () => ({ data: mocks.graphs }),
+}))
+vi.mock('@/services/reports', () => ({
+  useReports: () => ({ data: mocks.reports }),
 }))
 vi.mock('@/services/schedules', () => ({
   useSchedules: () => ({ data: mocks.schedules }),
@@ -74,6 +78,7 @@ describe('VerticalNav', () => {
     mocks.archivedCount = 0
     mocks.sessions = []
     mocks.graphs = []
+    mocks.reports = []
     useUIStore.setState({
       sidebarTab: 'projects',
       verticalNavCollapsed: false,
@@ -114,12 +119,33 @@ describe('VerticalNav', () => {
       'To-Do',
       'Agents',
       'Graphs',
+      'Reports',
       'Servers',
       'Scheduled',
       'Automations',
       'Archived',
       'Collapse',
     ])
+  })
+
+  it('counts unread reports in blue', () => {
+    mocks.reports = [
+      { id: 'r1', unread: true },
+      { id: 'r2', unread: false },
+      { id: 'r3', unread: true },
+    ]
+    renderNav()
+    const count = screen.getByTestId('vertical-nav-count-reports')
+    expect(count).toHaveTextContent('2')
+    expect(item('reports')).toHaveAccessibleName(/2 unread/)
+  })
+
+  it('shows no report count when all are read', () => {
+    mocks.reports = [{ id: 'r1', unread: false }]
+    renderNav()
+    expect(
+      screen.queryByTestId('vertical-nav-count-reports')
+    ).not.toBeInTheDocument()
   })
 
   it('gives Projects an open-folder icon', () => {
@@ -149,6 +175,7 @@ describe('VerticalNav', () => {
       '|',
       'vertical-nav-agents',
       'vertical-nav-graphs',
+      'vertical-nav-reports',
       'vertical-nav-servers',
       '|',
       'vertical-nav-scheduled',

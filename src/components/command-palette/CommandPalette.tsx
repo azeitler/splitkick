@@ -16,6 +16,9 @@ import { convertFileSrc, convertProjectFileSrc } from '@/lib/transport'
 import { cn } from '@/lib/utils'
 import { formatRelativeTime } from '@/lib/relative-time'
 import { navigateToProject, navigateToSession } from '@/lib/navigate-to-session'
+import { openReportView } from '@/lib/reports-view'
+import { useReports } from '@/services/reports'
+import { REPORT_KIND_ICON } from '@/components/reports/report-kind-icon'
 import { getSessionStatus } from '@/components/unread/unread-utils'
 import { getBackendIcon } from '@/components/ui/backend-label'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
@@ -134,6 +137,8 @@ export function CommandPalette({
   // warm app-wide by the unread bell, so this dedupes onto the same key.
   const { data: allSessions } = useAllSessions(commandPaletteOpen)
   const sessionLabels = useChatStore(state => state.sessionLabels)
+  // Reports (#176): listed while the user types, matched by title and tags.
+  const { data: reports = [] } = useReports(commandPaletteOpen)
 
   // The session already on screen (inline chat, or the canvas session modal)
   const activeSessionId = useChatStore(state => {
@@ -381,6 +386,15 @@ export function CommandPalette({
 
   // Session and project rows are rendered by more than one tab, so they close
   // the palette themselves rather than being looked up by id in one list.
+  const handleReportSelect = useCallback(
+    (reportId: string) => {
+      setCommandPaletteOpen(false)
+      setSearch('')
+      openReportView(reportId)
+    },
+    [setCommandPaletteOpen]
+  )
+
   const handleSessionSelect = useCallback(
     (cmd: SessionCommand) => {
       setCommandPaletteOpen(false)
@@ -778,6 +792,35 @@ export function CommandPalette({
               {otherConnections.map(command =>
                 renderConnectionRow(command, handleCommandSelect)
               )}
+            </CommandGroup>
+          )}
+
+          {mode === 'quick' && search.trim() && reports.length > 0 && (
+            <CommandGroup heading="Reports" data-testid="palette-reports">
+              {reports.map(report => {
+                const Icon = REPORT_KIND_ICON[report.kind]
+                return (
+                  <CommandItem
+                    key={report.id}
+                    value={`report ${report.title} ${report.tags.join(' ')} ${report.id}`}
+                    onSelect={() => handleReportSelect(report.id)}
+                    className="items-start"
+                  >
+                    <Icon className="mt-0.5 size-4 shrink-0" />
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="truncate leading-snug">
+                        {report.title}
+                      </span>
+                      <span className="truncate text-xs leading-snug text-muted-foreground">
+                        Report · v{report.versions.at(-1)?.version ?? 1}
+                        {report.tags.length
+                          ? ` · ${report.tags.join(', ')}`
+                          : ''}
+                      </span>
+                    </div>
+                  </CommandItem>
+                )
+              })}
             </CommandGroup>
           )}
 

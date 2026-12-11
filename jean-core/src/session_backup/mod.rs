@@ -367,6 +367,34 @@ fn scan(index_dir: &Path, data_dir: &Path, target_root: &Path) -> Vec<PendingCop
     pending
 }
 
+/// Every file under `reports/` (#176) that is new or changed: each
+/// `report.json` and the version files. Staging folders and temp files of a
+/// write in progress are skipped.
+fn scan_reports(reports_dir: &Path, target_dir: &Path) -> Vec<PendingCopy> {
+    fn walk(dir: &Path, target: &Path, pending: &mut Vec<PendingCopy>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if crate::reports::store::is_staging(&name) || name.ends_with(".tmp") {
+                continue;
+            }
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                walk(&entry.path(), &target.join(&name), pending);
+            } else if kind.is_file() {
+                push_if_changed(pending, &entry.path(), target, None);
+            }
+        }
+    }
+    let mut pending = Vec::new();
+    walk(reports_dir, target_dir, &mut pending);
+    pending
+}
+
 fn push_if_changed(
     pending: &mut Vec<PendingCopy>,
     source: &Path,
@@ -472,7 +500,11 @@ pub fn sync_once(app: &AppHandle, shared_dir: &Path) -> Result<SyncReport, Strin
     };
     emitter.emit(&progress, true);
 
-    let pending = scan(&get_index_dir(app)?, &get_data_dir(app)?, &target_root);
+    let mut pending = scan(&get_index_dir(app)?, &get_data_dir(app)?, &target_root);
+    pending.extend(scan_reports(
+        &crate::reports::reports_root(app)?,
+        &target_root.join(crate::reports::REPORTS_DIR),
+    ));
     progress.phase = BackupPhase::Copying;
     progress.files_total = pending.len();
     progress.bytes_total = pending.iter().map(|p| p.size).sum();
@@ -901,6 +933,37 @@ mod tests {
             .unwrap();
         assert_eq!(run_log.target, target.join("sessions/data/s1/r1.jsonl"));
         assert_eq!(run_log.session_id.as_deref(), Some("s1"));
+    }
+
+    #[test]
+    fn scan_reports_copies_report_files_and_versions_but_not_staging() {
+        let tmp = tempfile::tempdir().unwrap();
+        let reports = tmp.path().join("reports");
+        let target = tmp.path().join("target").join("reports");
+        write(&reports.join("r1/report.json"), "{}");
+        write(&reports.join("r1/versions/1/report.md"), "# a");
+        write(&reports.join("r1/versions/2/img/a.png"), "png");
+        write(&reports.join("r1/versions/.staging-x/report.md"), "half");
+        write(&reports.join("r1/report.abc.tmp"), "half");
+
+        let pending = scan_reports(&reports, &target);
+        let mut targets: Vec<_> = pending
+            .iter()
+            .map(|p| p.target.strip_prefix(&target).unwrap().to_path_buf())
+            .collect();
+        targets.sort();
+        assert_eq!(
+            targets,
+            vec![
+                PathBuf::from("r1/report.json"),
+                PathBuf::from("r1/versions/1/report.md"),
+                PathBuf::from("r1/versions/2/img/a.png"),
+            ]
+        );
+        for p in &pending {
+            copy_atomic(&p.source, &p.target).unwrap();
+        }
+        assert!(scan_reports(&reports, &target).is_empty());
     }
 
     #[test]

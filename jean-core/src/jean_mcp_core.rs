@@ -68,6 +68,8 @@ impl McpRole {
 const RATE_LIMIT_WINDOW: Duration = Duration::from_secs(60);
 const RATE_LIMITED_TOOLS: &[&str] = &[
     "add_artifact",
+    "create_report",
+    "update_report",
     "add_follow_up",
     "add_project",
     "archive_session",
@@ -182,6 +184,7 @@ const JEAN_MCP_INSTRUCTIONS: &str = concat!(
     "  - splitkick://project/<id>: get_project_context with projectId <id>.\n",
     "  - splitkick://agent/<id>: send_to_agent with agent <id>; list_agents shows its session.\n",
     "  - splitkick://connection/<id>: remote_tool with instance <id>.\n",
+    "- add_artifact registers a working file of this session. create_report saves a result the user keeps: it outlives the session and gets a new version with update_report.\n",
     "- Archiving and deleting cannot be undone from here. Show the user what you propose and wait for a yes.\n",
     "- An automation is a saved prompt with params. list_automations shows them; run_automation starts one in a new session.\n",
     "- For another machine (\"on my other Mac\"), call list_instances, then remote_tool with that instance."
@@ -439,7 +442,21 @@ pub fn tool_registry() -> Value {
     if let Some(automations) = tool_registry_automations().as_array() {
         tools.extend(automations.iter().cloned());
     }
+    if let Some(reports) = tool_registry_reports().as_array() {
+        tools.extend(reports.iter().cloned());
+    }
     Value::Array(tools)
+}
+
+/// Reports (#176): global, versioned outputs outside sessions.
+/// Contract: `docs/developer/reports.md`.
+fn tool_registry_reports() -> Value {
+    json!([
+        {"name":"create_report","description":"Save a Splitkick report: a versioned output that outlives this session and its worktree (shown in the Reports tab). Use it for results the user keeps (an audit, a summary, a dashboard); use add_artifact for working files of this session. Give exactly one of: content (inline markdown), files (paths; relative paths resolve in this session's worktree; one folder = a folder report), url. Files are copied. Limits: 20 MB per file, 100 MB per version, 1000 files, no symlinks. A limit makes the call fail: make the input smaller, or ask the user and then pass force: true (lifts the byte limits for a single file only). Returns the report with its id; tell the user its title.","inputSchema":{"type":"object","properties":{"title":{"type":"string","minLength":1},"kind":{"type":"string","enum":["markdown","html","pdf","image","folder","url"],"description":"Default: from the input (content = markdown, url = url, a folder or several files = folder, else the file extension)."},"content":{"type":"string","description":"Inline markdown. Stored as report.md."},"files":{"type":"array","items":{"type":"string"},"minItems":1,"description":"File or folder paths."},"url":{"type":"string","description":"http(s) link for a url report."},"projectId":{"type":"string","description":"Default: the calling session's project."},"tags":{"type":"array","items":{"type":"string"}},"note":{"type":"string","description":"Short description of the report."},"change":{"type":"string","description":"What version 1 holds."},"force":{"type":"boolean","description":"Lift the byte limits for a single file. Only after the user agreed."},"sessionId":{"type":"string","description":"Default: the calling session."}},"required":["title"],"additionalProperties":false}},
+        {"name":"update_report","description":"Add a new version to a Splitkick report. Give exactly one of content, files or url, the same way as create_report, and say what changed. Older versions stay readable. When the content equals the newest version, no version is added and the result has unchanged: true (title, note and tags still update). Same limits and force rule as create_report.","inputSchema":{"type":"object","properties":{"reportId":{"type":"string"},"change":{"type":"string","minLength":1,"description":"What changed against the previous version."},"content":{"type":"string"},"files":{"type":"array","items":{"type":"string"},"minItems":1},"url":{"type":"string"},"title":{"type":"string"},"note":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"force":{"type":"boolean"},"sessionId":{"type":"string","description":"Default: the calling session."}},"required":["reportId","change"],"additionalProperties":false}},
+        {"name":"list_reports","description":"List Splitkick reports, newest change first: id, title, kind, project, tags, latest version, updatedAt, unread. Filter by projectId, tag or sessionId (a session that wrote a version).","inputSchema":{"type":"object","properties":{"projectId":{"type":"string"},"tag":{"type":"string"},"sessionId":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":200,"description":"Default 20."}},"additionalProperties":false}},
+        {"name":"read_report","description":"Read one Splitkick report: its metadata, all versions (number, change, session, time, files) and, for the chosen version (default: newest), the absolute paths of its files and the text of report.md (up to 200 KB).","inputSchema":{"type":"object","properties":{"reportId":{"type":"string"},"version":{"type":"integer","minimum":1}},"required":["reportId"],"additionalProperties":false}}
+    ])
 }
 
 /// Automations (#175): saved prompt runs.
@@ -2143,6 +2160,9 @@ async fn run_tool(
             )
             .map_err(ToolError::invalid_params)?;
             Ok(json!({ "automation": describe_automation(&automation) }))
+        }
+        "create_report" | "update_report" | "list_reports" | "read_report" => {
+            report_tool(app, name, &args, source).await
         }
         "add_artifact" => {
             /// Models tend to answer with the artifact alone; the user does not
@@ -5479,6 +5499,176 @@ fn resolve_worktree_project(
         project.name.clone(),
         project.path.clone(),
     ))
+}
+
+/// The report MCP tools (#176). Store and limits: `crate::reports::store`.
+async fn report_tool(
+    app: &AppHandle,
+    name: &str,
+    args: &Value,
+    source: &str,
+) -> Result<Value, ToolError> {
+    use crate::reports::store::{MetaPatch, NewReport, VersionInput, VersionMeta};
+
+    // The calling session, if any: it gives the worktree for relative paths
+    // and the default project. A manual client ("anon") has none.
+    let session_id =
+        optional_str(args, "sessionId").or_else(|| (source != "anon").then(|| source.to_string()));
+    let (worktree_id, base_dir) = match &session_id {
+        Some(id) => {
+            let (wt, path) = resolve_session_worktree(app, id)?;
+            (Some(wt), path)
+        }
+        None => (None, String::new()),
+    };
+    let input = || -> Result<VersionInput, ToolError> {
+        Ok(VersionInput {
+            content: args
+                .get("content")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.trim().is_empty())
+                .map(str::to_string),
+            files: optional_string_list(args, "files")?.unwrap_or_default(),
+            url: optional_str(args, "url"),
+            base_dir: base_dir.clone(),
+            force: args.get("force").and_then(|v| v.as_bool()).unwrap_or(false),
+        })
+    };
+    let report_json = |view: &crate::reports::ReportView| -> Value {
+        let r = &view.report;
+        json!({
+            "id": r.id,
+            "title": r.title,
+            "kind": r.kind,
+            "projectId": r.project_id,
+            "tags": r.tags,
+            "note": r.note,
+            "unread": r.unread,
+            "latestVersion": r.latest().map(|v| v.version),
+            "updatedAt": r.updated_at,
+        })
+    };
+    match name {
+        "create_report" => {
+            let kind = optional_str(args, "kind")
+                .map(|k| crate::reports::ReportKind::parse(&k))
+                .transpose()
+                .map_err(ToolError::invalid_params)?;
+            let project_id = optional_str(args, "projectId").or_else(|| {
+                worktree_id
+                    .as_deref()
+                    .and_then(|wt| crate::reports::project_of_worktree(app, wt))
+            });
+            let new = NewReport {
+                title: require_nonempty_str(args, "title")?,
+                kind,
+                project_id,
+                tags: optional_string_list(args, "tags")?.unwrap_or_default(),
+                note: optional_str(args, "note"),
+                change: optional_str(args, "change"),
+                session_id: session_id.clone(),
+                unread: true,
+            };
+            let view = crate::reports::create_report(app, new, input()?)
+                .await
+                .map_err(ToolError::invalid_params)?;
+            let mut out = report_json(&view);
+            out["version"] = json!(1);
+            out["reminder"] = json!("Tell the user the report's title. It is in the Reports tab.");
+            Ok(out)
+        }
+        "update_report" => {
+            let report_id = require_nonempty_str(args, "reportId")?;
+            let meta = VersionMeta {
+                change: Some(require_nonempty_str(args, "change")?),
+                session_id: session_id.clone(),
+                unread: true,
+                meta: MetaPatch {
+                    title: optional_str(args, "title"),
+                    note: optional_str(args, "note"),
+                    tags: optional_string_list(args, "tags")?,
+                },
+            };
+            let (view, unchanged) =
+                crate::reports::add_report_version(app, report_id, input()?, meta)
+                    .await
+                    .map_err(ToolError::invalid_params)?;
+            let mut out = report_json(&view);
+            out["version"] = json!(view.report.latest().map(|v| v.version));
+            out["unchanged"] = json!(unchanged);
+            Ok(out)
+        }
+        "list_reports" => {
+            let limit = args
+                .get("limit")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(20)
+                .clamp(1, 200) as usize;
+            let views = crate::reports::list_reports(
+                app.clone(),
+                optional_str(args, "projectId"),
+                optional_str(args, "tag"),
+                optional_str(args, "sessionId"),
+            )
+            .await
+            .map_err(ToolError::internal)?;
+            let total = views.len();
+            let reports: Vec<Value> = views.iter().take(limit).map(report_json).collect();
+            Ok(json!({ "reports": reports, "total": total }))
+        }
+        "read_report" => {
+            const MAX_INLINE_TEXT: u64 = 200 * 1024;
+            let report_id = require_nonempty_str(args, "reportId")?;
+            let view = crate::reports::get_report(app.clone(), report_id)
+                .await
+                .map_err(ToolError::invalid_params)?;
+            let r = &view.report;
+            let wanted = args.get("version").and_then(|v| v.as_u64());
+            let version = match wanted {
+                Some(n) => r.versions.iter().find(|v| u64::from(v.version) == n),
+                None => r.latest(),
+            }
+            .ok_or_else(|| ToolError::invalid_params("No such version"))?;
+            let dir = std::path::Path::new(&view.versions_dir).join(version.version.to_string());
+            let files: Vec<Value> = version
+                .files
+                .iter()
+                .map(|f| {
+                    let path = f.name.split('/').fold(dir.clone(), |p, s| p.join(s));
+                    json!({ "name": f.name, "size": f.size, "path": path.to_string_lossy() })
+                })
+                .collect();
+            let text = version
+                .files
+                .iter()
+                .find(|f| {
+                    f.name == crate::reports::store::INLINE_FILE_NAME && f.size <= MAX_INLINE_TEXT
+                })
+                .and_then(|f| std::fs::read_to_string(dir.join(&f.name)).ok());
+            let versions: Vec<Value> = r
+                .versions
+                .iter()
+                .map(|v| {
+                    json!({
+                        "version": v.version,
+                        "change": v.change,
+                        "sessionId": v.session_id,
+                        "createdAt": v.created_at,
+                        "files": v.files.len(),
+                        "url": v.url,
+                    })
+                })
+                .collect();
+            let mut out = report_json(&view);
+            out["versions"] = json!(versions);
+            out["version"] = json!(version.version);
+            out["url"] = json!(version.url);
+            out["files"] = json!(files);
+            out["text"] = json!(text);
+            Ok(out)
+        }
+        _ => Err(ToolError::invalid_params(format!("Unknown tool: {name}"))),
+    }
 }
 
 fn resolve_session_worktree(
@@ -10659,5 +10849,133 @@ mod tests {
             "{}",
             limited.message
         );
+    }
+
+    #[test]
+    fn report_tools_are_registered_and_rate_limited() {
+        let tools = tool_registry();
+        for name in [
+            "create_report",
+            "update_report",
+            "list_reports",
+            "read_report",
+        ] {
+            assert!(!find_tool(&tools, name).is_null(), "{name} missing");
+        }
+        assert!(RATE_LIMITED_TOOLS.contains(&"create_report"));
+        assert!(RATE_LIMITED_TOOLS.contains(&"update_report"));
+        assert!(!RATE_LIMITED_TOOLS.contains(&"read_report"));
+        let update = find_tool(&tools, "update_report");
+        assert_eq!(
+            update["inputSchema"]["required"],
+            json!(["reportId", "change"])
+        );
+    }
+
+    #[test]
+    fn report_tools_create_update_read_and_list() {
+        let (temp, app) = tool_fixture();
+        crate::chat::storage::save_metadata(
+            &app,
+            &crate::chat::types::SessionMetadata::new(
+                "tool-s1".to_string(),
+                "tool-wt".to_string(),
+                "redirect notes".to_string(),
+                0,
+            ),
+        )
+        .unwrap();
+        let wt = temp.path().join("tool-wt");
+        std::fs::write(wt.join("audit.html"), "<h1>v1</h1>").unwrap();
+
+        // Relative path resolves in the session's worktree; project defaults.
+        let created = call_big_stack(
+            &app,
+            "create_report",
+            json!({"title": "Audit", "files": ["audit.html"], "sessionId": "tool-s1", "tags": ["weekly"]}),
+        )
+        .unwrap();
+        assert_eq!(created["kind"], "html");
+        assert_eq!(created["projectId"], "tool-p1");
+        assert_eq!(created["version"], 1);
+        let id = created["id"].as_str().unwrap().to_string();
+
+        let same = call_big_stack(
+            &app,
+            "update_report",
+            json!({"reportId": id, "files": ["audit.html"], "change": "nothing", "sessionId": "tool-s1"}),
+        )
+        .unwrap();
+        assert_eq!(same["unchanged"], true);
+        assert_eq!(same["version"], 1);
+
+        std::fs::write(wt.join("audit.html"), "<h1>v2</h1>").unwrap();
+        let updated = call_big_stack(
+            &app,
+            "update_report",
+            json!({"reportId": id, "files": ["audit.html"], "change": "new heading", "sessionId": "tool-s1"}),
+        )
+        .unwrap();
+        assert_eq!(updated["unchanged"], false);
+        assert_eq!(updated["version"], 2);
+
+        let read =
+            call_big_stack(&app, "read_report", json!({"reportId": id, "version": 1})).unwrap();
+        assert_eq!(read["version"], 1);
+        assert_eq!(read["versions"].as_array().unwrap().len(), 2);
+        let path = read["files"][0]["path"].as_str().unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "<h1>v1</h1>");
+
+        let listed = call_big_stack(&app, "list_reports", json!({"tag": "WEEKLY"})).unwrap();
+        assert_eq!(listed["total"], 1);
+        assert_eq!(listed["reports"][0]["latestVersion"], 2);
+
+        // The report outlives the session.
+        crate::chat::storage::delete_session_data(&app, "tool-s1").unwrap();
+        let after = call_big_stack(&app, "read_report", json!({"reportId": id})).unwrap();
+        assert_eq!(after["version"], 2);
+        let view = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(crate::reports::get_report(app.clone(), id.clone()))
+            .unwrap();
+        assert!(!view.sources[0].alive);
+    }
+
+    #[test]
+    fn report_tools_fail_on_limits_and_inline_markdown_reads_back() {
+        let (temp, app) = tool_fixture();
+        let big = temp.path().join("big.pdf");
+        let file = std::fs::File::create(&big).unwrap();
+        file.set_len(crate::reports::store::MAX_FILE_BYTES + 1)
+            .unwrap();
+        let path = big.to_string_lossy().to_string();
+
+        let err = call_big_stack(
+            &app,
+            "create_report",
+            json!({"title": "Big", "files": [path]}),
+        )
+        .unwrap_err();
+        assert!(err.message.contains("force"), "{}", err.message);
+        let forced = call_big_stack(
+            &app,
+            "create_report",
+            json!({"title": "Big", "files": [path], "force": true}),
+        )
+        .unwrap();
+        assert_eq!(forced["kind"], "pdf");
+        assert_eq!(forced["projectId"], Value::Null);
+
+        let md = call_big_stack(
+            &app,
+            "create_report",
+            json!({"title": "Notes", "content": "# Hi"}),
+        )
+        .unwrap();
+        let read = call_big_stack(&app, "read_report", json!({"reportId": md["id"]})).unwrap();
+        assert_eq!(read["text"], "# Hi");
+        assert!(call_big_stack(&app, "read_report", json!({"reportId": "../x"})).is_err());
     }
 }

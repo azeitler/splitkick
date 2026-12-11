@@ -731,6 +731,15 @@ describe('applyCacheInvalidationKeys', () => {
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['schedules'] })
   })
 
+  it('invalidates every report query for reports keys (#176)', () => {
+    const queryClient = new QueryClient()
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')
+
+    applyCacheInvalidationKeys(queryClient, ['reports'])
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['reports'] })
+  })
+
   it('invalidates chat queries and all-sessions for sessions keys', () => {
     const queryClient = new QueryClient()
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries')

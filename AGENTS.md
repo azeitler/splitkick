@@ -592,6 +592,14 @@ Full details in `docs/developer/agents.md`. The parts that bite:
 - **MCP tests that reach `dispatch_command` need a 32 MB stack** in debug
   builds (`agent_call` / `folder_call` in `jean_mcp_core.rs` tests).
 
+#### Reports
+
+Full details in `docs/developer/reports.md`. Reports (#176) are global,
+versioned outputs in `<app data>/reports/` (`jean-core/src/reports/`); session
+artifacts stay the working files of one session. Limits fail the MCP call
+(`force` lifts the byte limits for one file only); symlinks are never copied.
+Never serve report HTML as `text/html` from `/api/files`.
+
 #### Session Forking
 
 Full details in `docs/developer/session-forking.md`. The parts that bite:

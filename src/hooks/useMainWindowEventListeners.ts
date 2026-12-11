@@ -20,6 +20,7 @@ import {
   sessionNetworkQueryKey,
 } from '@/services/chat'
 import { schedulesQueryKeys } from '@/services/schedules'
+import { reportsQueryKeys } from '@/services/reports'
 import { automationsQueryKeys } from '@/services/automations'
 import { graphsQueryKeys } from '@/services/graphs'
 import type {
@@ -209,6 +210,9 @@ export function applyCacheInvalidationKeys(
         queryClient.invalidateQueries({
           queryKey: ['saved-contexts'],
         })
+        break
+      case 'reports':
+        queryClient.invalidateQueries({ queryKey: reportsQueryKeys.all })
         break
       case 'schedules':
         queryClient.invalidateQueries({

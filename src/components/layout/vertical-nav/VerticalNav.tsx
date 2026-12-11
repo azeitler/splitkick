@@ -16,6 +16,7 @@ import { useCanvasStoreState } from '@/components/chat/hooks/useCanvasStoreState
 import { useAgents } from '@/services/agents'
 import { useGraphs } from '@/services/graphs'
 import { useAllSessions } from '@/services/chat'
+import { useReports } from '@/services/reports'
 import { useSchedules } from '@/services/schedules'
 import { useUIStore } from '@/store/ui-store'
 import type { SidebarTab } from '@/types/ui-state'
@@ -29,7 +30,7 @@ export const NAV_WIDTH_COLLAPSED = 46
  *  and Archived. */
 const NAV_TAB_GROUPS: SidebarTab[][] = [
   ['projects', 'recent', 'starred', 'todo'],
-  ['agents', 'graphs', 'servers'],
+  ['agents', 'graphs', 'reports', 'servers'],
   ['scheduled', 'automations', 'archived'],
 ]
 
@@ -72,6 +73,8 @@ function useNavCounts(): {
     schedule => schedule.enabled !== false
   ).length
   const archivedCount = useArchivedCount()
+  const { data: reports } = useReports()
+  const unreadReports = (reports ?? []).filter(report => report.unread).length
   const hasAgents = (agents?.length ?? 0) > 0
   const { data: allSessions } = useAllSessions(hasAgents)
   const storeState = useCanvasStoreState()
@@ -93,6 +96,7 @@ function useNavCounts(): {
       graphs: graphCount,
       scheduled: activeSchedules,
       archived: archivedCount,
+      reports: unreadReports,
     },
     texts: {
       agents: [plural(agentCount, 'agent'), agentDetail]
@@ -106,11 +110,13 @@ function useNavCounts(): {
         .join(', '),
       scheduled: `${activeSchedules} active`,
       archived: `${archivedCount} archived`,
+      reports: `${unreadReports} unread`,
     },
     attention: {
       todo: true,
       agents: activity.waiting > 0,
       graphs: graphRequests > 0,
+      reports: unreadReports > 0,
     },
   }
 }

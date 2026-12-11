@@ -272,6 +272,9 @@ interface UIState {
   /** Automation whose detail the main area shows (#175), picked in the
    *  sidebar's Automations tab. Not persisted. */
   activeAutomationId: string | null
+  /** Report whose detail the main area shows (#176), picked in the
+   *  sidebar's Reports tab. Not persisted. */
+  activeReportId: string | null
   /** Values a `splitkick://connect` link fills into the Servers tab's
    *  "Add server" form. Not persisted. */
   serverAddPrefill: ConnectionLinkPrefill | null
@@ -445,6 +448,7 @@ interface UIState {
   setActiveScheduleId: (scheduleId: string | null) => void
   setActiveServerId: (serverId: string | null) => void
   setActiveAutomationId: (automationId: string | null) => void
+  setActiveReportId: (reportId: string | null) => void
   setServerAddPrefill: (prefill: ConnectionLinkPrefill | null) => void
   setActiveGraphId: (graphId: string | null) => void
   setGraphFocusNodeId: (nodeId: string | null) => void
@@ -602,6 +606,7 @@ export const useUIStore = create<UIState>()(
       activeScheduleId: null,
       activeServerId: null,
       activeAutomationId: null,
+      activeReportId: null,
       serverAddPrefill: null,
       activeGraphId: null,
       graphFocusNodeId: null,
@@ -1339,6 +1344,16 @@ export const useUIStore = create<UIState>()(
               : { activeAutomationId: automationId },
           undefined,
           'setActiveAutomationId'
+        ),
+
+      setActiveReportId: reportId =>
+        set(
+          state =>
+            state.activeReportId === reportId
+              ? state
+              : { activeReportId: reportId },
+          undefined,
+          'setActiveReportId'
         ),
 
       setServerAddPrefill: prefill =>

@@ -8,6 +8,7 @@ import { githubCommands } from './github-commands'
 import { maintenanceCommands } from './maintenance-commands'
 import { windowCommands } from './window-commands'
 import { graphCommands } from './graph-commands'
+import { reportCommands } from './report-commands'
 import { registerCommands } from './registry'
 
 /**
@@ -22,6 +23,7 @@ export function initializeCommandSystem(): void {
   registerCommands(maintenanceCommands)
   registerCommands(windowCommands)
   registerCommands(graphCommands)
+  registerCommands(reportCommands)
 }
 
 export {
@@ -32,4 +34,5 @@ export {
   maintenanceCommands,
   windowCommands,
   graphCommands,
+  reportCommands,
 }

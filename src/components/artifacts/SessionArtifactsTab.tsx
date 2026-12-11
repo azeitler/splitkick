@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { confirmAction } from '@/components/ui/confirm-dialog'
 import {
   ExternalLink,
+  FileChartColumn,
   FileText,
   GitCompare,
   Globe,
@@ -11,6 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useIsMobile } from '@/hooks/use-mobile'
@@ -22,6 +24,8 @@ import {
 } from '@/services/chat'
 import { useWorktree } from '@/services/projects'
 import { useUIStore } from '@/store/ui-store'
+import { openReportView } from '@/lib/reports-view'
+import { promoteArtifactToReport } from '@/services/reports'
 import type { Artifact, ArtifactOp } from '@/types/chat'
 import { ArtifactDiffModal } from './ArtifactDiffModal'
 import {
@@ -165,6 +169,7 @@ export function SessionArtifactsTab({
                 closeDrawer()
               }}
               onCompare={initial => setCompare({ artifact: item, initial })}
+              onPromote={() => promoteToReport(sessionId, item)}
               onEdit={edit}
             />
           ))}
@@ -184,6 +189,20 @@ export function SessionArtifactsTab({
   )
 }
 
+/** Copy the artifact's newest version into a new report (#176). */
+async function promoteToReport(sessionId: string, item: Artifact) {
+  const toastId = toast.loading(`Saving ${item.title} as a report`)
+  try {
+    const report = await promoteArtifactToReport(sessionId, item.id)
+    toast.success(`Saved "${report.title}" as a report`, {
+      id: toastId,
+      action: { label: 'Open', onClick: () => openReportView(report.id) },
+    })
+  } catch (error) {
+    toast.error(`Could not save the report: ${error}`, { id: toastId })
+  }
+}
+
 function ArtifactRow({
   item,
   worktreePath,
@@ -191,6 +210,7 @@ function ArtifactRow({
   onOpenVersion,
   onCompare,
   onEdit,
+  onPromote,
 }: {
   item: Artifact
   worktreePath: string | null
@@ -198,6 +218,7 @@ function ArtifactRow({
   onOpenVersion: (version: ReturnType<typeof versionsOf>[number]) => void
   onCompare: (initial?: { from: number; to: number }) => void
   onEdit: (op: ArtifactOp) => Promise<boolean>
+  onPromote: () => void
 }) {
   const [expanded, setExpanded] = useState(false)
   const versions = versionsOf(item)
@@ -261,6 +282,16 @@ function ArtifactRow({
               onClick={() => onOpen(true)}
             >
               <ExternalLink className="size-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="size-8 md:size-6"
+              aria-label={`Promote ${item.title} to a report`}
+              title="Promote to report: keep it outside this session"
+              onClick={onPromote}
+            >
+              <FileChartColumn className="size-3.5" />
             </Button>
             <Button
               variant="ghost"

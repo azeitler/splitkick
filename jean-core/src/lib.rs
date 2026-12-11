@@ -72,6 +72,7 @@ mod platform;
 mod prerequisites;
 mod projects;
 pub mod remote_instances;
+pub mod reports;
 mod secret_store;
 mod server_update;
 pub mod session_backup;

@@ -50,6 +50,11 @@ const AutomationDetailView = lazy(() =>
     default: mod.AutomationDetailView,
   }))
 )
+const ReportDetailView = lazy(() =>
+  import('@/components/reports/ReportDetailView').then(mod => ({
+    default: mod.ReportDetailView,
+  }))
+)
 const GraphView = lazy(() =>
   import('@/components/graphs/GraphView').then(mod => ({
     default: mod.GraphView,
@@ -125,6 +130,7 @@ export function MainWindowContent({
   const activeScheduleId = useUIStore(state => state.activeScheduleId)
   const activeServerId = useUIStore(state => state.activeServerId)
   const activeAutomationId = useUIStore(state => state.activeAutomationId)
+  const activeReportId = useUIStore(state => state.activeReportId)
   const activeGraphId = useUIStore(state => state.activeGraphId)
 
   // The Archived, graph and schedule views replace Home only while nothing is
@@ -137,6 +143,7 @@ export function MainWindowContent({
       useUIStore.getState().setActiveScheduleId(null)
       useUIStore.getState().setActiveServerId(null)
       useUIStore.getState().setActiveAutomationId(null)
+      useUIStore.getState().setActiveReportId(null)
       useUIStore.getState().setActiveGraphId(null)
     }
   }, [selectedProjectId, activeWorktreeId])
@@ -239,6 +246,10 @@ export function MainWindowContent({
         key={activeAutomationId}
         automationId={activeAutomationId}
       />
+    </Suspense>
+  ) : activeReportId ? (
+    <Suspense fallback={<JeanLoadingScreen />}>
+      <ReportDetailView key={activeReportId} reportId={activeReportId} />
     </Suspense>
   ) : realProjects.length > 0 ? (
     <HomeView

@@ -163,6 +163,22 @@ vi.mock('@/lib/navigate-to-session', () => ({
   navigateToSession,
 }))
 
+const openReportView = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/reports-view', () => ({ openReportView }))
+vi.mock('@/services/reports', () => ({
+  useReports: () => ({
+    data: [
+      {
+        id: 'report-1',
+        title: 'Quarterly audit',
+        kind: 'markdown',
+        tags: ['finance'],
+        versions: [{ version: 3, files: [], created_at: 1 }],
+      },
+    ],
+  }),
+}))
+
 vi.mock('@/services/chat', () => ({
   MIN_SESSION_SEARCH_LEN: 3,
   useSessionMessageSearch: (query: string, enabled: boolean) => {
@@ -345,6 +361,21 @@ describe('CommandPalette connections', () => {
 describe('CommandPalette sessions', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it('lists reports only while typing and opens one (#176)', () => {
+    render(<CommandPalette />)
+    expect(screen.queryByText('Quarterly audit')).not.toBeInTheDocument()
+
+    fireEvent.change(
+      screen.getByPlaceholderText('Type a command or search...'),
+      { target: { value: 'quarterly' } }
+    )
+    expect(screen.getByText('Report · v3 · finance')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('Quarterly audit'))
+
+    expect(setCommandPaletteOpen).toHaveBeenCalledWith(false)
+    expect(openReportView).toHaveBeenCalledWith('report-1')
   })
 
   it('lists recent sessions with no query, ahead of projects', () => {

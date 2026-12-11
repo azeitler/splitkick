@@ -19,6 +19,7 @@ export function openAutomationView(automationId: string): void {
   ui.setActiveGraphId(null)
   ui.setArchivedViewOpen(false)
   ui.setActiveScheduleId(null)
+  ui.setActiveReportId(null)
   ui.setActiveServerId(null)
   ui.setSidebarTab('automations')
   ui.setActiveAutomationId(automationId)

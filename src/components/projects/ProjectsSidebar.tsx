@@ -20,6 +20,7 @@ import { SidebarScheduledSection } from './SidebarScheduledSection'
 import { SidebarServersSection } from './SidebarServersSection'
 import { SidebarAutomationsSection } from './SidebarAutomationsSection'
 import { SidebarArchivedSection } from './SidebarArchivedSection'
+import { SidebarReportsSection } from '@/components/reports/SidebarReportsSection'
 import { SidebarRecentSessions } from './SidebarRecentSessions'
 import { useInstalledBackends } from '@/hooks/useInstalledBackends'
 import { scheduleIdleWork } from '@/lib/idle'
@@ -39,6 +40,7 @@ const TAB_CONTENT: Record<Exclude<SidebarTab, 'projects'>, ReactNode> = {
   agents: <SidebarAgentsSection />,
   todo: <SidebarTodoSection />,
   graphs: <SidebarGraphsSection />,
+  reports: <SidebarReportsSection />,
   servers: <SidebarServersSection />,
   scheduled: <SidebarScheduledSection />,
   automations: <SidebarAutomationsSection />,

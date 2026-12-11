@@ -16,6 +16,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   agent), or on a repeat time. Each run is a new session; the automation
   lists its last 50 runs. (#175)
 
+- **Reports.** Results you want to keep (an audit, a summary, a dashboard)
+  now live outside sessions, in the new Reports tab, and stay when the
+  session or worktree goes away. Every update with new content saves a new
+  version; older versions stay readable and can be compared. Agents use the
+  MCP tools `create_report`, `update_report`, `list_reports` and
+  `read_report`; a session artifact has "Promote to report". Too large an
+  input fails with a clear message instead of a silent cut. (#176)
+
 - **Servers tab.** Server connections moved from the footer button to their
   own sidebar tab. Each server (Local and every remote) shows its versions,
   operating system, host, user, data folder, uptime, how it runs (desktop
