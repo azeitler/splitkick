@@ -88,4 +88,10 @@ export interface ClaudeUsageSnapshot {
    * account that is not active (#134). Missing from older backends.
    */
   renewing?: boolean
+  /**
+   * Set when these are stored figures because the login failed: the token
+   * expired and is not being renewed, or the usage API answered 401/403
+   * (#171). Missing when the login works.
+   */
+  authError?: { kind: 'auth_failed'; message: string }
 }

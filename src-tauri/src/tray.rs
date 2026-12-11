@@ -523,6 +523,7 @@ mod tests {
             extra_usage_limit: None,
             fetched_at: 0,
             renewing: false,
+            auth_error: None,
         }
     }
 

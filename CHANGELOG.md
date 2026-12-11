@@ -18,6 +18,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- **get_usage and list_instances report an expired Claude login before a run
+  fails.** When the Claude token expired and is not being renewed, or the
+  usage API refused it (401/403), the usage fetch returned the old stored
+  figures as if all was well. The stored snapshot now carries
+  `authError` (`kind: "auth_failed"`), its `claude_accounts` entry shows the
+  error, and for the active account `errors.claude` is set with
+  `source: "usage"`, also before any run has failed. A failed run's record
+  still wins. A clean usage fetch clears it. (#171)
+
 - **Closing the last window warns only when a run would stop.** Closing the
   last window asked for confirmation for every running session, also for
   Claude runs that keep going after the app quits. It now uses the same rule

@@ -451,7 +451,7 @@ fn tool_registry_folders() -> Value {
 /// `docs/developer/remote-mcp.md`.
 fn tool_registry_remote() -> Value {
     json!([
-        {"name":"list_instances","description":"List the other Splitkick instances the user connected (Remote Connections): id, name, url, reachable, version, and error when unreachable. errors.claude is set when the instance's last Claude run failed to log in (kind auth_failed, message, seenAt): do not send Claude work there until someone logs in again. Use the name or id with remote_tool.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+        {"name":"list_instances","description":"List the other Splitkick instances the user connected (Remote Connections): id, name, url, reachable, version, and error when unreachable. errors.claude is set when the instance's last Claude run failed to log in (kind auth_failed, message, seenAt), or, before any run failed, when the usage fetch of its active Claude account found the login expired or refused (kind auth_failed, message, source: \"usage\"): do not send Claude work there until someone logs in again. Use the name or id with remote_tool.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"remote_tool","description":"Run one Splitkick MCP tool on another connected Splitkick instance and return its result unchanged, tagged with the instance. Example: instance \"Mac 2\", tool \"list_projects\", then \"send_chat_message\" with a sessionId from that instance. Ids and links in the result belong to that instance: pass them back through remote_tool, never to local tools. One hop only: the remote cannot forward further. Graph writes (create_node, update_node, set_node_state, send_request, set_serves, create_graph) are refused remotely; read and session tools work. Tools that act on the calling session (get_current_context, set_session_status without sessionId) have no session on the remote side.","inputSchema":{"type":"object","properties":{"instance":{"type":"string","description":"Instance name or id from list_instances."},"tool":{"type":"string","description":"MCP tool name on the remote instance, e.g. list_projects, list_all_sessions, read_session_messages, send_chat_message."},"arguments":{"type":"object","description":"Arguments for that tool, as its own schema describes.","additionalProperties":true}},"required":["instance","tool"],"additionalProperties":false}},
     ])
 }
@@ -532,7 +532,7 @@ fn tool_registry_session() -> Value {
         {"name":"list_schedules","description":"List Splitkick schedules (agent and user ones), soonest first: id, origin, name, target (session or new_session), sessionId, worktreeId, prompt, next run (fireAtUnix), repeat rule, enabled, last run and outcome. Filter with sessionId or worktreeId.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string"},"worktreeId":{"type":"string"}},"additionalProperties":false}},
         {"name":"cancel_schedule","description":"Delete one Splitkick schedule by id (from list_schedules or create_schedule). Returns whether it existed.","inputSchema":{"type":"object","properties":{"scheduleId":{"type":"string"}},"required":["scheduleId"],"additionalProperties":false}},
         {"name":"add_artifact","description":"Register a file or URL you produced that the user should look at (report, screenshot, generated doc, HTML page, preview URL) in the Artifacts tab of a Splitkick session. Not for every edited source file: only outputs worth opening. Register it again with the same target after you change the file: Splitkick keeps a copy of the file per version, so the user can open and compare versions; pass change to say what changed. Unchanged content adds no version. The Artifacts tab does not replace your reply: also show every artifact in the chat (embed an image as ![title](path), put short text or its key part in the reply, link files and URLs). Omit sessionId to target the calling session. Returns sessionId and the artifact with its versions.","inputSchema":{"type":"object","properties":{"title":{"type":"string","minLength":1,"description":"Short name shown in the list."},"target":{"type":"string","minLength":1,"description":"Absolute path, path relative to the worktree, or http(s)/file URL."},"note":{"type":"string","description":"What the artifact is, one line. Omit it for a new version: the current note stays (a different note on a new version is stored as its change)."},"change":{"type":"string","description":"What changed since the last version, one short line (e.g. \"Added the Q3 table\"). Pass it every time you register a changed file. Also adds a version for a URL."},"sessionId":{"type":"string","description":"Session whose list gets the artifact. Defaults to the calling session."}},"required":["title","target"],"additionalProperties":false}},
-        {"name":"get_usage","description":"Fetch subscription/usage snapshots for Claude, Codex, and/or Grok (same data as Splitkick Settings → Usage). claude is the active Claude account (the one every Claude run uses); claude_accounts lists every configured Claude account (label, active flag, usage or error). Use to decide whether to switch models when a plan is near limits. Optional backend filters to one provider; omit or pass \"all\" for every available snapshot. Per-backend failures are reported in errors without failing the whole call. When the last Claude run on this instance failed to log in, errors.claude is {kind: \"auth_failed\", message, seenAt, sessionId}: Claude runs will fail until someone logs in again on this instance. A snapshot older than 15 minutes has stale: true and ageSeconds.","inputSchema":{"type":"object","properties":{"backend":{"type":"string","enum":["claude","codex","grok","all"],"default":"all","description":"Which provider usage to fetch. Default all."}},"additionalProperties":false}},
+        {"name":"get_usage","description":"Fetch subscription/usage snapshots for Claude, Codex, and/or Grok (same data as Splitkick Settings → Usage). claude is the active Claude account (the one every Claude run uses); claude_accounts lists every configured Claude account (label, active flag, usage and/or error). Use to decide whether to switch models when a plan is near limits. Optional backend filters to one provider; omit or pass \"all\" for every available snapshot. Per-backend failures are reported in errors without failing the whole call. When the last Claude run on this instance failed to log in, errors.claude is {kind: \"auth_failed\", message, seenAt, sessionId}: Claude runs will fail until someone logs in again on this instance. A usage snapshot that holds stored figures because the login failed (token expired and not being renewed, or the usage API answered 401/403) has authError {kind: \"auth_failed\", message}, and its claude_accounts entry has error \"auth_failed: <message>\"; for the active account errors.claude is then {kind: \"auth_failed\", message, source: \"usage\"}, unless a failed run already set it. A clean usage fetch or a clean run clears it. A snapshot older than 15 minutes has stale: true and ageSeconds.","inputSchema":{"type":"object","properties":{"backend":{"type":"string","enum":["claude","codex","grok","all"],"default":"all","description":"Which provider usage to fetch. Default all."}},"additionalProperties":false}},
         {"name":"get_worktree_changes","description":"Get a bounded summary of a worktree's git changes: porcelain status, ahead/behind counts, diff stats, and changed files. Does not return full diffs.","inputSchema":{"type":"object","properties":{"worktreeId":{"type":"string"},"maxFiles":{"type":"integer","minimum":1,"maximum":500,"default":100}},"required":["worktreeId"],"additionalProperties":false}},
         {"name":"get_worktree_diff","description":"Get a bounded unified git diff for a worktree. diffType is uncommitted (HEAD vs working tree) or branch (origin/base...HEAD). Optional path limits to one pathspec; maxBytes is capped.","inputSchema":{"type":"object","properties":{"worktreeId":{"type":"string"},"diffType":{"type":"string","enum":["uncommitted","branch"],"default":"uncommitted"},"path":{"type":"string"},"maxBytes":{"type":"integer","minimum":1,"maximum":200000,"default":60000}},"required":["worktreeId"],"additionalProperties":false}},
         {"name":"get_current_context","description":"Return the calling session's context: sessionId, worktreeId, projectId, projectPath, projectName, sessionLink/worktreeLink/projectLink for markdown links in chat, and its graph context: serves (refs with graphTitle and nodeTitle), roleId and graphPermission; agent ({ id, name, scope }) when the session is a named agent (read, write or manage). Use this so the agent knows what 'this project' refers to without guessing.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
@@ -5068,6 +5068,7 @@ async fn get_usage_snapshots(app: &AppHandle, backend_filter: &str) -> Result<Va
 
     if want_all || backend_filter == "claude" {
         add_login_issue(app, &mut errors);
+        add_usage_login_issue(&result, &mut errors);
     }
     mark_stale_usage(&mut result, now_unix_secs());
     if !errors.is_empty() {
@@ -5130,6 +5131,20 @@ fn add_login_issue(app: &AppHandle, errors: &mut serde_json::Map<String, Value>)
         value["usageError"] = usage_error;
     }
     errors.insert("claude".to_string(), value);
+}
+
+/// The active account's usage fetch found a failed login (`authError`, #171):
+/// `errors.claude` is `{ kind, message, source: "usage" }`, also before any
+/// run failed. A run record from `add_login_issue` wins.
+fn add_usage_login_issue(
+    result: &serde_json::Map<String, Value>,
+    errors: &mut serde_json::Map<String, Value>,
+) {
+    let usage_error = result
+        .get("claude")
+        .and_then(|usage| usage.get("authError"))
+        .and_then(|error| serde_json::from_value(error.clone()).ok());
+    crate::chat::backend_health::add_usage_issue(errors, usage_error.as_ref());
 }
 
 /// `get_claude_usage` args for the active Claude account (#131).
@@ -7391,6 +7406,53 @@ mod tests {
         assert_eq!(result["claude"]["ageSeconds"], 9_000);
         assert!(result["codex"].get("stale").is_none());
         assert_eq!(result["claude_accounts"][0]["usage"]["stale"], true);
+    }
+
+    /// The active account's usage found a failed login: `errors.claude` is
+    /// set before any run failed; a run record wins (#171).
+    #[test]
+    fn get_usage_reports_a_usage_auth_error_unless_a_run_failed() {
+        let temp = tempfile::tempdir().unwrap();
+        let app = AppHandle::new(temp.path().into(), temp.path().into()).unwrap();
+        let mut result = serde_json::Map::new();
+        result.insert(
+            "claude".into(),
+            json!({
+                "fetchedAt": 1_000,
+                "authError": { "kind": "auth_failed", "message": "Claude token expired." }
+            }),
+        );
+
+        let mut errors = serde_json::Map::new();
+        add_login_issue(&app, &mut errors);
+        add_usage_login_issue(&result, &mut errors);
+        assert_eq!(errors["claude"]["kind"], "auth_failed");
+        assert_eq!(errors["claude"]["message"], "Claude token expired.");
+        assert_eq!(errors["claude"]["source"], "usage");
+
+        // Clean usage: no error.
+        let clean = serde_json::Map::from_iter([("claude".to_string(), json!({ "fetchedAt": 1 }))]);
+        let mut errors = serde_json::Map::new();
+        add_login_issue(&app, &mut errors);
+        add_usage_login_issue(&clean, &mut errors);
+        assert!(errors.is_empty());
+
+        // A failed run was recorded: its record wins.
+        crate::chat::backend_health::record_run_end(
+            &app,
+            &crate::chat::types::Backend::Claude,
+            "s1",
+            Some(&crate::chat::types::RunError {
+                kind: crate::chat::types::RunErrorKind::AuthFailed,
+                message: "Failed to authenticate".to_string(),
+                retry_message: None,
+            }),
+        );
+        let mut errors = serde_json::Map::new();
+        add_login_issue(&app, &mut errors);
+        add_usage_login_issue(&result, &mut errors);
+        assert_eq!(errors["claude"]["sessionId"], "s1");
+        assert!(errors["claude"].get("source").is_none());
     }
 
     /// A data directory with one project, one worktree and one session named

@@ -112,14 +112,47 @@ pub fn record_run_end(
     write_issues(app, &issues);
 }
 
-/// The stored login failures as `{ "<backend>": BackendIssue }`, `None` when
-/// every backend is fine.
+/// The login failures as `{ "<backend>": BackendIssue }`, `None` when every
+/// backend is fine. For Claude without a run record, the auth error the last
+/// usage fetch of the active account stored in its cache file (#171): a file
+/// read, no request, so `/api/auth` stays cheap (#168).
 pub fn issues_json(app: &AppHandle) -> Option<serde_json::Value> {
-    let issues = read_issues(app);
-    if issues.is_empty() {
+    let serde_json::Value::Object(mut errors) = serde_json::to_value(read_issues(app)).ok()? else {
         return None;
+    };
+    if !errors.contains_key("claude") {
+        let prefs = crate::load_preferences_sync(app).unwrap_or_default();
+        let active = crate::claude_cli::accounts::active_account(&prefs);
+        let usage_error =
+            crate::claude_cli::cached_claude_usage_auth_error(active.config_dir.as_deref());
+        add_usage_issue(&mut errors, usage_error.as_ref());
     }
-    serde_json::to_value(issues).ok()
+    (!errors.is_empty()).then_some(serde_json::Value::Object(errors))
+}
+
+/// Sets `errors.claude` to `{ kind, message, source: "usage" }` from the
+/// active account's usage auth error (#171), before any run has failed. A run
+/// record wins: it is an object with `seenAt` and `sessionId`.
+pub fn add_usage_issue(
+    errors: &mut serde_json::Map<String, serde_json::Value>,
+    usage_error: Option<&crate::claude_cli::ClaudeUsageAuthError>,
+) {
+    if errors
+        .get("claude")
+        .is_some_and(serde_json::Value::is_object)
+    {
+        return;
+    }
+    if let Some(error) = usage_error {
+        errors.insert(
+            "claude".to_string(),
+            serde_json::json!({
+                "kind": error.kind,
+                "message": error.message,
+                "source": "usage",
+            }),
+        );
+    }
 }
 
 /// The stored login failure of one backend.
@@ -143,7 +176,7 @@ mod tests {
     fn an_auth_failure_is_kept_until_a_clean_run_of_the_same_backend() {
         let temp = tempfile::tempdir().unwrap();
         let app = AppHandle::new(temp.path().into(), temp.path().into()).unwrap();
-        assert!(issues_json(&app).is_none());
+        assert!(issue(&app, &Backend::Claude).is_none());
 
         record_run_end(&app, &Backend::Claude, "s1", Some(&auth_error()));
         let stored = issue(&app, &Backend::Claude).expect("stored");
@@ -166,6 +199,35 @@ mod tests {
 
         record_run_end(&app, &Backend::Claude, "s4", None);
         assert!(issue(&app, &Backend::Claude).is_none());
-        assert!(issues_json(&app).is_none());
+    }
+
+    #[test]
+    fn a_usage_auth_error_is_reported_unless_a_run_record_exists() {
+        let usage_error = crate::claude_cli::ClaudeUsageAuthError {
+            kind: "auth_failed".to_string(),
+            message: "Claude token expired.".to_string(),
+        };
+        // No run has failed yet: the usage fetch is enough (#171).
+        let mut errors = serde_json::Map::new();
+        add_usage_issue(&mut errors, Some(&usage_error));
+        assert_eq!(errors["claude"]["kind"], "auth_failed");
+        assert_eq!(errors["claude"]["source"], "usage");
+        assert_eq!(errors["claude"]["message"], "Claude token expired.");
+
+        // A clean fetch: nothing.
+        let mut errors = serde_json::Map::new();
+        add_usage_issue(&mut errors, None);
+        assert!(errors.is_empty());
+
+        // The run record wins.
+        let temp = tempfile::tempdir().unwrap();
+        let app = AppHandle::new(temp.path().into(), temp.path().into()).unwrap();
+        record_run_end(&app, &Backend::Claude, "s1", Some(&auth_error()));
+        let serde_json::Value::Object(mut errors) = issues_json(&app).unwrap() else {
+            panic!("object");
+        };
+        add_usage_issue(&mut errors, Some(&usage_error));
+        assert_eq!(errors["claude"]["sessionId"], "s1");
+        assert!(errors["claude"].get("source").is_none());
     }
 }

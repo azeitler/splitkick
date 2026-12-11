@@ -658,7 +658,38 @@ pub struct ClaudeUsageSnapshot {
     /// Stored figures while the Claude CLI renews this account's token (#134).
     #[serde(default)]
     pub renewing: bool,
+    /// Set when these are stored figures because the login failed (#171): the
+    /// token expired and is not being renewed, or the endpoint answered
+    /// 401/403. Kept in the cache file, so `/api/auth` reads it without a
+    /// request. A clean fetch clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth_error: Option<ClaudeUsageAuthError>,
 }
+
+/// Why the usage figures are stored ones: the login failed (#171).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeUsageAuthError {
+    /// Always `auth_failed`, the same kind a failed run reports.
+    pub kind: String,
+    pub message: String,
+}
+
+impl ClaudeUsageAuthError {
+    fn auth_failed(message: &str) -> Self {
+        Self {
+            kind: "auth_failed".to_string(),
+            message: message.to_string(),
+        }
+    }
+}
+
+/// Shown when the token expired and nothing renews it (#171).
+const CLAUDE_USAGE_TOKEN_EXPIRED_MESSAGE: &str =
+    "Claude access token expired and is not being renewed. The next run renews it or fails; run `claude` to log in again if it fails.";
+/// Shown when the usage endpoint refuses the token (#171).
+const CLAUDE_USAGE_TOKEN_REFUSED_MESSAGE: &str =
+    "Claude token expired. Run `claude` to log in again.";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1145,6 +1176,36 @@ fn load_any_cached_claude_usage(
     Some(entry.snapshot)
 }
 
+/// The usage auth error stored in the cache file of one account, without a
+/// request. For `/api/auth`, which must stay cheap (#168, #171).
+pub(crate) fn cached_claude_usage_auth_error(
+    config_dir: Option<&str>,
+) -> Option<ClaudeUsageAuthError> {
+    load_any_cached_claude_usage(get_claude_usage_cache_path(config_dir).as_deref())?.auth_error
+}
+
+/// Writes the auth error into the stored entry, keeping its `cachedAt`, so
+/// the 5-minute cache still expires on time. No write when nothing changes.
+fn store_usage_auth_error(
+    cache_path: Option<&std::path::Path>,
+    auth_error: Option<&ClaudeUsageAuthError>,
+) {
+    let Some(path) = cache_path else {
+        return;
+    };
+    let Some(mut entry) = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|content| serde_json::from_str::<ClaudeUsageCacheEntry>(&content).ok())
+    else {
+        return;
+    };
+    if entry.snapshot.auth_error.as_ref() == auth_error {
+        return;
+    }
+    entry.snapshot.auth_error = auth_error.cloned();
+    save_cached_claude_usage(Some(path), &entry.snapshot, entry.cached_at);
+}
+
 fn save_cached_claude_usage(
     cache_path: Option<&std::path::Path>,
     snapshot: &ClaudeUsageSnapshot,
@@ -1396,6 +1457,8 @@ pub struct ClaudeAccountUsage {
     pub label: String,
     pub active: bool,
     pub usage: Option<ClaudeUsageSnapshot>,
+    /// The fetch error, or `auth_failed: <message>` when `usage` holds stored
+    /// figures of a failed login (`usage.authError`, #171).
     pub error: Option<String>,
 }
 
@@ -1435,12 +1498,21 @@ async fn accounts_usage(
             renew.as_ref(),
         )
         .await;
+        // Stored figures of a failed login keep `usage` and name the
+        // failure in `error` as well (#171).
+        let error = match &fetched {
+            Ok(usage) => usage
+                .auth_error
+                .as_ref()
+                .map(|e| format!("{}: {}", e.kind, e.message)),
+            Err(e) => Some(e.clone()),
+        };
         result.push(ClaudeAccountUsage {
             active: account.id == active_id,
             account_id: account.id,
             label: account.label,
-            usage: fetched.as_ref().ok().cloned(),
-            error: fetched.err(),
+            usage: fetched.ok(),
+            error,
         });
     }
     Ok(result)
@@ -1536,6 +1608,10 @@ async fn fetch_claude_usage(
                 "Claude access token expired; serving stale cache until Claude refreshes it (source={request_source})"
             );
             stale.renewing = renewing;
+            // A token that is being renewed is not an error (#171).
+            stale.auth_error = (!renewing)
+                .then(|| ClaudeUsageAuthError::auth_failed(CLAUDE_USAGE_TOKEN_EXPIRED_MESSAGE));
+            store_usage_auth_error(cache_path, stale.auth_error.as_ref());
             return Ok(stale);
         }
         return Err(if renewing {
@@ -1567,11 +1643,15 @@ async fn fetch_claude_usage(
     if response.status() == reqwest::StatusCode::UNAUTHORIZED
         || response.status() == reqwest::StatusCode::FORBIDDEN
     {
-        if let Some(stale) = load_stale_cached_claude_usage(cache_path, now_secs) {
+        if let Some(mut stale) = load_stale_cached_claude_usage(cache_path, now_secs) {
             log::warn!("Claude usage auth failed; serving stale cache (source={request_source})");
+            stale.auth_error = Some(ClaudeUsageAuthError::auth_failed(
+                CLAUDE_USAGE_TOKEN_REFUSED_MESSAGE,
+            ));
+            store_usage_auth_error(cache_path, stale.auth_error.as_ref());
             return Ok(stale);
         }
-        return Err("Claude token expired. Run `claude` to log in again.".to_string());
+        return Err(CLAUDE_USAGE_TOKEN_REFUSED_MESSAGE.to_string());
     }
     if !response.status().is_success() {
         if let Some(stale) = load_stale_cached_claude_usage(cache_path, now_secs) {
@@ -1634,6 +1714,7 @@ async fn fetch_claude_usage(
         extra_usage_limit,
         fetched_at,
         renewing: false,
+        auth_error: None,
     };
 
     save_cached_claude_usage(cache_path, &snapshot, fetched_at);
@@ -1730,6 +1811,7 @@ mod tests {
             extra_usage_limit: None,
             fetched_at: 1_000,
             renewing: false,
+            auth_error: None,
         };
         save_cached_claude_usage(Some(&path), &snapshot, 1_000);
         let two_days_later = 1_000 + 2 * 24 * 60 * 60;
@@ -2059,6 +2141,13 @@ attributes:
                 let n = stream.read(&mut buf).unwrap_or(0);
                 let request = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
                 counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if request.contains("bearer tok-refused") {
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    );
+                    continue;
+                }
                 let used = if request.contains("bearer tok-work") {
                     80
                 } else {
@@ -2207,6 +2296,7 @@ attributes:
             extra_usage_limit: None,
             fetched_at: 1_000,
             renewing: false,
+            auth_error: None,
         };
         save_cached_claude_usage(Some(&cache), &stored, 1_000);
 
@@ -2243,12 +2333,27 @@ attributes:
         // Active account: its runs renew it, Jean does not.
         let active = fetch(&request(true)).unwrap();
         assert!(!active.renewing);
+        // Expired and nothing renews it: stored figures, marked (#171), and
+        // the mark is in the cache file for `/api/auth`.
+        assert_eq!(active.auth_error.as_ref().unwrap().kind, "auth_failed");
+        assert_eq!(
+            load_any_cached_claude_usage(Some(&cache))
+                .unwrap()
+                .auth_error,
+            active.auth_error
+        );
 
         // Idle: stored figures with `renewing`, one CLI call; a second read
         // while it runs starts no second one (single-flight).
         let first = fetch(&request(false)).unwrap();
         assert!(first.renewing);
         assert_eq!(first.fetched_at, 1_000);
+        // A token that is being renewed is not an error.
+        assert!(first.auth_error.is_none());
+        assert!(load_any_cached_claude_usage(Some(&cache))
+            .unwrap()
+            .auth_error
+            .is_none());
         let second = fetch(&request(false)).unwrap();
         assert!(second.renewing);
         runtime.block_on(super::super::usage_renew::claude_usage_renews_settled());
@@ -2264,9 +2369,78 @@ attributes:
         // no retry loop, and the stored figures stay without the hint.
         let after = fetch(&request(false)).unwrap();
         assert!(!after.renewing);
+        assert!(after.auth_error.is_some());
         assert_eq!(call_count(), 1);
         // No usage request with an expired token.
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    /// A 401 with stored figures: they come back marked with the auth error,
+    /// and the next clean fetch clears the mark (#171).
+    #[test]
+    fn a_refused_token_marks_the_stored_usage_until_a_clean_fetch() {
+        let temp = tempfile::tempdir().unwrap();
+        let account_dir = temp.path().join("acc");
+        write_account(&account_dir, "tok-refused", "a@example.com");
+        let dir = account_dir.to_string_lossy().to_string();
+        let cache = temp.path().join("cache.json");
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let stored = ClaudeUsageSnapshot {
+            plan_type: Some("max".into()),
+            account_email: None,
+            session: None,
+            weekly: None,
+            sonnet_weekly: None,
+            limits: vec![],
+            extra_usage_spent: None,
+            extra_usage_limit: None,
+            fetched_at: now - 3_600,
+            renewing: false,
+            auth_error: None,
+        };
+        save_cached_claude_usage(Some(&cache), &stored, now - 3_600);
+
+        let (url, _hits) = spawn_usage_server();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let fetch = || {
+            runtime.block_on(fetch_claude_usage(
+                "test",
+                Some(&dir),
+                &url,
+                Some(&cache),
+                true,
+                None,
+            ))
+        };
+
+        let refused = fetch().unwrap();
+        assert_eq!(refused.fetched_at, now - 3_600);
+        let error = refused.auth_error.expect("auth error");
+        assert_eq!(error.kind, "auth_failed");
+        assert_eq!(error.message, CLAUDE_USAGE_TOKEN_REFUSED_MESSAGE);
+        // Stored with the old `cachedAt`, so the 5-minute cache stays expired.
+        assert!(load_cached_claude_usage(Some(&cache), now).is_none());
+        assert_eq!(
+            load_any_cached_claude_usage(Some(&cache))
+                .unwrap()
+                .auth_error,
+            Some(error)
+        );
+
+        // The login works again: a clean fetch clears the mark.
+        write_account(&account_dir, "tok-ok", "a@example.com");
+        let clean = fetch().unwrap();
+        assert!(clean.auth_error.is_none());
+        assert!(load_any_cached_claude_usage(Some(&cache))
+            .unwrap()
+            .auth_error
+            .is_none());
     }
 
     /// Not logged in (no refresh token) or a running `claude` process: no renew.

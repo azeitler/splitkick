@@ -62,6 +62,15 @@ error?, errors? }] }`. Probes `GET /api/version` with a 5 s timeout, all in para
   `backend-health.json` (`chat/backend_health.rs`): a run that ends with
   `AuthFailed` writes it, the next clean run of that backend clears it.
   `get_usage` reports the same entry as `errors.claude`.
+  Before any run failed, the usage fetch can find the login gone (#171): the
+  token expired and is not being renewed, or the usage endpoint answers
+  401/403. The stale snapshot then carries
+  `authError: { kind: "auth_failed", message }`, also in the usage cache file,
+  and `claude_accounts[].error` is `"auth_failed: <message>"`. For the active
+  account, `errors.claude` is `{ kind: "auth_failed", message, source: "usage" }`.
+  `/api/version` reads it from the cache file (no request per probe). A run
+  record wins over it. A clean usage fetch clears it; a token that is being
+  renewed (`renewing: true`) is not an error.
 - `remote_tool(instance, tool, arguments)` → the remote's MCP result unchanged,
   with one text block in front that names the instance and
   `_meta.splitkickInstance = { id, name }`. `instance` is a name (case
