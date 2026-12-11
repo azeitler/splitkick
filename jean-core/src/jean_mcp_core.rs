@@ -7873,27 +7873,37 @@ mod tests {
     fn call_tool_wraps_the_new_tools_as_mcp_text_content() {
         // run_tool returns bare JSON; call_tool is what an MCP client sees. It
         // also gates on the preference and on the rate limiter, so the whole
-        // in-process chain is exercised here.
+        // in-process chain is exercised here. A 32 MB stack, like the other
+        // tests that reach dispatch_command: debug builds overflow the default.
         let (_temp, app) = tool_fixture();
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(32 * 1024 * 1024)
+                .spawn_scoped(scope, || {
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .unwrap();
 
-        for (name, args) in [
-            ("list_all_sessions", json!({})),
-            ("search_sessions", json!({ "query": "redirect" })),
-        ] {
-            let wrapped = runtime
-                .block_on(call_tool(&app, name, args, "anon", 0, McpRole::Full))
-                .unwrap_or_else(|e| panic!("{name}: {}", e.message));
+                    for (name, args) in [
+                        ("list_all_sessions", json!({})),
+                        ("search_sessions", json!({ "query": "redirect" })),
+                    ] {
+                        let wrapped = runtime
+                            .block_on(call_tool(&app, name, args, "anon", 0, McpRole::Full))
+                            .unwrap_or_else(|e| panic!("{name}: {}", e.message));
 
-            assert_eq!(wrapped["isError"], json!(false));
-            assert_eq!(wrapped["content"][0]["type"], "text");
-            let text = wrapped["content"][0]["text"].as_str().expect("text");
-            let parsed: Value = serde_json::from_str(text).expect("valid JSON payload");
-            assert!(parsed.is_object(), "{name} returned {text}");
-        }
+                        assert_eq!(wrapped["isError"], json!(false));
+                        assert_eq!(wrapped["content"][0]["type"], "text");
+                        let text = wrapped["content"][0]["text"].as_str().expect("text");
+                        let parsed: Value = serde_json::from_str(text).expect("valid JSON payload");
+                        assert!(parsed.is_object(), "{name} returned {text}");
+                    }
+                })
+                .unwrap()
+                .join()
+                .unwrap()
+        });
     }
 
     #[test]
