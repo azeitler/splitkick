@@ -7883,11 +7883,7 @@ mod tests {
     }
 
     fn call(app: &AppHandle, name: &str, args: Value) -> Result<Value, ToolError> {
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap()
-            .block_on(run_tool(app, name, args, "anon"))
+        call_as(app, name, args, "anon")
     }
 
     #[test]
@@ -8415,7 +8411,15 @@ mod tests {
     }
 
     fn call_as(app: &AppHandle, name: &str, args: Value, source: &str) -> Result<Value, ToolError> {
-        block_on(run_tool(app, name, args, source))
+        // dispatch_command overflows the default test stack in debug builds.
+        std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .stack_size(32 * 1024 * 1024)
+                .spawn_scoped(scope, || block_on(run_tool(app, name, args, source)))
+                .unwrap()
+                .join()
+                .unwrap()
+        })
     }
 
     fn save_role_profiles(app: &AppHandle, profiles: Vec<crate::RoleProfile>) {

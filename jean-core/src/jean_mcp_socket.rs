@@ -357,7 +357,9 @@ mod tests {
         let app = tauri::AppHandle::new(temp.path().into(), temp.path().into()).unwrap();
         let socket = temp.path().join("test-mcp.sock");
 
+        // dispatch_command overflows the default worker stack in debug builds.
         let runtime = tokio::runtime::Builder::new_multi_thread()
+            .thread_stack_size(32 * 1024 * 1024)
             .enable_all()
             .build()
             .unwrap();
