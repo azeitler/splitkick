@@ -1,10 +1,10 @@
 import { test, expect, asDesktopApp } from '../fixtures/tauri-mock'
 import type { Page } from '@playwright/test'
 
-// Server connections → Add remote → From 1Password. A local-backend feature,
-// so the client runs in desktop mode. (The web client does not mount this
-// dialog on the desktop layout; the unit tests cover the local-backend gate.) Set CAPTURE_DIR (and optionally
-// CAPTURE_STAMP) to save screenshots of the menu, the picker and the form.
+// Servers tab → Add server → From 1Password. A local-backend feature, so the
+// client runs in desktop mode (the unit tests cover the local-backend gate).
+// Set CAPTURE_DIR (and optionally CAPTURE_STAMP) to save screenshots of the
+// menu, the picker and the form.
 
 const TOKEN = 'sample-token-0000'
 
@@ -54,7 +54,7 @@ async function capture(page: Page, name: string) {
   if (!dir) return
   const stamp = process.env.CAPTURE_STAMP ?? String(Date.now())
   await page
-    .getByRole('dialog')
+    .getByTestId('server-add')
     .screenshot({ path: `${dir}/${name}-${stamp}.png` })
 }
 
@@ -65,40 +65,39 @@ test('adds a remote connection from a 1Password item', async ({ mockPage }) => {
   })
   await recordShellCommands(mockPage)
 
-  await mockPage.evaluate(() =>
-    window.dispatchEvent(new CustomEvent('open-remote-connections'))
-  )
-  const dialog = mockPage.getByRole('dialog')
-  await dialog.getByRole('button', { name: 'Add remote' }).click()
+  await mockPage.getByRole('button', { name: 'Show sidebar' }).click()
+  await mockPage.getByTestId('vertical-nav-servers').first().click()
+  await mockPage.getByTestId('sidebar-servers-add').click()
+  const form = mockPage.getByTestId('server-add')
 
-  const tab = dialog.getByRole('tab', { name: /From 1Password/ })
+  const tab = form.getByRole('tab', { name: /From 1Password/ })
   await expect(tab).toBeVisible()
   await capture(mockPage, 'remote-1password-menu')
 
   await tab.click()
   await expect(
-    dialog.getByText(/Reads the 1Password app on this computer/)
+    form.getByText(/Reads the 1Password app on this computer/)
   ).toBeVisible()
-  const item = dialog.getByRole('button', { name: /Splitkick – Mac 1/ })
+  const item = form.getByRole('button', { name: /Splitkick – Mac 1/ })
   await expect(item).toBeVisible()
   await capture(mockPage, 'remote-1password-picker')
 
   await item.click()
   // Two URLs: the primary one is chosen first.
-  await expect(dialog.getByRole('radio', { name: /Tailscale/ })).toBeChecked()
-  await dialog.getByRole('button', { name: 'Use this URL' }).click()
+  await expect(form.getByRole('radio', { name: /Tailscale/ })).toBeChecked()
+  await form.getByRole('button', { name: 'Use this URL' }).click()
 
-  await expect(dialog.getByLabel('Name')).toHaveValue('Mac 1')
-  await expect(dialog.getByLabel('Web Access URL')).toHaveValue(
+  await expect(form.getByLabel('Name')).toHaveValue('Mac 1')
+  await expect(form.getByLabel('Web Access URL')).toHaveValue(
     'https://box.tail1234.ts.net'
   )
-  await expect(dialog.getByLabel('Access token')).toHaveValue(TOKEN)
-  await expect(dialog.getByText(/Filled in from 1Password/)).toBeVisible()
+  await expect(form.getByLabel('Access token')).toHaveValue(TOKEN)
+  await expect(form.getByText(/Filled in from 1Password/)).toBeVisible()
   await capture(mockPage, 'remote-1password-form')
 
   // Nothing is saved before the user clicks Save & Connect.
   expect(await shellCommands(mockPage)).not.toContain('save_remote_connection')
-  await dialog.getByRole('button', { name: 'Save & Connect' }).click()
+  await form.getByRole('button', { name: 'Save & Connect' }).click()
   await expect
     .poll(() => shellCommands(mockPage), { timeout: 5000 })
     .toContain('save_remote_connection')

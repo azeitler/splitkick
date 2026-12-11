@@ -174,6 +174,10 @@ export const defaultResponses: Record<string, unknown> = {
   // Wake-ups — useStreamingEvents iterates the result.
   list_pending_wakeups: [],
 
+  // Reports (#176) — an array: the command palette reads `.length` while
+  // the user types, and null crashed it into the error boundary.
+  list_reports: [],
+
   // Misc
   save_emergency_data: null,
   load_emergency_data: null,
