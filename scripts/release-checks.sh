@@ -11,7 +11,7 @@
 # RELEASE_CLIPPY_TOOLCHAINS: space-separated toolchains for clippy. CI uses
 #   the newest stable, which can be newer than the local default; name it here
 #   (for example "1.99.1 1.100.0"). Default: the active toolchain.
-# RELEASE_SKIP_E2E=1: leave out the e2e suite (it needs port 1421).
+# RELEASE_SKIP_E2E=1: leave out the e2e suites (the mocked one needs port 1421).
 set -u
 
 root="$(pwd)"
@@ -84,6 +84,8 @@ done
 
 run cargo_in jean-core test --lib --manifest-path jean-core/Cargo.toml
 run cargo_in src-tauri test --lib --manifest-path src-tauri/Cargo.toml
+# Contract tests: they spawn the splitkick-server binary (and build it).
+run cargo_in src-server test --manifest-path src-server/Cargo.toml
 
 # The whole e2e suite, not only the release guards of the CI preflight: a
 # stale spec went unnoticed for three releases while only those ran.
@@ -91,6 +93,12 @@ if [ "${RELEASE_SKIP_E2E:-}" = 1 ]; then
   echo "=== e2e suite: SKIPPED (RELEASE_SKIP_E2E=1)"
 else
   run bunx playwright test --config e2e/playwright.config.ts --reporter=line
+  # The server suite runs the binary built by the contract tests above. Its
+  # debug build serves this checkout's dist/, so build the web UI first.
+  run bun run build
+  server_target="$(target src-server)"
+  run env E2E_SERVER_BINARY="${server_target:-src-server/target}/debug/splitkick-server" \
+    bunx playwright test --config e2e/server/playwright.config.ts --reporter=line
 fi
 
 rm -f "$log"

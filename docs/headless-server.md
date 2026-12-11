@@ -113,6 +113,17 @@ cargo build --release --manifest-path src-server/Cargo.toml
 After the release build finishes, `dist/` is no longer needed on the target
 server. Re-run `bun run build` before compiling whenever frontend code changes.
 
+## Tests
+
+```bash
+bun run test:server       # contract tests: spawn the binary, check HTTP, WebSocket, auth, CORS (~5 s)
+bun run test:e2e:server   # build, then drive the web UI served by the binary (~30 s)
+```
+
+The `Server E2E` workflow runs both on Linux against the release build for
+every change to the server or the web UI. Details:
+[`docs/developer/e2e-local.md`](developer/e2e-local.md#server-suite).
+
 ## Install on a server (release binary + systemd)
 
 Use the production installer to download the latest `splitkick-server` release,

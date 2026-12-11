@@ -121,4 +121,41 @@ against the same instances.
   Playwright cannot drive WKWebView. The transfer runs in Web Access, through
   the same dialog and `remoteInvoke` as the desktop app.
 - Real agent CLIs are not covered.
-- Local only; there is no CI job.
+- Local only; there is no CI job. The server suite below has one.
+
+## Server suite
+
+`e2e/server` tests the headless server binary `splitkick-server`, not the
+desktop binary. It reuses this rig (`launcher.ts`, `helpers.ts`, the stub
+agent, `tests/ui.ts`); `E2E_SERVER_BINARY` picks the binary.
+
+| Layer    | Where                                 | What                                                                                                                                                                                                                                             |
+| -------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Contract | `src-server/tests/server_contract.rs` | Spawns the binary: `--version`, unsafe flag combinations, `/healthz`, `/readyz`, `/api/auth`, `/api/invoke`, WebSocket invoke and `cache:invalidate` events, token auth, CORS, a generated token that survives a restart. No stub, no web build. |
+| UI       | `e2e/server/tests/*.spec.ts`          | The web UI served by the binary: boot and wrong token, a chat turn with the stub and a reload, a server restart, and the setup wizard on a fresh server.                                                                                         |
+
+Global setup starts two instances: `ready` (stub CLI, project `acme` with a
+worktree) and `fresh` (no AI CLI, PATH with system tools only, so a CLI
+installed on this machine does not count).
+
+The wizard spec loads the UI as a desktop connection window: a
+`__TAURI_INTERNALS__` shim, `?connection=<id>` and the `remote-<id>` window
+label. Every core command then goes over the real WebSocket of `fresh`; the
+shim answers only the desktop shell (the saved connection list, null for the
+rest). The wizard does not open by itself in plain Web Access.
+
+There is no server-side Origin check: a foreign origin only gets no CORS
+headers. The contract test checks that, not a 403.
+
+```bash
+bun run test:server              # contract tests (~5 s after the build)
+bun run test:e2e:server          # build web UI + debug server, run the suite
+bun run test:e2e:server:only     # the suite only (~30 s)
+E2E_SERVER_BINARY=src-server/target/release/splitkick-server bun run test:e2e:server:only
+```
+
+Artefacts go to `tmp/e2e-server/<stamp>/`. `bun run release:check` runs both.
+CI: `.github/workflows/server-e2e.yml` runs both on Linux (ubuntu-22.04,
+amd64) against the release build, for changes to `jean-core`, `src-server`,
+`src` and the rig. A Linux run in Docker on the Mac is not part of the loop;
+CI covers Linux.

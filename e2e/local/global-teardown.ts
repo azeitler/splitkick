@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { readEnv, RUN_DIR } from './helpers'
 import type { Instance } from './launcher'
 
-function stop(instance: Instance): void {
+export function stop(instance: Instance): void {
   try {
     process.kill(instance.pid, 'SIGTERM')
   } catch {
@@ -16,7 +16,10 @@ function stop(instance: Instance): void {
  * Content-based leak check. The real app and the real `claude` touch these
  * files all the time, so look for traces of this run, not for changes.
  */
-function leaks(instances: Instance[]): string[] {
+export function leaks(
+  instances: Instance[],
+  worktrees = ['alpha/feature-a', 'alpha/feature-b']
+): string[] {
   const home = homedir()
   const found: string[] = []
   const configs = [
@@ -40,8 +43,8 @@ function leaks(instances: Instance[]): string[] {
         found.push(`${path} mentions ${instance.root}`)
     }
   }
-  for (const worktree of ['feature-a', 'feature-b']) {
-    const path = join(home, 'splitkick/alpha', worktree)
+  for (const worktree of worktrees) {
+    const path = join(home, 'splitkick', worktree)
     if (existsSync(path)) found.push(`${path} exists in the real home folder`)
   }
   return found

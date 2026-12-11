@@ -3,6 +3,8 @@
  *
  * Each instance is the desktop debug binary in `--headless` mode
  * (`jean_core::run_server`) with its own temp HOME, data dir, port and token.
+ * `E2E_SERVER_BINARY` swaps in another binary, e.g. `splitkick-server`
+ * (the server suite in e2e/server).
  * Nothing it writes can land in the real home folder: every home path in
  * jean-core goes through `dirs`, which honours $HOME.
  */
@@ -19,8 +21,15 @@ import net from 'node:net'
 import { join, resolve } from 'node:path'
 
 export const REPO_ROOT = resolve(import.meta.dirname, '../..')
-const BINARY = join(REPO_ROOT, 'src-tauri/target/debug/jean')
+const BINARY = resolve(
+  REPO_ROOT,
+  process.env.E2E_SERVER_BINARY ?? 'src-tauri/target/debug/jean'
+)
 const STUB = join(import.meta.dirname, 'stub-claude.mjs')
+/** Release builds use another MCP socket name (jean_mcp_socket.rs). */
+const SOCKET_FILE = /[/\\]release[/\\]/.test(BINARY)
+  ? 'splitkick-mcp.sock'
+  : 'splitkick-mcp-dev.sock'
 
 export interface Instance {
   name: string
@@ -48,8 +57,13 @@ export function freePort(): Promise<number> {
   })
 }
 
-/** Create the sealed folders, preferences and stub CLI. Does not start. */
-export function prepareInstance(name: string, port: number): Instance {
+/** Create the sealed folders, preferences and stub CLI. Does not start.
+ *  `stub: false` leaves out the stub CLI: a fresh server with no AI CLI. */
+export function prepareInstance(
+  name: string,
+  port: number,
+  { stub = true }: { stub?: boolean } = {}
+): Instance {
   const root = mkdtempSync(`/tmp/sk-e2e-${name}-`)
   const home = join(root, 'home')
   const data = join(root, 'data')
@@ -88,14 +102,7 @@ export function prepareInstance(name: string, port: number): Instance {
     )
   )
 
-  // A managed CLI at <data>/claude-cli/claude wins over PATH. Exec node by
-  // absolute path: the server swaps PATH for the login shell's, and the
-  // temp HOME has no shell profile that would add asdf.
-  const cli = join(data, 'claude-cli/claude')
-  writeFileSync(cli, `#!/bin/sh\nexec "${process.execPath}" "${STUB}" "$@"\n`)
-  chmodSync(cli, 0o755)
-
-  return {
+  const instance: Instance = {
     name,
     root,
     home,
@@ -104,25 +111,39 @@ export function prepareInstance(name: string, port: number): Instance {
     port,
     token,
     url: `http://127.0.0.1:${port}`,
-    // Debug binary: the dev socket name (jean_mcp_socket.rs).
-    socket: join(data, 'splitkick-mcp-dev.sock'),
+    socket: join(data, SOCKET_FILE),
     log: join(root, 'server.log'),
     pid: 0,
   }
+  if (stub) installStub(instance)
+  return instance
+}
+
+/** Install the stub Claude CLI. Works on a running instance too: the next
+ *  install/auth check finds it. */
+export function installStub(instance: Instance): void {
+  // A managed CLI at <data>/claude-cli/claude wins over PATH. Exec node by
+  // absolute path: the server swaps PATH for the login shell's, and the
+  // temp HOME has no shell profile that would add asdf.
+  const cli = join(instance.data, 'claude-cli/claude')
+  writeFileSync(cli, `#!/bin/sh\nexec "${process.execPath}" "${STUB}" "$@"\n`)
+  chmodSync(cli, 0o755)
 }
 
 /** Start the instance and wait until it serves requests. */
 export async function startInstance(
   instance: Instance,
-  allowedOrigins: string[]
+  allowedOrigins: string[],
+  { path = process.env.PATH }: { path?: string } = {}
 ): Promise<ChildProcess> {
   mkdirSync(join(instance.root, 'tmp'), { recursive: true })
   const log = openSync(instance.log, 'a')
   const child = spawn(BINARY, ['--headless'], {
     cwd: instance.home,
     env: {
-      PATH: process.env.PATH,
-      SHELL: '/bin/zsh',
+      PATH: path,
+      // Linux builds read PATH from `$SHELL -l -i`; CI runners have no zsh.
+      SHELL: process.platform === 'darwin' ? '/bin/zsh' : '/bin/sh',
       USER: process.env.USER,
       LOGNAME: process.env.LOGNAME,
       TMPDIR: join(instance.root, 'tmp'),

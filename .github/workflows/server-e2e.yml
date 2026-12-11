@@ -1,0 +1,109 @@
+name: Server E2E
+
+# Tests of the headless server (src-server, binary `splitkick-server`) on
+# Linux, so server regressions show before a release:
+# - contract tests: src-server/tests/server_contract.rs spawn the binary and
+#   check HTTP, WebSocket, token auth and CORS;
+# - server suite: e2e/server drives the web UI served by the binary, with the
+#   stub Claude CLI. See docs/developer/e2e-local.md.
+# Both run against the release build, the binary that ships.
+
+on:
+  pull_request:
+    paths:
+      - 'jean-core/**'
+      - 'src-server/**'
+      - 'src/**'
+      - 'e2e/server/**'
+      - 'e2e/local/launcher.ts'
+      - 'e2e/local/helpers.ts'
+      - 'e2e/local/stub-claude.mjs'
+      - 'e2e/local/tests/ui.ts'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/server-e2e.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'jean-core/**'
+      - 'src-server/**'
+      - 'src/**'
+      - 'e2e/server/**'
+      - 'e2e/local/launcher.ts'
+      - 'e2e/local/helpers.ts'
+      - 'e2e/local/stub-claude.mjs'
+      - 'e2e/local/tests/ui.ts'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/server-e2e.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: server-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  server-e2e:
+    name: Server E2E (linux amd64)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev pkg-config
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      # The stub Claude CLI runs on this Node.
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            ./jean-core -> target
+            ./src-server -> target
+          shared-key: server-e2e-amd64
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build frontend bundle
+        run: bun run build
+
+      - name: Build splitkick-server
+        run: cd src-server && cargo build --release --locked
+
+      - name: Contract tests
+        run: cd src-server && cargo test --release --locked
+
+      - name: Install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
+
+      - name: Server suite
+        env:
+          E2E_SERVER_BINARY: src-server/target/release/splitkick-server
+          E2E_LOCAL_RUN_DIR: ${{ runner.temp }}/e2e-server
+        run: bun run test:e2e:server:only
+
+      - name: Upload report and logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-e2e-report
+          path: ${{ runner.temp }}/e2e-server
+          retention-days: 7
