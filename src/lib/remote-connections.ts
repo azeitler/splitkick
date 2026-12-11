@@ -312,13 +312,15 @@ export interface ConnectionLinkInstance {
   /** `#RRGGBB`; written to the link without `#`. */
   color?: string | null
   group?: string | null
+  /** Lucide icon name in kebab-case (`server`, `building-2`). */
+  icon?: string | null
 }
 
 /**
  * A link that opens "Add remote" filled in on another machine:
- * `splitkick://connect?url=<Web Access URL>&token=<token>[&name=<name>][&color=<RRGGBB>][&group=<group>]`.
+ * `splitkick://connect?url=<Web Access URL>&token=<token>[&name=<name>][&color=<RRGGBB>][&group=<group>][&icon=<name>]`.
  * The OS hands it to Splitkick (src-tauri/src/deep_link.rs). Splitkick Go
- * (iOS) also reads `color` and `group`; the desktop ignores them.
+ * (iOS) also reads `color`, `group` and `icon`; the desktop ignores them.
  */
 export function connectionLink(
   url: string,
@@ -335,6 +337,8 @@ export function connectionLink(
     params.set('color', color.toUpperCase())
   const group = instance.group?.trim()
   if (group) params.set('group', group)
+  const icon = instance.icon?.trim()
+  if (icon && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(icon)) params.set('icon', icon)
   // `%20`, not `+`, for a space: iOS `URLComponents` reads `+` literally.
   // A literal `+` is already `%2B`, so every `+` left here is a space.
   return `splitkick://connect?${params.toString().replace(/\+/g, '%20')}`

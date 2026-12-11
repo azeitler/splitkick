@@ -96,6 +96,18 @@ describe('remote connections', () => {
     expect(new URL(link).searchParams.get('group')).toBe('Home Office')
   })
 
+  it('adds a Lucide icon name to a connect link', () => {
+    expect(
+      connectionLink('http://mac-2:3456', 'tok', 'Mac 2', {
+        color: '#3B82F6',
+        group: 'Office',
+        icon: 'building-2',
+      })
+    ).toBe(
+      'splitkick://connect?url=http%3A%2F%2Fmac-2%3A3456&token=tok&name=Mac%202&color=3B82F6&group=Office&icon=building-2'
+    )
+  })
+
   it('leaves out an empty or invalid color and an empty group', () => {
     const plain =
       'splitkick://connect?url=http%3A%2F%2Fmac-2%3A3456&token=tok&name=Mac%202'
@@ -109,6 +121,11 @@ describe('remote connections', () => {
     expect(
       connectionLink('http://mac-2:3456', 'tok', 'Mac 2', { color: 'red' })
     ).toBe(plain)
+    for (const icon of [null, '', 'Server', 'a b', 'x--y']) {
+      expect(
+        connectionLink('http://mac-2:3456', 'tok', 'Mac 2', { icon })
+      ).toBe(plain)
+    }
   })
 
   it('keeps a literal + in a connect link value', () => {

@@ -1212,6 +1212,7 @@ export interface AppPreferences {
   session_backup_device_name: string | null // Name other devices see; null = ComputerName
   web_access_instance_color: string | null // Instance color for remote clients, `#RRGGBB`; null = none
   web_access_instance_group: string | null // Instance group for remote clients, max 40 chars; null = none
+  web_access_instance_icon: string | null // Lucide icon name (kebab-case) for remote clients; null = none
   session_backup_search_remote: boolean // Also search the backups of other devices
   auto_branch_naming: boolean // Automatically generate branch names from first message
   branch_naming_model: ClaudeModel // Model for generating branch names
@@ -2481,6 +2482,7 @@ export const defaultPreferences: AppPreferences = {
   session_backup_device_name: null,
   web_access_instance_color: null,
   web_access_instance_group: null,
+  web_access_instance_icon: null,
   session_backup_search_remote: true,
   auto_branch_naming: true,
   branch_naming_model: 'sonnet',
