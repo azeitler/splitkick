@@ -462,11 +462,46 @@ fn server_version() -> Option<&'static str> {
     crate::server_update::is_headless_host().then(crate::app_version)
 }
 
-/// Settings → Web Access "Instance Name", else the computer name. Clients use
-/// it as the default name when they add this server.
-async fn instance_name(app: &AppHandle) -> Option<String> {
-    let prefs = crate::load_preferences(app.clone()).await.ok()?;
-    Some(crate::session_backup::device_name(&prefs))
+/// Settings → Web Access identity of this instance (#167):
+/// `{ name, color: "#RRGGBB" | null, group: string | null }`.
+///
+/// `name` is the "Instance Name", else the computer name — the same value the
+/// connection link carries. Clients use it as the default name when they add
+/// this server, and color and group to tell several servers apart.
+async fn instance_info(app: &AppHandle) -> serde_json::Value {
+    let prefs = crate::load_preferences(app.clone())
+        .await
+        .unwrap_or_default();
+    instance_json(&prefs)
+}
+
+fn instance_json(prefs: &crate::AppPreferences) -> serde_json::Value {
+    serde_json::json!({
+        "name": crate::session_backup::device_name(prefs),
+        "color": instance_color(prefs),
+        "group": instance_group(prefs),
+    })
+}
+
+/// The stored color when it is a `#RRGGBB` hex, else `None`.
+fn instance_color(prefs: &crate::AppPreferences) -> Option<String> {
+    let color = prefs.web_access_instance_color.as_deref()?.trim();
+    let hex = color.strip_prefix('#')?;
+    (hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
+        .then(|| format!("#{}", hex.to_ascii_uppercase()))
+}
+
+/// The stored group, trimmed and cut to 40 characters; `None` when empty.
+fn instance_group(prefs: &crate::AppPreferences) -> Option<String> {
+    let group: String = prefs
+        .web_access_instance_group
+        .as_deref()?
+        .trim()
+        .chars()
+        .take(40)
+        .collect();
+    let group = group.trim_end();
+    (!group.is_empty()).then(|| group.to_string())
 }
 
 /// Token validation endpoint. Returns 200 with { ok: true } on success,
@@ -480,24 +515,29 @@ async fn auth_handler(
 
     // If token not required, always return success
     if !state.token_required {
+        let instance = instance_info(&state.app).await;
         return Json(serde_json::json!({
             "ok": true,
             "token_required": false,
             "webBuildId": build_info.web_build_id,
             "appVersion": build_info.app_version,
             "serverVersion": server_version(),
-            "instanceName": instance_name(&state.app).await,
+            "instanceName": instance["name"],
+            "instance": instance,
         }))
         .into_response();
     }
 
     if request_is_authorized(params.token.as_deref(), &headers, &state.token) {
+        // Never in the 401 answer: the instance identity is for authorized clients.
+        let instance = instance_info(&state.app).await;
         Json(serde_json::json!({
             "ok": true,
             "webBuildId": build_info.web_build_id,
             "appVersion": build_info.app_version,
             "serverVersion": server_version(),
-            "instanceName": instance_name(&state.app).await,
+            "instanceName": instance["name"],
+            "instance": instance,
         }))
         .into_response()
     } else {
@@ -2152,5 +2192,106 @@ mod tests {
         assert!(body["error"].as_str().unwrap().contains("no_such_command"));
 
         let _ = handle.shutdown_tx.send(());
+    }
+    /// The stored color and group are cleaned before a client sees them (#167).
+    #[test]
+    fn instance_json_reports_name_color_and_group() {
+        let prefs = crate::AppPreferences {
+            session_backup_device_name: Some(" Mac 1 ".to_string()),
+            web_access_instance_color: Some("#ff5a1f".to_string()),
+            web_access_instance_group: Some(format!("  Office{}", " ".repeat(5))),
+            ..Default::default()
+        };
+        assert_eq!(
+            super::instance_json(&prefs),
+            serde_json::json!({ "name": "Mac 1", "color": "#FF5A1F", "group": "Office" })
+        );
+
+        for bad in ["FF5A1F", "#FF5A1", "#GGGGGG", ""] {
+            let prefs = crate::AppPreferences {
+                web_access_instance_color: Some(bad.to_string()),
+                ..Default::default()
+            };
+            assert_eq!(
+                super::instance_json(&prefs)["color"],
+                serde_json::Value::Null,
+                "{bad}"
+            );
+        }
+
+        let prefs = crate::AppPreferences {
+            web_access_instance_group: Some("x".repeat(50)),
+            ..Default::default()
+        };
+        assert_eq!(super::instance_json(&prefs)["group"], "x".repeat(40));
+
+        let prefs = crate::AppPreferences {
+            web_access_instance_group: Some("   ".to_string()),
+            ..Default::default()
+        };
+        let json = super::instance_json(&prefs);
+        assert_eq!(json["group"], serde_json::Value::Null);
+        assert_eq!(json["color"], serde_json::Value::Null);
+    }
+
+    /// `GET /api/auth` reports the instance in every 200 answer, with and
+    /// without token auth, and never in the 401 answer (#167).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn auth_route_reports_instance_only_when_authorized() {
+        use reqwest::StatusCode;
+        use serde_json::{json, Value};
+
+        let temp = tempfile::tempdir().unwrap();
+        let app =
+            crate::runtime::RuntimeContext::new(temp.path().into(), temp.path().into()).unwrap();
+        crate::patch_preferences(
+            app.clone(),
+            json!({
+                "session_backup_device_name": "Mac 1",
+                "web_access_instance_color": "#3B82F6",
+                "web_access_instance_group": "Office",
+            }),
+        )
+        .await
+        .unwrap();
+        let expected = json!({ "name": "Mac 1", "color": "#3B82F6", "group": "Office" });
+
+        for token_required in [true, false] {
+            let handle = crate::http_server::server::start_server(
+                app.clone(),
+                0,
+                "secret".to_string(),
+                "127.0.0.1".to_string(),
+                token_required,
+            )
+            .await
+            .unwrap();
+            let base = format!("http://127.0.0.1:{}/api/auth", handle.port);
+            let get = |query: &str| reqwest::get(format!("{base}{query}"));
+
+            let ok = get("?token=secret").await.unwrap();
+            assert_eq!(ok.status(), StatusCode::OK);
+            let body: Value = ok.json().await.unwrap();
+            assert_eq!(
+                body["instance"], expected,
+                "token_required={token_required}"
+            );
+            assert_eq!(body["instanceName"], "Mac 1");
+
+            let other = get("?token=wrong").await.unwrap();
+            if token_required {
+                assert_eq!(other.status(), StatusCode::UNAUTHORIZED);
+                let body: Value = other.json().await.unwrap();
+                assert_eq!(body["ok"], false);
+                assert!(body.get("instance").is_none());
+                assert!(body.get("instanceName").is_none());
+            } else {
+                assert_eq!(other.status(), StatusCode::OK);
+                let body: Value = other.json().await.unwrap();
+                assert_eq!(body["instance"], expected);
+            }
+
+            let _ = handle.shutdown_tx.send(());
+        }
     }
 }

@@ -208,6 +208,10 @@ pub struct AppPreferences {
     pub session_backup_dir: Option<String>, // Shared, synced folder for the session backup (None = off)
     #[serde(default)]
     pub session_backup_device_name: Option<String>, // Device name shown on other devices (None = ComputerName)
+    #[serde(default)]
+    pub web_access_instance_color: Option<String>, // Instance color for remote clients, `#RRGGBB` (None = no color)
+    #[serde(default)]
+    pub web_access_instance_group: Option<String>, // Instance group for remote clients, max 40 chars (None = no group)
     #[serde(default = "default_session_backup_search_remote")]
     pub session_backup_search_remote: bool, // Also search the backups of other devices
     #[serde(default = "default_auto_branch_naming")]
@@ -2969,6 +2973,8 @@ impl Default for AppPreferences {
             git_client: None,
             session_backup_dir: None,
             session_backup_device_name: None,
+            web_access_instance_color: None,
+            web_access_instance_group: None,
             session_backup_search_remote: true,
             auto_branch_naming: default_auto_branch_naming(),
             branch_naming_model: default_branch_naming_model(),
