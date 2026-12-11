@@ -466,6 +466,104 @@ describe('WebAccessPane Instance Name and 1Password', () => {
     )
   })
 
+  function mockIconBackend(initial: Partial<typeof defaultPreferences>) {
+    let prefs = {
+      ...defaultPreferences,
+      session_backup_device_name: 'Mac 1',
+      ...initial,
+    }
+    invokeMock.mockImplementation((command: string, args?: unknown) => {
+      if (command === 'load_preferences') return Promise.resolve(prefs)
+      if (command === 'patch_preferences') {
+        prefs = { ...prefs, ...(args as { patch: object }).patch }
+        return Promise.resolve(null)
+      }
+      if (command === 'get_http_server_status') return Promise.resolve(status)
+      if (command === 'list_http_bind_host_options') return Promise.resolve([])
+      if (command === 'get_default_device_name')
+        return Promise.resolve('Computer Name')
+      return Promise.resolve(null)
+    })
+  }
+
+  it('picks an icon by tag, previews it in the color and links it (#167)', async () => {
+    mockIconBackend({ web_access_instance_color: '#22C55E' })
+    render(<WebAccessPane />)
+
+    const trigger = await screen.findByRole('button', { name: 'Icon' })
+    expect(trigger).toHaveTextContent('None')
+    await userEvent.click(trigger)
+
+    const suggested = await screen.findByRole('group', { name: 'Suggested' })
+    expect(
+      within(suggested)
+        .getAllByRole('button')
+        .map(button => button.getAttribute('aria-label'))
+    ).toEqual([
+      'laptop',
+      'monitor',
+      'server',
+      'house',
+      'building-2',
+      'cloud',
+      'terminal',
+      'cpu',
+      'rocket',
+      'briefcase',
+      'flask-conical',
+      'box',
+    ])
+    const all = await screen.findByRole('group', { name: 'All icons' })
+    expect(within(all).getAllByRole('button').length).toBeGreaterThan(1000)
+
+    // "residence" is a Lucide tag of `house`, not part of its name.
+    await userEvent.click(
+      screen.getByRole('searchbox', { name: 'Search icons' })
+    )
+    await userEvent.paste('residence')
+    const results = await screen.findByRole('group', { name: 'Results' })
+    await userEvent.click(
+      within(results).getByRole('button', { name: 'house' })
+    )
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('patch_preferences', {
+        patch: { web_access_instance_icon: 'house' },
+      })
+    )
+    await waitFor(() => expect(trigger).toHaveTextContent('house'))
+    expect(screen.getByTestId('instance-icon-preview')).toHaveStyle({
+      color: '#22C55E',
+    })
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Show connection QR code' })
+    )
+    await waitFor(() =>
+      expect(vi.mocked(QRCode.toString)).toHaveBeenCalledWith(
+        connectionLink('http://192.168.1.20:3456', 'secret-token', 'Mac 1', {
+          color: '#22C55E',
+          icon: 'house',
+        }),
+        expect.objectContaining({ type: 'svg' })
+      )
+    )
+  })
+
+  it('clears the icon with None', async () => {
+    mockIconBackend({ web_access_instance_icon: 'server' })
+    render(<WebAccessPane />)
+    const trigger = await screen.findByRole('button', { name: 'Icon' })
+    await waitFor(() => expect(trigger).toHaveTextContent('server'))
+    await userEvent.click(trigger)
+    await userEvent.click(await screen.findByRole('button', { name: 'None' }))
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('patch_preferences', {
+        patch: { web_access_instance_icon: null },
+      })
+    )
+    await waitFor(() => expect(trigger).toHaveTextContent('None'))
+  })
+
   it('saves URLs to 1Password from the local desktop app, without the token', async () => {
     localBackend.value = true
     mockBackend({ name: 'Mac 1', opInstalled: true })

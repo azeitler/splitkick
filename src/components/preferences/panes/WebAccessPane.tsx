@@ -1,6 +1,6 @@
 import { PRODUCT_NAME } from '@/lib/build-info'
 import { confirmAction } from '@/components/ui/confirm-dialog'
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   Ban,
@@ -450,6 +450,9 @@ export const INSTANCE_COLORS = [
 
 const INSTANCE_GROUP_MAX_LENGTH = 40
 
+// Lazy: the picker imports every Lucide icon and the Lucide tags.
+const InstanceIconPicker = lazy(() => import('./InstanceIconPicker'))
+
 /** A text preference saved on blur or Enter; empty saves `null`. */
 const InstanceTextField: React.FC<{
   label: string
@@ -677,7 +680,12 @@ const WebAccessServerPane: React.FC = () => {
     undefined
   const instanceColor = preferences?.web_access_instance_color ?? null
   const instanceGroup = preferences?.web_access_instance_group ?? null
-  const linkInstance = { color: instanceColor, group: instanceGroup }
+  const instanceIcon = preferences?.web_access_instance_icon ?? null
+  const linkInstance = {
+    color: instanceColor,
+    group: instanceGroup,
+    icon: instanceIcon,
+  }
 
   // Native local app only: `op` runs on the backend host, and the user must
   // sit there to approve its prompt. Never offered in Web Access or for a
@@ -741,6 +749,7 @@ const WebAccessServerPane: React.FC = () => {
           connectionLink(url, linkToken, instanceName, {
             color: instanceColor,
             group: instanceGroup,
+            icon: instanceIcon,
           })
         )
         toast.success('Connection link copied', {
@@ -750,7 +759,7 @@ const WebAccessServerPane: React.FC = () => {
         toast.error(getErrorMessage(error))
       }
     },
-    [linkToken, instanceName, instanceColor, instanceGroup]
+    [linkToken, instanceName, instanceColor, instanceGroup, instanceIcon]
   )
 
   const validateBindHost = useCallback(async (host: string) => {
@@ -905,6 +914,25 @@ const WebAccessServerPane: React.FC = () => {
               patchPreferences.mutate({ web_access_instance_color: color })
             }
           />
+
+          <InlineField
+            label="Icon"
+            description="Shown for this instance in other apps. None uses the first letter of the name."
+          >
+            <Suspense
+              fallback={
+                <div className="h-9 w-64 rounded-md border border-input" />
+              }
+            >
+              <InstanceIconPicker
+                value={instanceIcon}
+                color={instanceColor}
+                onSave={icon =>
+                  patchPreferences.mutate({ web_access_instance_icon: icon })
+                }
+              />
+            </Suspense>
+          </InlineField>
 
           <InstanceTextField
             label="Group"
