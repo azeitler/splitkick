@@ -58,15 +58,17 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   once. Opening Splitkick a second time brings the running copy to the
   front, so schedules no longer fire twice. (#173)
 
-- **Give each instance a color and a group.** Settings → Web Access has a
-  Color row (nine preset colors or None) and a Group field (for example Home,
-  Office, Servers) next to the Instance Name, also in the headless server's
-  web UI. The connection link and its QR code carry both (`color=RRGGBB`
-  without `#`, `group=…`), and every authorized `GET /api/auth` answer has an
-  `instance` object with name, color and group. Splitkick Go uses them to
-  tell several Splitkick instances apart and to sort them into groups. A space
-  in a connection link is now written as `%20` instead of `+`, so iOS reads
-  names with spaces correctly. (#167)
+- **Give each instance a color, an icon and a group.** Settings → Web Access
+  has a Color row (nine preset colors or None), an Icon picker (all Lucide
+  icons, a search over names and tags, a Suggested row, or None) and a Group
+  field (for example Home, Office, Servers) next to the Instance Name, also in
+  the headless server's web UI. The connection link and its QR code carry them
+  (`color=RRGGBB` without `#`, `icon=<lucide-name>`, `group=…`), and every
+  authorized `GET /api/auth` answer has an `instance` object with name, color,
+  group and icon. Splitkick Go uses them to tell several Splitkick instances
+  apart and to sort them into groups. A space in a connection link is now
+  written as `%20` instead of `+`, so iOS reads names with spaces correctly.
+  (#167)
 
 ### Changed
 
@@ -152,13 +154,11 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   Then it shows the loaded view or the error. The project view now also
   retries the project list when it waits for it.
 
-### Fixed
-
 - **`/api/auth` answers at once again.** It read the preferences file on every
   call to get the instance name, which took 2 to 15 seconds, so Splitkick Go
-  showed a running server as not available. The instance name, color and group
-  now stay in memory and update when the preferences are saved.
-  (Closes #168)
+  showed a running server as not available. The instance name, color, group
+  and icon now stay in memory and update when the preferences are saved.
+  (#168)
 
 ## [1.6.6] - 2026-12-10
 
