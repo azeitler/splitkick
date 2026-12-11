@@ -178,6 +178,7 @@ export function ScheduleDetailView({ scheduleId }: { scheduleId: string }) {
         target: values.target,
         fireAtUnix: values.fireAtUnix,
         recurrence: values.recurrence,
+        keepRunSessions: values.keepRunSessions,
       })
       await queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all })
     },
@@ -441,6 +442,7 @@ export function ScheduleDetailView({ scheduleId }: { scheduleId: string }) {
             target: schedule.target ?? 'session',
             fireAtUnix: schedule.fire_at_unix,
             recurrence: schedule.recurrence,
+            keepRunSessions: schedule.keep_run_sessions,
           }}
           title="Edit schedule"
           submitLabel="Save"

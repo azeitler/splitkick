@@ -19,6 +19,7 @@
 //! Agent schedules keep the `ScheduleWakeup` contract: one per session, the
 //! last one wins, delay clamped to 60–3600 s. User schedules have no limit.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -29,7 +30,7 @@ use serde_json::Value;
 use tauri::AppHandle;
 
 use super::storage;
-use super::types::{ScheduledWakeup, SessionMetadata};
+use super::types::{RunStatus, ScheduledWakeup, Session, SessionMetadata};
 use crate::http_server::EmitExt;
 
 const MIN_DELAY_SECS: u64 = 60;
@@ -248,6 +249,10 @@ pub struct Schedule {
     /// The last `HISTORY_LIMIT` fires, oldest first
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub history: Vec<ScheduleRun>,
+    /// `NewSession` only: how many of its run sessions stay. After each run
+    /// the older ones are archived (`prune_run_sessions`). `None` = all (#174).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_run_sessions: Option<u32>,
 }
 
 /// Optional parts of a new user schedule.
@@ -256,6 +261,7 @@ pub struct ScheduleOptions {
     pub name: Option<String>,
     pub target: ScheduleTarget,
     pub template: Option<Value>,
+    pub keep_run_sessions: Option<u32>,
 }
 
 impl Schedule {
@@ -288,6 +294,7 @@ impl Schedule {
             last_session_id: None,
             template: None,
             history: Vec::new(),
+            keep_run_sessions: None,
         }
     }
 
@@ -600,6 +607,7 @@ pub fn create(
     };
     schedule.agent_id = agent_id;
     schedule.template = options.template.filter(Value::is_object);
+    schedule.keep_run_sessions = keep_count(options.keep_run_sessions);
     add(app, schedule.clone())?;
     Ok(schedule)
 }
@@ -670,6 +678,13 @@ pub struct ScheduleEdit {
     pub target: ScheduleTarget,
     pub fire_at_unix: Option<u64>,
     pub recurrence: Option<Recurrence>,
+    /// `None` = keep all run sessions
+    pub keep_run_sessions: Option<u32>,
+}
+
+/// `Some(0)` means nothing to keep, which no one wants: treat it as all.
+fn keep_count(keep: Option<u32>) -> Option<u32> {
+    keep.filter(|n| *n > 0)
 }
 
 /// Change a schedule's prompt, name, target and time. Returns the new
@@ -691,6 +706,7 @@ pub fn edit(app: &AppHandle, schedule_id: &str, changes: ScheduleEdit) -> Result
         schedule.prompt = changes.prompt.trim().to_string();
         schedule.name = changes.name.trim().to_string();
         schedule.target = changes.target;
+        schedule.keep_run_sessions = keep_count(changes.keep_run_sessions);
         if recurrence.is_some() {
             schedule.recurrence = recurrence;
         }
@@ -756,6 +772,7 @@ pub async fn run_now(app: &AppHandle, schedule_id: &str) -> Result<String, Strin
         }
         (true, ())
     })?;
+    prune_run_sessions(app, &schedule, &result).await;
     emit_changed(app);
     match result? {
         Fired::Queued(session_id) => Ok(session_id),
@@ -790,6 +807,8 @@ pub struct AgentScheduleRequest {
     pub name: Option<String>,
     pub fire_at_unix: Option<u64>,
     pub recurrence: Option<Recurrence>,
+    /// `worktree_id` only: how many run sessions stay (`None` = all)
+    pub keep_run_sessions: Option<u32>,
 }
 
 fn mode_rank(mode: &str) -> u8 {
@@ -908,6 +927,9 @@ pub fn create_for_agent(
     schedule.target = target;
     schedule.agent_id = request.agent_id;
     schedule.recurrence = request.recurrence;
+    if target == ScheduleTarget::NewSession {
+        schedule.keep_run_sessions = keep_count(request.keep_run_sessions);
+    }
     schedule.template = Some(serde_json::json!({
         "executionMode": capped_mode(caller_mode.as_deref(), target_mode.as_deref()),
     }));
@@ -1119,6 +1141,7 @@ pub async fn fire_due(app: &AppHandle) {
     for (schedule, run) in due {
         if run {
             let result = fire(app, &schedule).await;
+            prune_run_sessions(app, &schedule, &result).await;
             record_fire(app, &schedule, result);
         }
     }
@@ -1311,6 +1334,164 @@ async fn fire(app: &AppHandle, schedule: &Schedule) -> Result<Fired, String> {
     Ok(Fired::Queued(session_id))
 }
 
+/// The schedule's name as a run session records it (#174): its name, or the
+/// start of its prompt.
+fn run_group_name(schedule: &Schedule) -> String {
+    if !schedule.name.is_empty() {
+        return schedule.name.clone();
+    }
+    schedule.prompt.trim().chars().take(40).collect()
+}
+
+/// After a `NewSession` run: archive the schedule's run sessions beyond the
+/// newest `keep_run_sessions` through the normal session archive (which
+/// also tells `agents::session_gone`). "Archive retention" deletes them
+/// later. Protected runs stay (`run_is_protected`) (#174).
+async fn prune_run_sessions(app: &AppHandle, schedule: &Schedule, result: &Result<Fired, String>) {
+    let Some(keep) = schedule.keep_run_sessions else {
+        return;
+    };
+    if schedule.target != ScheduleTarget::NewSession || !matches!(result, Ok(Fired::Queued(_))) {
+        return;
+    }
+    let Some(worktree_path) = resolve_worktree_path(app, &schedule.worktree_id) else {
+        return;
+    };
+    let sessions = match storage::load_sessions(app, &worktree_path, &schedule.worktree_id) {
+        Ok(loaded) => loaded.sessions,
+        Err(e) => {
+            log::warn!(
+                "schedules: cannot list run sessions of {}: {e}",
+                schedule.id
+            );
+            return;
+        }
+    };
+    let pinned_or_starred = pinned_or_starred_sessions(app);
+    let running = super::registry::get_actively_managed_sessions();
+    for session in prune_candidates(&sessions, &schedule.id, keep as usize) {
+        let metadata = storage::load_metadata(app, &session.id).ok().flatten();
+        if run_is_protected(session, metadata.as_ref(), &pinned_or_starred, &running) {
+            continue;
+        }
+        match super::commands::archive_session(
+            app.clone(),
+            schedule.worktree_id.clone(),
+            worktree_path.clone(),
+            session.id.clone(),
+        )
+        .await
+        {
+            Ok(_) => log::info!(
+                "schedules: archived old run session {} of schedule {}",
+                session.id,
+                schedule.id
+            ),
+            Err(e) => log::warn!("schedules: cannot archive run session {}: {e}", session.id),
+        }
+    }
+}
+
+/// The schedule's open run sessions past the newest `keep`, newest first.
+fn prune_candidates<'a>(
+    sessions: &'a [Session],
+    schedule_id: &str,
+    keep: usize,
+) -> Vec<&'a Session> {
+    let mut runs: Vec<&Session> = sessions
+        .iter()
+        .filter(|s| s.archived_at.is_none() && s.schedule_id.as_deref() == Some(schedule_id))
+        .collect();
+    runs.sort_by_key(|s| std::cmp::Reverse(s.created_at));
+    runs.into_iter().skip(keep).collect()
+}
+
+/// A run session retention must not archive: it runs, waits for input or
+/// has queued prompts, it is pinned or starred, or someone sent a message
+/// after the scheduled prompt (more than one run).
+fn run_is_protected(
+    session: &Session,
+    metadata: Option<&SessionMetadata>,
+    pinned_or_starred: &HashSet<String>,
+    running: &HashSet<String>,
+) -> bool {
+    let Some(metadata) = metadata else {
+        return true;
+    };
+    running.contains(&session.id)
+        || pinned_or_starred.contains(&session.id)
+        || metadata.waiting_for_input
+        || !metadata.queued_messages.is_empty()
+        || metadata.runs.len() > 1
+        || metadata
+            .runs
+            .iter()
+            .any(|r| matches!(r.status, RunStatus::Running | RunStatus::Resumable))
+}
+
+/// Sessions the user pinned to a project or starred, from `ui-state.json`.
+fn pinned_or_starred_sessions(app: &AppHandle) -> HashSet<String> {
+    let Some(state) = crate::read_ui_state_file(app) else {
+        return HashSet::new();
+    };
+    let starred = state.starred_sessions.into_iter().map(|s| s.session_id);
+    let pinned = state
+        .project_canvas_settings
+        .into_values()
+        .flat_map(|settings| settings.pinned_sessions)
+        .map(|s| s.session_id);
+    starred.chain(pinned).collect()
+}
+
+/// Mark the run sessions of `NewSession` schedules made before #174, from
+/// `history`. The schedule's own session (where it was made) is never one
+/// of its runs. Sessions already marked are left alone.
+fn backfill_run_sessions(app: &AppHandle, schedules: &[Schedule]) -> usize {
+    let mut marked = 0;
+    for schedule in schedules {
+        if schedule.target != ScheduleTarget::NewSession {
+            continue;
+        }
+        let Ok(index) = storage::load_index(app, &schedule.worktree_id) else {
+            continue;
+        };
+        for session_id in backfill_session_ids(schedule) {
+            if !index.sessions.iter().any(|s| s.id == session_id) {
+                continue;
+            }
+            let changed = storage::update_metadata_if_exists(app, &session_id, |m| {
+                if m.schedule_id.is_some() {
+                    return false;
+                }
+                m.schedule_id = Some(schedule.id.clone());
+                m.schedule_name = Some(run_group_name(schedule));
+                true
+            });
+            if changed.unwrap_or(false) {
+                marked += 1;
+            }
+        }
+    }
+    marked
+}
+
+/// The sessions a `NewSession` schedule's history says it created.
+fn backfill_session_ids(schedule: &Schedule) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for run in &schedule.history {
+        let Some(id) = run.session_id.as_deref() else {
+            continue;
+        };
+        if run.outcome == RunOutcome::Queued
+            && id != schedule.session_id
+            && !ids.iter().any(|known| known == id)
+        {
+            ids.push(id.to_string());
+        }
+    }
+    ids
+}
+
 /// Name of the session a `NewSession` run creates.
 fn new_session_name(schedule: &Schedule) -> String {
     if !schedule.name.is_empty() {
@@ -1407,6 +1588,10 @@ fn enqueue(
         |m| {
             if still_queued(&m.queued_messages, schedule) {
                 return Ok(None);
+            }
+            if schedule.target == ScheduleTarget::NewSession {
+                m.schedule_id = Some(schedule.id.clone());
+                m.schedule_name = Some(run_group_name(schedule));
             }
             let message = queued_message(m, schedule, now_unix());
             m.queued_messages.push(message);
@@ -1519,7 +1704,12 @@ pub fn load_all_from_disk(app: &AppHandle) -> Result<usize, String> {
     *SCHEDULES.lock().unwrap() = from_file;
 
     let migrated = migrate_session_wakeups(app)?;
-    let loaded = SCHEDULES.lock().unwrap().len();
+    let schedules = SCHEDULES.lock().unwrap().clone();
+    let marked = backfill_run_sessions(app, &schedules);
+    if marked > 0 {
+        log::info!("schedules::load_all_from_disk: marked {marked} old run session(s)");
+    }
+    let loaded = schedules.len();
     log::info!("schedules::load_all_from_disk: loaded {loaded} schedule(s), migrated {migrated}");
     Ok(loaded)
 }
@@ -1854,6 +2044,228 @@ mod tests {
         })
         .unwrap();
         assert_eq!(enqueue(&app, &repeat, "stack-1").unwrap().unwrap().len(), 1);
+    }
+
+    fn run_session(id: &str, schedule_id: Option<&str>, created_at: u64) -> Session {
+        let mut session = Session::new(id.to_string(), 0, Default::default());
+        session.id = id.to_string();
+        session.created_at = created_at;
+        session.schedule_id = schedule_id.map(str::to_string);
+        session
+    }
+
+    fn finished_run_metadata(id: &str) -> SessionMetadata {
+        let mut metadata = SessionMetadata::new(id.to_string(), "w1".into(), id.into(), 0);
+        metadata.runs.push(
+            serde_json::from_value(serde_json::json!({
+                "run_id": "run-1",
+                "user_message_id": "user-1",
+                "user_message": "prompt",
+                "started_at": 1,
+                "status": "completed",
+            }))
+            .unwrap(),
+        );
+        metadata
+    }
+
+    // #174: a run session records its schedule, so the lists can group it.
+    #[test]
+    fn a_new_session_run_records_its_schedule_but_a_session_target_does_not() {
+        let (_temp, app) = app();
+        session(&app, "mark-own");
+        session(&app, "mark-run");
+        let mut daily = create(
+            &app,
+            "mark-own",
+            "write the report",
+            None,
+            Some(daily_9_berlin()),
+            ScheduleOptions {
+                name: Some("Daily report".into()),
+                target: ScheduleTarget::NewSession,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        enqueue(&app, &daily, "mark-run").unwrap().unwrap();
+        let run = storage::load_metadata(&app, "mark-run").unwrap().unwrap();
+        assert_eq!(run.schedule_id.as_deref(), Some(daily.id.as_str()));
+        assert_eq!(run.schedule_name.as_deref(), Some("Daily report"));
+        assert_eq!(run.to_session().schedule_id, run.schedule_id);
+
+        daily.target = ScheduleTarget::Session;
+        enqueue(&app, &daily, "mark-own").unwrap().unwrap();
+        let own = storage::load_metadata(&app, "mark-own").unwrap().unwrap();
+        assert_eq!(own.schedule_id, None);
+    }
+
+    #[test]
+    fn keep_run_sessions_is_stored_and_zero_means_all() {
+        let (_temp, app) = app();
+        session(&app, "keep-1");
+        let options = |keep| ScheduleOptions {
+            target: ScheduleTarget::NewSession,
+            keep_run_sessions: keep,
+            ..Default::default()
+        };
+        let kept = create(
+            &app,
+            "keep-1",
+            "p",
+            Some(4_000_000_000),
+            None,
+            options(Some(5)),
+        );
+        assert_eq!(kept.unwrap().keep_run_sessions, Some(5));
+        let zero = create(
+            &app,
+            "keep-1",
+            "p",
+            Some(4_000_000_000),
+            None,
+            options(Some(0)),
+        );
+        assert_eq!(zero.unwrap().keep_run_sessions, None);
+
+        let edited = edit(
+            &app,
+            &of_session("keep-1")[0].id,
+            ScheduleEdit {
+                prompt: "p".into(),
+                target: ScheduleTarget::NewSession,
+                fire_at_unix: Some(4_000_000_000),
+                keep_run_sessions: Some(20),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(edited.keep_run_sessions, Some(20));
+        assert_eq!(on_disk(&app, "keep-1")[0].keep_run_sessions, Some(20));
+    }
+
+    #[test]
+    fn prune_keeps_the_newest_runs_of_this_schedule_only() {
+        let mut archived = run_session("old-archived", Some("daily"), 1);
+        archived.archived_at = Some(5);
+        let sessions = vec![
+            run_session("run-1", Some("daily"), 10),
+            run_session("run-3", Some("daily"), 30),
+            run_session("regular", None, 5),
+            run_session("other", Some("weekly"), 2),
+            run_session("run-2", Some("daily"), 20),
+            archived,
+        ];
+
+        let ids = |keep| {
+            prune_candidates(&sessions, "daily", keep)
+                .iter()
+                .map(|s| s.id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(1), ["run-2", "run-1"]);
+        assert_eq!(ids(2), ["run-1"]);
+        assert!(ids(3).is_empty());
+    }
+
+    #[test]
+    fn prune_skips_runs_someone_works_in() {
+        let none = HashSet::new();
+        let session = run_session("r", Some("daily"), 1);
+        let done = finished_run_metadata("r");
+        assert!(!run_is_protected(&session, Some(&done), &none, &none));
+
+        let only = HashSet::from(["r".to_string()]);
+        assert!(
+            run_is_protected(&session, Some(&done), &only, &none),
+            "pinned or starred"
+        );
+        assert!(
+            run_is_protected(&session, Some(&done), &none, &only),
+            "running"
+        );
+        assert!(run_is_protected(&session, None, &none, &none), "unknown");
+
+        let mut waiting = done.clone();
+        waiting.waiting_for_input = true;
+        assert!(run_is_protected(&session, Some(&waiting), &none, &none));
+
+        let mut replied = done.clone();
+        replied.runs.push(replied.runs[0].clone());
+        assert!(run_is_protected(&session, Some(&replied), &none, &none));
+
+        let mut queued = done.clone();
+        queued
+            .queued_messages
+            .push(serde_json::json!({ "message": "more" }));
+        assert!(run_is_protected(&session, Some(&queued), &none, &none));
+
+        let mut live = done;
+        live.runs[0].status = RunStatus::Running;
+        assert!(run_is_protected(&session, Some(&live), &none, &none));
+    }
+
+    #[test]
+    fn backfill_marks_history_runs_but_not_the_schedule_session() {
+        let (_temp, app) = app();
+        let mut daily = Schedule::new(ScheduleOrigin::User, "bf-own", "bf-wt", "p".into(), 0, 0);
+        daily.name = "Daily report".into();
+        daily.target = ScheduleTarget::NewSession;
+        for (at, id) in [
+            (1, "bf-run-1"),
+            (2, "bf-own"),
+            (3, "bf-run-2"),
+            (4, "bf-gone"),
+        ] {
+            daily.record_run(ScheduleRun::new(at, RunOutcome::Queued, Some(id.into())));
+        }
+        daily.record_run(ScheduleRun::new(
+            5,
+            RunOutcome::StillQueued,
+            Some("bf-run-1".into()),
+        ));
+        assert_eq!(
+            backfill_session_ids(&daily),
+            ["bf-run-1", "bf-run-2", "bf-gone"]
+        );
+
+        for id in ["bf-own", "bf-run-1", "bf-run-2"] {
+            storage::with_metadata_mut(&app, id, "bf-wt", id, 0, |_| Ok(())).unwrap();
+            storage::with_index_mut(&app, "bf-wt", |index| {
+                index.sessions.push(super::super::types::SessionIndexEntry {
+                    id: id.into(),
+                    name: id.into(),
+                    order: 0,
+                    message_count: 1,
+                    archived_at: None,
+                });
+                Ok(())
+            })
+            .unwrap();
+        }
+        // Already marked by another schedule: left alone.
+        storage::update_metadata_if_exists(&app, "bf-run-2", |m| {
+            m.schedule_id = Some("other".into());
+            true
+        })
+        .unwrap();
+
+        assert_eq!(backfill_run_sessions(&app, &[daily.clone()]), 1);
+        assert_eq!(
+            backfill_run_sessions(&app, &[daily.clone()]),
+            0,
+            "idempotent"
+        );
+        let mark = |id| {
+            storage::load_metadata(&app, id)
+                .unwrap()
+                .unwrap()
+                .schedule_id
+        };
+        assert_eq!(mark("bf-run-1").as_deref(), Some(daily.id.as_str()));
+        assert_eq!(mark("bf-run-2").as_deref(), Some("other"));
+        assert_eq!(mark("bf-own"), None);
     }
 
     #[test]
@@ -2286,6 +2698,7 @@ mod tests {
                 name: Some("  Nightly check ".into()),
                 target: ScheduleTarget::NewSession,
                 template: Some(serde_json::json!({ "model": "m" })),
+                keep_run_sessions: None,
             },
         )
         .unwrap();
@@ -2329,6 +2742,7 @@ mod tests {
                 fire_at_unix: Some(4_000_000_500),
                 // Ignored: a one-off stays a one-off.
                 recurrence: Some(daily_9_berlin()),
+                keep_run_sessions: None,
             },
         )
         .unwrap();

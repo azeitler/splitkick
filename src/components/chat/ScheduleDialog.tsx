@@ -46,6 +46,8 @@ export interface ScheduleFormValues {
   fireAtUnix?: number
   /** Set for a repeating schedule */
   recurrence?: ScheduleRecurrence
+  /** `new_session` only: run sessions to keep; null = all (#174) */
+  keepRunSessions: number | null
 }
 
 /** Start values: a draft from the composer, or a schedule being edited. */
@@ -55,7 +57,11 @@ export interface ScheduleFormInitial {
   target?: ScheduleTarget
   fireAtUnix?: number
   recurrence?: ScheduleRecurrence
+  keepRunSessions?: number | null
 }
+
+/** "Keep run sessions" choices (#174); "all" keeps every run session. */
+const KEEP_RUN_SESSIONS = [5, 10, 20, 50] as const
 
 interface ScheduleDialogProps {
   open: boolean
@@ -152,6 +158,7 @@ export function ScheduleDialog({
   const [time, setTime] = useState(start.time)
   const [weekday, setWeekday] = useState(start.weekday)
   const [customCron, setCustomCron] = useState(start.cron)
+  const [keep, setKeep] = useState(String(initial.keepRunSessions ?? 'all'))
   const [confirmYolo, setConfirmYolo] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -161,6 +168,7 @@ export function ScheduleDialog({
     setPrompt(initial.prompt)
     setName(initial.name ?? '')
     setTarget(initial.target ?? (agentName ? 'agent' : defaultTarget(kind)))
+    setKeep(String(initial.keepRunSessions ?? 'all'))
     setAt(
       toDateTimeLocal(
         initial.fireAtUnix
@@ -209,6 +217,8 @@ export function ScheduleDialog({
         target,
         fireAtUnix: kind === 'once' ? (fireAtUnix ?? undefined) : undefined,
         recurrence: recurrence ?? undefined,
+        keepRunSessions:
+          target === 'new_session' && keep !== 'all' ? Number(keep) : null,
       })
       onOpenChange(false)
     } catch (err) {
@@ -363,6 +373,29 @@ export function ScheduleDialog({
                     A new session in this worktree each run
                   </NativeSelectOption>
                 </NativeSelect>
+              </div>
+            )}
+
+            {target === 'new_session' && (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="schedule-keep-runs">Keep run sessions</Label>
+                <NativeSelect
+                  id="schedule-keep-runs"
+                  value={keep}
+                  onChange={e => setKeep(e.target.value)}
+                >
+                  <NativeSelectOption value="all">All</NativeSelectOption>
+                  {KEEP_RUN_SESSIONS.map(n => (
+                    <NativeSelectOption key={n} value={String(n)}>
+                      Last {n}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelect>
+                <p className="text-xs text-muted-foreground">
+                  Older run sessions are archived after each run. A run that
+                  waits for input, is pinned or starred, or where you replied
+                  stays.
+                </p>
               </div>
             )}
 

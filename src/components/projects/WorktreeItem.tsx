@@ -34,6 +34,11 @@ import { AgentBadge } from '@/components/agents/AgentBadge'
 import { RoleBadge } from '@/components/graphs/RoleBadge'
 import { BaseSessionBadge } from './BaseSessionBadge'
 import { CollapsedCountBadge } from './CollapsedCountBadge'
+import {
+  ScheduledRunGroupHeader,
+  ScheduledRunsGroup,
+} from './ScheduledRunsGroup'
+import { splitScheduledRuns } from '@/lib/scheduled-run-sessions'
 import { sidebarRowId } from '@/lib/navigate-to-session'
 import { SessionFilterInput } from './SessionFilterInput'
 import { useSessionFilter } from './useSessionFilter'
@@ -68,6 +73,7 @@ import {
   groupCardsByStatus,
   isActionableWaitingStatus,
   statusConfig,
+  type SessionCardData,
 } from '@/components/chat/session-card-utils'
 import { useSessionsCardStoreState } from '@/components/chat/hooks/useCanvasStoreState'
 import { useDraftSessionIds } from '@/components/chat/hooks/useDraftSessionIds'
@@ -324,19 +330,24 @@ export function WorktreeItem({
   const sessionSortDirection =
     storedSortDirection ?? defaultSessionSortDirection(sessionSortMode)
 
-  const sessionGroups = useMemo(() => {
-    if (!showSessions) return []
+  // Sessions a schedule created go to the "Scheduled runs" group (#174).
+  const { sessionGroups, scheduledRuns } = useMemo(() => {
+    if (!showSessions) return { sessionGroups: [], scheduledRuns: [] }
     const sessions = filterSessions(
       sessionsData?.sessions ?? [],
       filterCriteria
     )
-    return sortSessionGroups(
-      groupCardsByStatus(
-        sessions.map(s => computeSessionCardData(s, storeState))
-      ),
-      sessionSortMode,
-      sessionSortDirection
+    const { regular, runs } = splitScheduledRuns(
+      sessions.map(s => computeSessionCardData(s, storeState))
     )
+    return {
+      sessionGroups: sortSessionGroups(
+        groupCardsByStatus(regular),
+        sessionSortMode,
+        sessionSortDirection
+      ),
+      scheduledRuns: runs,
+    }
   }, [
     showSessions,
     filterCriteria,
@@ -753,11 +764,161 @@ export function WorktreeItem({
     ]
   )
 
+  // One session row; the status groups and the "Scheduled runs" group
+  // (#174) render the same rows.
+  const renderSessionRow = (card: SessionCardData) => {
+    const config = statusConfig[card.status]
+    const isRenaming = renamingSessionId === card.session.id
+    const sessionActivityAt = getSessionActivityTimestamp(card.session)
+    const rowClassName = cn(
+      'flex items-center gap-1.5 py-1 cursor-pointer text-sm truncate text-left',
+      SIDEBAR_NESTED_ROW_SHAPE,
+      SIDEBAR_GROUPED_SESSION_ROW_PADDING,
+      activeSessionId === card.session.id && isSelected
+        ? cn(SIDEBAR_ROW_SELECTED, 'font-medium')
+        : activeSessionId === card.session.id
+          ? 'text-foreground/80 hover:text-foreground hover:bg-accent/50'
+          : 'text-muted-foreground hover:text-foreground hover:bg-accent/50',
+      shouldFadeRow(sessionActivityAt, activeSessionId === card.session.id) &&
+        'opacity-50 hover:opacity-100'
+    )
+    const rowContent = (
+      <>
+        <StatusIndicator
+          status={config.indicatorStatus}
+          variant={config.indicatorVariant}
+          shape={config.indicatorShape}
+          label={config.label}
+          className="h-1.5 w-1.5 shrink-0"
+        />
+        {card.status === 'paused' && (
+          <Pause className="h-3 w-3 shrink-0 text-muted-foreground" />
+        )}
+        {draftSessionIds.has(card.session.id) && <DraftGlyph />}
+        {isRenaming ? (
+          <input
+            ref={renameInputRef}
+            type="text"
+            value={renameValue}
+            onChange={e => setRenameValue(e.target.value)}
+            onBlur={e => handleRenameBlur(e, card.session.name)}
+            onKeyDown={e => handleRenameKeyDown(e, card.session.name)}
+            onClick={e => e.stopPropagation()}
+            className="w-full min-w-0 bg-transparent text-xs outline-none"
+          />
+        ) : (
+          <>
+            <span
+              className="flex-1 truncate min-w-0 text-xs"
+              title={`${config.label}: ${card.session.name || 'Untitled'}`}
+            >
+              {card.session.name || 'Untitled'}
+            </span>
+            <AgentBadge
+              sessionId={card.session.id}
+              sessionName={card.session.name}
+            />
+            <RoleBadge
+              roleId={card.session.role_id}
+              sessionName={card.session.name}
+            />
+            {card.limitHit && <LimitGlyph limit={card.limitHit} />}
+            <SessionNetworkGlyph
+              sessionId={card.session.id}
+              startedBySessionId={card.session.started_by_session_id}
+            />
+            {card.runError && <RunErrorGlyph error={card.runError} />}
+            {starredIds.has(card.session.id) && <StarGlyph />}
+            {card.session.todo_at && <TodoGlyph />}
+            {pinnedIds.has(card.session.id) && <PinGlyph />}
+            {/* Issue the workspace was created from. Dropped on a
+                              narrow sidebar, where the indented row has no room. */}
+            {!isNarrowSidebar && (
+              <LinkedIssueBadge issueNumber={worktree.issue_number} />
+            )}
+            {shouldShowLastActive(sessionActivityAt) && (
+              <span
+                className="shrink-0 text-[10px] tabular-nums text-muted-foreground/70"
+                title={`Last active: ${formatMessageTimestamp(sessionActivityAt)}`}
+              >
+                {formatRelativeTime(sessionActivityAt)}
+              </span>
+            )}
+            {/* The label comes last, after the timestamp. */}
+            {card.label && (
+              <span
+                className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide"
+                style={{
+                  backgroundColor: card.label.color,
+                  color: getLabelTextColor(card.label.color),
+                }}
+              >
+                {card.label.name}
+              </span>
+            )}
+          </>
+        )}
+      </>
+    )
+    return (
+      <ContextMenu key={card.session.id}>
+        {/* Disabled while renaming: a right-click in the input
+                          gets the text menu, not the session menu. */}
+        <ContextMenuTrigger asChild disabled={isRenaming}>
+          {isRenaming ? (
+            // An <input> cannot live inside a <button>, so the
+            // row degrades to a plain container while renaming.
+            <div
+              data-sidebar-row-id={sidebarRowId('session', card.session.id)}
+              className={rowClassName}
+            >
+              {rowContent}
+            </div>
+          ) : (
+            <button
+              type="button"
+              data-sidebar-row-id={sidebarRowId('session', card.session.id)}
+              onContextMenuCapture={closeOpenSessionContextMenus}
+              aria-current={
+                activeSessionId === card.session.id && isSelected
+                  ? 'page'
+                  : undefined
+              }
+              className={rowClassName}
+              onClick={e => {
+                e.stopPropagation()
+                handleSessionSelect(card.session.id)
+              }}
+              {...middleClickClose(() =>
+                handleSessionMiddleClose(card.session)
+              )}
+            >
+              {rowContent}
+            </button>
+          )}
+        </ContextMenuTrigger>
+        <SessionContextMenuItems
+          card={card}
+          worktreeId={worktree.id}
+          projectId={projectId}
+          contentClassName="w-56"
+          onRename={handleStartRename}
+          onManageLabels={sessionId => {
+            setLabelTargetSessionId(sessionId)
+            setLabelModalOpen(true)
+          }}
+          onArchive={handleArchiveSession}
+          onDelete={handleDeleteSession}
+        />
+      </ContextMenu>
+    )
+  }
+
   // Anything rendered under the row inside this workspace: filter field,
   // session list or the "no matching sessions" note.
+  const hasSessionRows = sessionGroups.length > 0 || scheduledRuns.length > 0
   const hasChildBlock =
-    filter.isOpen ||
-    (showSessions && (isFilterActive || sessionGroups.length > 0))
+    filter.isOpen || (showSessions && (isFilterActive || hasSessionRows))
 
   return (
     <div>
@@ -1005,7 +1166,7 @@ export function WorktreeItem({
         />
       )}
 
-      {showSessions && isFilterActive && sessionGroups.length === 0 && (
+      {showSessions && isFilterActive && !hasSessionRows && (
         <div
           className={cn(
             'ml-[14px] py-1 text-xs text-muted-foreground/70',
@@ -1017,7 +1178,7 @@ export function WorktreeItem({
       )}
 
       {/* Expandable session list grouped by status */}
-      {showSessions && sessionGroups.length > 0 && (
+      {showSessions && hasSessionRows && (
         <div
           className={cn(
             filter.isOpen ? 'py-0.5' : 'pb-0.5',
@@ -1046,176 +1207,27 @@ export function WorktreeItem({
                     {group.cards.length}
                   </span>
                 </div>
-                {group.cards.map(card => {
-                  const config = statusConfig[card.status]
-                  const isRenaming = renamingSessionId === card.session.id
-                  const sessionActivityAt = getSessionActivityTimestamp(
-                    card.session
-                  )
-                  const rowClassName = cn(
-                    'flex items-center gap-1.5 py-1 cursor-pointer text-sm truncate text-left',
-                    SIDEBAR_NESTED_ROW_SHAPE,
-                    SIDEBAR_GROUPED_SESSION_ROW_PADDING,
-                    activeSessionId === card.session.id && isSelected
-                      ? cn(SIDEBAR_ROW_SELECTED, 'font-medium')
-                      : activeSessionId === card.session.id
-                        ? 'text-foreground/80 hover:text-foreground hover:bg-accent/50'
-                        : 'text-muted-foreground hover:text-foreground hover:bg-accent/50',
-                    shouldFadeRow(
-                      sessionActivityAt,
-                      activeSessionId === card.session.id
-                    ) && 'opacity-50 hover:opacity-100'
-                  )
-                  const rowContent = (
-                    <>
-                      <StatusIndicator
-                        status={config.indicatorStatus}
-                        variant={config.indicatorVariant}
-                        shape={config.indicatorShape}
-                        label={config.label}
-                        className="h-1.5 w-1.5 shrink-0"
-                      />
-                      {card.status === 'paused' && (
-                        <Pause className="h-3 w-3 shrink-0 text-muted-foreground" />
-                      )}
-                      {draftSessionIds.has(card.session.id) && <DraftGlyph />}
-                      {isRenaming ? (
-                        <input
-                          ref={renameInputRef}
-                          type="text"
-                          value={renameValue}
-                          onChange={e => setRenameValue(e.target.value)}
-                          onBlur={e => handleRenameBlur(e, card.session.name)}
-                          onKeyDown={e =>
-                            handleRenameKeyDown(e, card.session.name)
-                          }
-                          onClick={e => e.stopPropagation()}
-                          className="w-full min-w-0 bg-transparent text-xs outline-none"
-                        />
-                      ) : (
-                        <>
-                          <span
-                            className="flex-1 truncate min-w-0 text-xs"
-                            title={`${config.label}: ${card.session.name || 'Untitled'}`}
-                          >
-                            {card.session.name || 'Untitled'}
-                          </span>
-                          <AgentBadge
-                            sessionId={card.session.id}
-                            sessionName={card.session.name}
-                          />
-                          <RoleBadge
-                            roleId={card.session.role_id}
-                            sessionName={card.session.name}
-                          />
-                          {card.limitHit && (
-                            <LimitGlyph limit={card.limitHit} />
-                          )}
-                          <SessionNetworkGlyph
-                            sessionId={card.session.id}
-                            startedBySessionId={
-                              card.session.started_by_session_id
-                            }
-                          />
-                          {card.runError && (
-                            <RunErrorGlyph error={card.runError} />
-                          )}
-                          {starredIds.has(card.session.id) && <StarGlyph />}
-                          {card.session.todo_at && <TodoGlyph />}
-                          {pinnedIds.has(card.session.id) && <PinGlyph />}
-                          {/* Issue the workspace was created from. Dropped on a
-                              narrow sidebar, where the indented row has no room. */}
-                          {!isNarrowSidebar && (
-                            <LinkedIssueBadge
-                              issueNumber={worktree.issue_number}
-                            />
-                          )}
-                          {shouldShowLastActive(sessionActivityAt) && (
-                            <span
-                              className="shrink-0 text-[10px] tabular-nums text-muted-foreground/70"
-                              title={`Last active: ${formatMessageTimestamp(sessionActivityAt)}`}
-                            >
-                              {formatRelativeTime(sessionActivityAt)}
-                            </span>
-                          )}
-                          {/* The label comes last, after the timestamp. */}
-                          {card.label && (
-                            <span
-                              className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide"
-                              style={{
-                                backgroundColor: card.label.color,
-                                color: getLabelTextColor(card.label.color),
-                              }}
-                            >
-                              {card.label.name}
-                            </span>
-                          )}
-                        </>
-                      )}
-                    </>
-                  )
-                  return (
-                    <ContextMenu key={card.session.id}>
-                      {/* Disabled while renaming: a right-click in the input
-                          gets the text menu, not the session menu. */}
-                      <ContextMenuTrigger asChild disabled={isRenaming}>
-                        {isRenaming ? (
-                          // An <input> cannot live inside a <button>, so the
-                          // row degrades to a plain container while renaming.
-                          <div
-                            data-sidebar-row-id={sidebarRowId(
-                              'session',
-                              card.session.id
-                            )}
-                            className={rowClassName}
-                          >
-                            {rowContent}
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            data-sidebar-row-id={sidebarRowId(
-                              'session',
-                              card.session.id
-                            )}
-                            onContextMenuCapture={closeOpenSessionContextMenus}
-                            aria-current={
-                              activeSessionId === card.session.id && isSelected
-                                ? 'page'
-                                : undefined
-                            }
-                            className={rowClassName}
-                            onClick={e => {
-                              e.stopPropagation()
-                              handleSessionSelect(card.session.id)
-                            }}
-                            {...middleClickClose(() =>
-                              handleSessionMiddleClose(card.session)
-                            )}
-                          >
-                            {rowContent}
-                          </button>
-                        )}
-                      </ContextMenuTrigger>
-                      <SessionContextMenuItems
-                        card={card}
-                        worktreeId={worktree.id}
-                        projectId={projectId}
-                        contentClassName="w-56"
-                        onRename={handleStartRename}
-                        onManageLabels={sessionId => {
-                          setLabelTargetSessionId(sessionId)
-                          setLabelModalOpen(true)
-                        }}
-                        onArchive={handleArchiveSession}
-                        onDelete={handleDeleteSession}
-                      />
-                    </ContextMenu>
-                  )
-                })}
+                {group.cards.map(renderSessionRow)}
               </div>
             )
           })}
+          <ScheduledRunsGroup
+            worktreeId={worktree.id}
+            runs={scheduledRuns}
+            className={SIDEBAR_SESSION_GROUP_PADDING}
+          >
+            {groups =>
+              groups.map(group => (
+                <div key={group.scheduleId}>
+                  <ScheduledRunGroupHeader
+                    group={group}
+                    className={SIDEBAR_SESSION_GROUP_PADDING}
+                  />
+                  {group.cards.map(renderSessionRow)}
+                </div>
+              ))
+            }
+          </ScheduledRunsGroup>
         </div>
       )}
 

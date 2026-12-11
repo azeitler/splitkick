@@ -3812,6 +3812,7 @@ pub async fn dispatch_command(
                 name: from_field_opt(&args, "name")?,
                 target: from_field_opt(&args, "target")?.unwrap_or_default(),
                 template: from_field_opt(&args, "template")?,
+                keep_run_sessions: field_opt(&args, "keepRunSessions", "keep_run_sessions")?,
             };
             to_value(
                 crate::chat::create_schedule(
@@ -3837,6 +3838,7 @@ pub async fn dispatch_command(
                 target: from_field_opt(&args, "target")?.unwrap_or_default(),
                 fire_at_unix: field_opt(&args, "fireAtUnix", "fire_at_unix")?,
                 recurrence: from_field_opt(&args, "recurrence")?,
+                keep_run_sessions: field_opt(&args, "keepRunSessions", "keep_run_sessions")?,
             };
             to_value(crate::chat::update_schedule(app.clone(), schedule_id, changes).await?)
         }

@@ -984,6 +984,12 @@ pub struct Session {
     /// Session that started this one through the Splitkick MCP (read-only, from metadata)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_by_session_id: Option<String>,
+    /// Schedule whose run created this session (read-only, from metadata, #174)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule_id: Option<String>,
+    /// That schedule's name when the run started (read-only, from metadata)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule_name: Option<String>,
     /// Session this one was forked from (read-only, from metadata)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forked_from_session_id: Option<String>,
@@ -1161,6 +1167,8 @@ impl Session {
             approved_plan_message_ids: vec![],
             plan_handoffs: vec![],
             started_by_session_id: None,
+            schedule_id: None,
+            schedule_name: None,
             forked_from_session_id: None,
             serves: vec![],
             role_id: None,
@@ -1399,6 +1407,8 @@ impl SessionMetadata {
             approved_plan_message_ids: self.approved_plan_message_ids.clone(),
             plan_handoffs: self.plan_handoffs.clone(),
             started_by_session_id: self.started_by_session_id.clone(),
+            schedule_id: self.schedule_id.clone(),
+            schedule_name: self.schedule_name.clone(),
             forked_from_session_id: self.forked_from_session_id.clone(),
             serves: self.serves.clone(),
             role_id: self.role_id.clone(),
@@ -2061,6 +2071,13 @@ pub struct SessionMetadata {
     /// Only `chat::session_links` writes it; it is never synced back from `Session`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_by_session_id: Option<String>,
+    /// Schedule whose run created this session (`target: new_session`
+    /// only). Written by `chat::schedules`; never synced back from `Session`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule_id: Option<String>,
+    /// The schedule's display name when the run started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule_name: Option<String>,
     /// Graph refs this session serves: `<graph-id>#<node-id>` or `<graph-id>`.
     /// Written only by the graph commands; never synced back from `Session`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -2215,6 +2232,8 @@ impl SessionMetadata {
             scheduled_wakeup: None,
             forked_from_session_id: None,
             started_by_session_id: None,
+            schedule_id: None,
+            schedule_name: None,
             serves: vec![],
             role_id: None,
             graph_permission: None,

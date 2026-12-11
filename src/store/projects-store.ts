@@ -60,6 +60,9 @@ interface ProjectsUIState {
   collapsedAgentNodeKeys: Set<string>
   // Agent IDs whose "Previous Sessions" group is open. It starts closed.
   expandedAgentPreviousIds: Set<string>
+  // Worktree IDs whose "Scheduled runs" group is open (#174). It starts
+  // closed and is not persisted.
+  expandedScheduledRunIds: Set<string>
 
   // Starred sessions, across every project, in star order
   starredSessions: StarredSessionRef[]
@@ -139,6 +142,7 @@ interface ProjectsUIState {
   toggleAgentExpanded: (agentId: string) => void
   toggleAgentNodeCollapsed: (nodeKey: string) => void
   toggleAgentPreviousExpanded: (agentId: string) => void
+  toggleScheduledRunsExpanded: (worktreeId: string) => void
   // Collapse all / Expand all: replace the three sets at once.
   setAgentTree: (tree: {
     expandedAgentIds: string[]
@@ -249,6 +253,7 @@ export const useProjectsStore = create<ProjectsUIState>()(
       expandedAgentIds: new Set<string>(),
       collapsedAgentNodeKeys: new Set<string>(),
       expandedAgentPreviousIds: new Set<string>(),
+      expandedScheduledRunIds: new Set<string>(),
       starredSessions: [],
       starredSectionCollapsed: false,
       todoSectionCollapsed: false,
@@ -592,6 +597,21 @@ export const useProjectsStore = create<ProjectsUIState>()(
           },
           undefined,
           'toggleAgentPreviousExpanded'
+        ),
+
+      toggleScheduledRunsExpanded: worktreeId =>
+        set(
+          state => {
+            const newSet = new Set(state.expandedScheduledRunIds)
+            if (newSet.has(worktreeId)) {
+              newSet.delete(worktreeId)
+            } else {
+              newSet.add(worktreeId)
+            }
+            return { expandedScheduledRunIds: newSet }
+          },
+          undefined,
+          'toggleScheduledRunsExpanded'
         ),
 
       setAgentTree: ({

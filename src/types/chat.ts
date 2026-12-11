@@ -349,6 +349,10 @@ export interface Session {
   plan_handoffs?: PlanHandoff[]
   /** Session that started this one through the Splitkick MCP (#62) */
   started_by_session_id?: string | null
+  /** Schedule whose run created this session (`new_session` target, #174) */
+  schedule_id?: string | null
+  /** That schedule's name when the run started */
+  schedule_name?: string | null
   /** Session this one was forked from */
   forked_from_session_id?: string | null
   /** Graph refs this session serves: `<graph-id>#<node-id>` or `<graph-id>` */
@@ -456,6 +460,9 @@ export interface Schedule {
   template?: Record<string, unknown>
   /** The last 50 fires, oldest first; missing on schedules that never ran */
   history?: ScheduleRun[]
+  /** `new_session` only: run sessions to keep; older ones are archived after
+   * each run. Absent = all (#174) */
+  keep_run_sessions?: number | null
 }
 
 /** How a queued scheduled run ended (reported by the queue drain). */

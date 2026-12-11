@@ -9,6 +9,11 @@ import {
 } from '@/components/chat/session-card-utils'
 import { getSessionActivityTimestamp } from '@/components/projects/worktree-sort-utils'
 import { cn } from '@/lib/utils'
+import { splitScheduledRuns } from '@/lib/scheduled-run-sessions'
+import {
+  ScheduledRunGroupHeader,
+  ScheduledRunsGroup,
+} from '@/components/projects/ScheduledRunsGroup'
 import type { Worktree } from '@/types/projects'
 
 /**
@@ -41,7 +46,10 @@ export function CanvasWorktreeExpandButton({
   )
 }
 
-/** The sessions of one worktree, in the canvas' status-group order. */
+/**
+ * The sessions of one worktree, in the canvas' status-group order. Sessions a
+ * schedule created follow in the collapsed "Scheduled runs" group (#174).
+ */
 export function CanvasWorktreeSessions({
   worktree,
   projectId,
@@ -53,7 +61,7 @@ export function CanvasWorktreeSessions({
   cards: SessionCardData[]
   onOpen: (sessionId: string) => void
 }) {
-  const shortcuts: SessionShortcut[] = cards.map(card => ({
+  const toShortcut = (card: SessionCardData): SessionShortcut => ({
     sessionId: card.session.id,
     projectId,
     worktreeId: worktree.id,
@@ -63,14 +71,16 @@ export function CanvasWorktreeSessions({
     // Every row is in this worktree, so line 2 names the status instead.
     context: statusConfig[card.status].label,
     activityAt: getSessionActivityTimestamp(card.session),
-  }))
+  })
+  const { regular, runs } = splitScheduledRuns(cards)
+  const shortcuts = regular.map(toShortcut)
 
   return (
     <div
       className="mb-2 ml-4 border-l border-border/60 pl-2 [&>button]:min-h-11"
       data-testid={`worktree-sessions-${worktree.id}`}
     >
-      {shortcuts.length === 0 ? (
+      {cards.length === 0 ? (
         <p className="px-2 py-3 text-xs text-muted-foreground">No sessions</p>
       ) : (
         <SessionShortcutRows
@@ -80,6 +90,25 @@ export function CanvasWorktreeSessions({
           onOpen={shortcut => onOpen(shortcut.sessionId)}
         />
       )}
+      <ScheduledRunsGroup
+        worktreeId={worktree.id}
+        runs={runs}
+        className="min-h-11 px-2"
+      >
+        {groups =>
+          groups.map(group => (
+            <div key={group.scheduleId} className="[&>button]:min-h-11">
+              <ScheduledRunGroupHeader group={group} className="px-2 pt-1" />
+              <SessionShortcutRows
+                shortcuts={group.cards.map(toShortcut)}
+                variant="canvas"
+                layout="stacked"
+                onOpen={shortcut => onOpen(shortcut.sessionId)}
+              />
+            </div>
+          ))
+        }
+      </ScheduledRunsGroup>
     </div>
   )
 }

@@ -52,6 +52,7 @@ export function useComposerSchedule(
         name: values.name || undefined,
         target: values.target,
         template: toScheduleTemplate(draft.queued),
+        keepRunSessions: values.keepRunSessions,
       })
       clearComposer()
       await queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all })

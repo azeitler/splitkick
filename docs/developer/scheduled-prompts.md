@@ -37,7 +37,38 @@ so no window has to be open.
 | `last_*` | Last run time, outcome (`queued`, `skipped`, `failed`), error, session |
 | `history` | The last 50 fires, oldest first: `fired_at_unix`, `outcome`, `session_id`, `error`, and `end` / `ended_at_unix` once the queue drain reports the run's end (`completed`, `waiting`, `cancelled`, `failed`). Written in `apply_fire_result` / `take_due` and `scheduled_run_finished`. A run with no `end` takes its state from its session in the UI (`scheduleRunState`), because the frontend queue processor can send a scheduled prompt without the end report |
 
+| `keep_run_sessions` | `new_session` only: how many run sessions stay (`None` = all). See "Run sessions" |
+
 Every new field has `#[serde(default)]`: older files still load.
+
+## Run sessions (#174)
+
+A `new_session` schedule creates one session per run. Those sessions are
+listed apart from the regular ones.
+
+- **Mark:** `enqueue` writes `SessionMetadata.schedule_id` and
+  `schedule_name` (the schedule's name, or the start of its prompt) on the
+  run's new session; `to_session` shows them read-only on `Session`. Only
+  `new_session` marks: a schedule that sends into an existing session never
+  does. A fork (`fork.rs`) and a move (`prepare_moved_metadata`) clear both.
+- **Backfill:** `load_all_from_disk` marks older run sessions from each
+  `new_session` schedule's `history` (`backfill_run_sessions`): queued runs
+  in the schedule's worktree, never the schedule's own `session_id`, never a
+  session already marked.
+- **Lists:** `src/lib/scheduled-run-sessions.ts` splits and groups the cards;
+  `src/components/projects/ScheduledRunsGroup.tsx` is the collapsed
+  "Scheduled runs" group, sub-grouped by schedule, newest first. Used by the
+  sidebar tree (`WorktreeItem.tsx`) and the phone list
+  (`CanvasWorktreeSessions.tsx`). The header keeps a dot for a run that waits,
+  failed or is unread. Open state: `useProjectsStore.expandedScheduledRunIds`
+  per worktree, not persisted (closed at start).
+- **Retention:** after each successful fire (`fire_due`, `run_now`),
+  `prune_run_sessions` archives the schedule's open run sessions past the
+  newest `keep_run_sessions` through `commands::archive_session` (which calls
+  `agents::session_gone`). Skipped (`run_is_protected`): a running session,
+  one that waits for input or has queued prompts, a pinned or starred one
+  (`ui-state.json`), and one with more than one run (someone replied).
+  "Archive retention" then deletes them as usual.
 
 ## Fire path
 
@@ -75,7 +106,9 @@ headless server installs no notifier: a connected client notifies.
 
 `list_schedules`, `create_schedule`, `update_schedule`, `set_schedule_enabled`,
 `run_schedule_now`, `delete_schedule` — jean-core commands, so only a
-`dispatch.rs` arm. Each mutation emits `cache:invalidate` with `schedules`.
+`dispatch.rs` arm. `create_schedule` and `update_schedule` take
+`keepRunSessions` (absent = all); so does the MCP `create_schedule`, and
+`list_schedules` returns it. Each mutation emits `cache:invalidate` with `schedules`.
 
 ## Closing the window
 

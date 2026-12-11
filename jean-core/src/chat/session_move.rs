@@ -72,6 +72,9 @@ pub(crate) fn prepare_moved_metadata(metadata: &mut SessionMetadata, from_path: 
     metadata.grok_session_id = None;
     metadata.kimi_session_id = None;
     metadata.antigravity_session_id = None;
+    // A moved session is the user's now, no longer one of a schedule's runs (#174).
+    metadata.schedule_id = None;
+    metadata.schedule_name = None;
     // A second move before any turn keeps the first path: that is the one the
     // earlier turns name.
     if metadata.pending_move.is_none() {

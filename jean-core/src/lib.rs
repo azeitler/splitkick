@@ -3997,6 +3997,13 @@ fn get_ui_state_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app_data_dir.join(UI_STATE_FILE))
 }
 
+/// The saved UI state, or `None` when there is none or it does not parse.
+/// For backend reads such as pinned and starred sessions (#174).
+pub(crate) fn read_ui_state_file(app: &AppHandle) -> Option<UIState> {
+    let contents = std::fs::read_to_string(get_ui_state_path(app).ok()?).ok()?;
+    serde_json::from_str(&contents).ok()
+}
+
 async fn load_ui_state(app: AppHandle) -> Result<UIState, String> {
     log::trace!("Loading UI state from disk");
     let state_path = get_ui_state_path(&app)?;

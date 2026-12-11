@@ -128,6 +128,9 @@ pub(crate) fn prepare_forked_session(
     forked.last_opened_at = Some(created_at);
     // Mirror the metadata links, so the returned Session is right before a refetch.
     forked.started_by_session_id = None;
+    // A fork is the user's own session, not one of the schedule's runs (#174).
+    forked.schedule_id = None;
+    forked.schedule_name = None;
     forked.forked_from_session_id = Some(source.id.clone());
     forked.archived_at = None;
     forked.archived_by_base_close = None;
@@ -273,6 +276,8 @@ pub(crate) fn prepare_forked_metadata(
 
     // A fork is not started by the source's parent; `forked_from` is its link.
     metadata.started_by_session_id = None;
+    metadata.schedule_id = None;
+    metadata.schedule_name = None;
     metadata.forked_from_session_id = Some(source_session_id.to_string());
     metadata.pending_fork = Some(strategy);
     // A fork carries its own handoff; a move the source never finished is not its.

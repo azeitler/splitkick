@@ -7,6 +7,20 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- **Scheduled run sessions are grouped, and a schedule can keep only the
+  last few.** Sessions that a schedule starts for each run are no longer
+  listed with the regular sessions. They appear in a collapsed "Scheduled
+  runs" group per worktree, sub-grouped by schedule, newest first, in the
+  sidebar and in the phone list. A dot on the group header shows a run that
+  waits for input, failed or is unread. Older run sessions are grouped too.
+  The schedule editor has a new setting, "Keep run sessions" (All, Last 5, 10,
+  20 or 50): after each run, the schedule archives its older run sessions.
+  It never archives a run that is running, waits for input, is pinned or
+  starred, or where someone replied. The MCP tool `create_schedule` takes
+  `keepRunSessions`. (#174)
+
 ### Changed
 
 - **Loading labels show a spinner and end without "…".** The session and
