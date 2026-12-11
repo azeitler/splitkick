@@ -3,6 +3,7 @@ import { confirmAction } from '@/components/ui/confirm-dialog'
 import React, { useCallback, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
+  Ban,
   Copy,
   Link2,
   Eye,
@@ -434,11 +435,30 @@ const OnePasswordButton: React.FC<{ urls: OnePasswordItemUrl[] }> = ({
   )
 }
 
-const InstanceNameField: React.FC<{
+/** Instance colors other clients (Splitkick Go) show for this server (#167). */
+export const INSTANCE_COLORS = [
+  { name: 'Orange (Splitkick)', hex: '#FF5A1F' },
+  { name: 'Red', hex: '#EF4444' },
+  { name: 'Amber', hex: '#F59E0B' },
+  { name: 'Green', hex: '#22C55E' },
+  { name: 'Teal', hex: '#14B8A6' },
+  { name: 'Blue', hex: '#3B82F6' },
+  { name: 'Violet', hex: '#8B5CF6' },
+  { name: 'Pink', hex: '#EC4899' },
+  { name: 'Slate', hex: '#64748B' },
+] as const
+
+const INSTANCE_GROUP_MAX_LENGTH = 40
+
+/** A text preference saved on blur or Enter; empty saves `null`. */
+const InstanceTextField: React.FC<{
+  label: string
+  description: string
   value: string | null
-  defaultName: string | undefined
-  onSave: (name: string | null) => void
-}> = ({ value, defaultName, onSave }) => {
+  placeholder: string | undefined
+  maxLength?: number
+  onSave: (value: string | null) => void
+}> = ({ label, description, value, placeholder, maxLength, onSave }) => {
   const [draft, setDraft] = useState<string | null>(null)
   const save = () => {
     if (draft == null) return
@@ -447,22 +467,73 @@ const InstanceNameField: React.FC<{
     setDraft(null)
   }
   return (
-    <InlineField
-      label="Instance Name"
-      description={`The name other ${PRODUCT_NAME} apps and devices see. Empty uses the computer name.`}
-    >
+    <InlineField label={label} description={description}>
       <Input
         type="text"
-        aria-label="Instance Name"
+        aria-label={label}
         className="w-64"
         value={draft ?? value ?? ''}
-        placeholder={defaultName}
+        placeholder={placeholder}
+        maxLength={maxLength}
         onChange={event => setDraft(event.target.value)}
         onBlur={save}
         onKeyDown={event => {
           if (event.key === 'Enter') save()
         }}
       />
+    </InlineField>
+  )
+}
+
+const InstanceColorField: React.FC<{
+  value: string | null
+  onSave: (color: string | null) => void
+}> = ({ value, onSave }) => {
+  const selected = value?.toUpperCase() ?? null
+  const options = [
+    { name: 'None', hex: null },
+    ...INSTANCE_COLORS.map(color => ({ name: color.name, hex: color.hex })),
+  ]
+  return (
+    <InlineField
+      label="Color"
+      description="Helps you tell this instance apart in other apps."
+    >
+      <div
+        role="radiogroup"
+        aria-label="Color"
+        className="flex flex-wrap items-center gap-2"
+      >
+        {options.map(option => {
+          const checked = option.hex === selected
+          return (
+            <Tooltip key={option.name}>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={checked}
+                  aria-label={option.name}
+                  onClick={() => {
+                    if (!checked) onSave(option.hex)
+                  }}
+                  className={`flex h-6 w-6 items-center justify-center rounded-full border transition-shadow ${
+                    checked
+                      ? 'ring-2 ring-ring ring-offset-2 ring-offset-background'
+                      : 'hover:ring-2 hover:ring-muted-foreground/40'
+                  } ${option.hex ? 'border-transparent' : 'border-border bg-background text-muted-foreground'}`}
+                  style={
+                    option.hex ? { backgroundColor: option.hex } : undefined
+                  }
+                >
+                  {!option.hex && <Ban className="h-3.5 w-3.5" />}
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>{option.name}</TooltipContent>
+            </Tooltip>
+          )
+        })}
+      </div>
     </InlineField>
   )
 }
@@ -604,6 +675,9 @@ const WebAccessServerPane: React.FC = () => {
     preferences?.session_backup_device_name?.trim() ||
     defaultInstanceName ||
     undefined
+  const instanceColor = preferences?.web_access_instance_color ?? null
+  const instanceGroup = preferences?.web_access_instance_group ?? null
+  const linkInstance = { color: instanceColor, group: instanceGroup }
 
   // Native local app only: `op` runs on the backend host, and the user must
   // sit there to approve its prompt. Never offered in Web Access or for a
@@ -663,7 +737,12 @@ const WebAccessServerPane: React.FC = () => {
   const handleCopyConnectionLink = useCallback(
     async (url: string) => {
       try {
-        await copyToClipboard(connectionLink(url, linkToken, instanceName))
+        await copyToClipboard(
+          connectionLink(url, linkToken, instanceName, {
+            color: instanceColor,
+            group: instanceGroup,
+          })
+        )
         toast.success('Connection link copied', {
           description: `Open it on another computer to add this server in ${PRODUCT_NAME}.`,
         })
@@ -671,7 +750,7 @@ const WebAccessServerPane: React.FC = () => {
         toast.error(getErrorMessage(error))
       }
     },
-    [linkToken, instanceName]
+    [linkToken, instanceName, instanceColor, instanceGroup]
   )
 
   const validateBindHost = useCallback(async (host: string) => {
@@ -810,11 +889,31 @@ const WebAccessServerPane: React.FC = () => {
 
       <SettingsSection title="Server" anchorId="pref-web-access-section-server">
         <div className="space-y-4">
-          <InstanceNameField
+          <InstanceTextField
+            label="Instance Name"
+            description={`The name other ${PRODUCT_NAME} apps and devices see. Empty uses the computer name.`}
             value={preferences?.session_backup_device_name ?? null}
-            defaultName={defaultInstanceName}
+            placeholder={defaultInstanceName}
             onSave={name =>
               patchPreferences.mutate({ session_backup_device_name: name })
+            }
+          />
+
+          <InstanceColorField
+            value={instanceColor}
+            onSave={color =>
+              patchPreferences.mutate({ web_access_instance_color: color })
+            }
+          />
+
+          <InstanceTextField
+            label="Group"
+            description={`Sorts this instance into a group in other ${PRODUCT_NAME} apps.`}
+            value={instanceGroup}
+            placeholder="for example Home, Office, Servers"
+            maxLength={INSTANCE_GROUP_MAX_LENGTH}
+            onSave={group =>
+              patchPreferences.mutate({ web_access_instance_group: group })
             }
           />
 
@@ -1008,7 +1107,12 @@ const WebAccessServerPane: React.FC = () => {
                     onOpen={handleOpenUrl}
                     onCopy={handleCopyUrl}
                     onCopyConnectionLink={handleCopyConnectionLink}
-                    qrLink={connectionLink(boundUrl, linkToken, instanceName)}
+                    qrLink={connectionLink(
+                      boundUrl,
+                      linkToken,
+                      instanceName,
+                      linkInstance
+                    )}
                   />
                 )}
                 {tailscaleServe && (
@@ -1020,7 +1124,8 @@ const WebAccessServerPane: React.FC = () => {
                     qrLink={connectionLink(
                       tailscaleServe.url,
                       linkToken,
-                      instanceName
+                      instanceName,
+                      linkInstance
                     )}
                     label="Tailscale"
                     hint={

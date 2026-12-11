@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from '@/test/test-utils'
 import userEvent from '@testing-library/user-event'
 import QRCode from 'qrcode'
@@ -386,6 +387,82 @@ describe('WebAccessPane Instance Name and 1Password', () => {
         connectionLink('http://192.168.1.20:3456', 'secret-token', 'Mac 1'),
         expect.objectContaining({ type: 'svg' })
       )
+    )
+  })
+
+  it('saves color and group and puts them into the link and QR code (#167)', async () => {
+    let prefs = { ...defaultPreferences, session_backup_device_name: 'Mac 1' }
+    invokeMock.mockImplementation((command: string, args?: unknown) => {
+      if (command === 'load_preferences') return Promise.resolve(prefs)
+      if (command === 'patch_preferences') {
+        prefs = { ...prefs, ...(args as { patch: object }).patch }
+        return Promise.resolve(null)
+      }
+      if (command === 'get_http_server_status') return Promise.resolve(status)
+      if (command === 'list_http_bind_host_options') return Promise.resolve([])
+      if (command === 'get_default_device_name')
+        return Promise.resolve('Computer Name')
+      return Promise.resolve(null)
+    })
+    render(<WebAccessPane />)
+
+    const colors = await screen.findByRole('radiogroup', { name: 'Color' })
+    expect(within(colors).getAllByRole('radio')).toHaveLength(10)
+    expect(within(colors).getByRole('radio', { name: 'None' })).toHaveAttribute(
+      'aria-checked',
+      'true'
+    )
+    await userEvent.click(within(colors).getByRole('radio', { name: 'Blue' }))
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('patch_preferences', {
+        patch: { web_access_instance_color: '#3B82F6' },
+      })
+    )
+    await waitFor(() =>
+      expect(
+        within(colors).getByRole('radio', { name: 'Blue' })
+      ).toHaveAttribute('aria-checked', 'true')
+    )
+
+    const group = screen.getByRole('textbox', { name: 'Group' })
+    expect(group).toHaveAttribute(
+      'placeholder',
+      'for example Home, Office, Servers'
+    )
+    expect(group).toHaveAttribute('maxLength', '40')
+    await userEvent.type(group, '  Home Office {Enter}')
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('patch_preferences', {
+        patch: { web_access_instance_group: 'Home Office' },
+      })
+    )
+    await waitFor(() => expect(group).toHaveValue('Home Office'))
+
+    const expected = connectionLink(
+      'http://192.168.1.20:3456',
+      'secret-token',
+      'Mac 1',
+      { color: '#3B82F6', group: 'Home Office' }
+    )
+    expect(expected).toContain('&color=3B82F6&group=Home%20Office')
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Show connection QR code' })
+    )
+    await waitFor(() =>
+      expect(vi.mocked(QRCode.toString)).toHaveBeenCalledWith(
+        expected,
+        expect.objectContaining({ type: 'svg' })
+      )
+    )
+
+    await userEvent.keyboard('{Escape}')
+    await userEvent.click(
+      await within(colors).findByRole('radio', { name: 'None' })
+    )
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith('patch_preferences', {
+        patch: { web_access_instance_color: null },
+      })
     )
   })
 
