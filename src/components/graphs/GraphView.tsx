@@ -14,6 +14,7 @@ import {
   GitCommitHorizontal,
   Inbox,
   ListTree,
+  Loader2,
   Network,
   Play,
   Workflow,
@@ -109,9 +110,14 @@ export function GraphView({ graphId }: { graphId: string }) {
         {toolbar}
         {isMobile && <MobileBackButton />}
         <p data-testid="graph-load-error" className="max-w-xl text-center">
-          {!error && isLoading
-            ? 'Loading graph…'
-            : `Could not load the graph. ${error ?? ''}`}
+          {!error && isLoading ? (
+            <span className="inline-flex items-center gap-2">
+              <Loader2 className="size-3.5 animate-spin" aria-hidden />
+              Loading graph
+            </span>
+          ) : (
+            `Could not load the graph. ${error ?? ''}`
+          )}
         </p>
         {(error || !isLoading) && <RemoveGraphButton graphId={graphId} />}
       </div>

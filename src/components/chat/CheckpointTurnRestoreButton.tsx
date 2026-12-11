@@ -162,7 +162,7 @@ export const CheckpointTurnRestoreButton = memo(
       }
       if (!checkpoint) {
         if (!isFetched) {
-          toast.message('Loading checkpoints…')
+          toast.message('Loading checkpoints')
           return
         }
         toast.error(

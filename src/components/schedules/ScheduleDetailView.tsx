@@ -5,6 +5,7 @@ import {
   CalendarClock,
   ChevronLeft,
   Clock,
+  Loader2,
   Pause,
   Pencil,
   Play,
@@ -224,9 +225,14 @@ export function ScheduleDetailView({ scheduleId }: { scheduleId: string }) {
         {back}
         <CalendarClock className="size-8" aria-hidden="true" />
         <p data-testid="schedule-detail-missing">
-          {isLoading
-            ? 'Loading schedule…'
-            : 'This schedule no longer exists: it ran once and is done, or it was deleted.'}
+          {isLoading ? (
+            <span className="inline-flex items-center gap-2">
+              <Loader2 className="size-3.5 animate-spin" aria-hidden />
+              Loading schedule
+            </span>
+          ) : (
+            'This schedule no longer exists: it ran once and is done, or it was deleted.'
+          )}
         </p>
       </div>
     )

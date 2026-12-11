@@ -10,8 +10,8 @@ export function setAppSkeletonVisible(visible: boolean): void {
 
 /** Start steps the app names after its code runs (see start loader). */
 export const START_STEP_LABELS = {
-  loadingProjects: 'Loading projects…',
-  connecting: 'Connecting…',
+  loadingProjects: 'Loading projects',
+  connecting: 'Connecting',
 } as const
 
 /**

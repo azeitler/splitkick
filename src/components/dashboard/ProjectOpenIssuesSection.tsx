@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useState } from 'react'
-import { CircleDot } from 'lucide-react'
+import { CircleDot, Loader2 } from 'lucide-react'
 import { HomeSection } from '@/components/home/HomeSection'
 import { HOME_FILTER_MIN_ITEMS } from '@/components/home/home-utils'
 import { IssuePreviewModal } from '@/components/worktree/IssuePreviewModal'
@@ -88,7 +88,10 @@ export const ProjectOpenIssuesSection = memo(function ProjectOpenIssuesSection({
   if (isLoading) {
     return (
       <HomeSection title="Open issues">
-        <p className="text-sm text-muted-foreground">Loading issues…</p>
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" aria-hidden />
+          Loading issues
+        </p>
       </HomeSection>
     )
   }

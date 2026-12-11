@@ -33,10 +33,10 @@ describe('setAppSkeletonStep', () => {
 
     const step = skeleton.querySelector<HTMLElement>('.sk-step')
     expect(step?.hidden).toBe(false)
-    expect(step?.textContent).toBe('Loading projects…')
+    expect(step?.textContent).toBe('Loading projects')
 
     setAppSkeletonStep('connecting')
-    expect(step?.textContent).toBe('Connecting…')
+    expect(step?.textContent).toBe('Connecting')
   })
 
   it('does nothing without the skeleton (desktop app removes it)', () => {

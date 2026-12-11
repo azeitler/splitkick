@@ -365,7 +365,7 @@ export function useNewWorktreeHandlers(data: Data, setters: Setters) {
 
       setIsBulkInvestigating(true)
       const toastId = toast.loading(
-        `Starting investigation of ${issues.length} issues…`
+        `Starting investigation of ${issues.length} issues`
       )
 
       const results = await Promise.allSettled(
@@ -435,7 +435,7 @@ export function useNewWorktreeHandlers(data: Data, setters: Setters) {
 
       setIsBulkInvestigating(true)
       const toastId = toast.loading(
-        `Starting investigation of ${prs.length} PRs…`
+        `Starting investigation of ${prs.length} PRs`
       )
 
       const results = await Promise.allSettled(
@@ -525,7 +525,7 @@ export function useNewWorktreeHandlers(data: Data, setters: Setters) {
 
       setIsBulkInvestigating(true)
       const toastId = toast.loading(
-        `Starting investigation of ${items.length} security items…`
+        `Starting investigation of ${items.length} security items`
       )
 
       const results = await Promise.allSettled(
@@ -619,7 +619,7 @@ export function useNewWorktreeHandlers(data: Data, setters: Setters) {
 
       setIsBulkInvestigating(true)
       const toastId = toast.loading(
-        `Starting investigation of ${issues.length} Linear issues…`
+        `Starting investigation of ${issues.length} Linear issues`
       )
 
       const results = await Promise.allSettled(
@@ -671,7 +671,7 @@ export function useNewWorktreeHandlers(data: Data, setters: Setters) {
 
       setIsBulkInvestigating(true)
       const toastId = toast.loading(
-        `Starting investigation of ${issues.length} Sentry issues…`
+        `Starting investigation of ${issues.length} Sentry issues`
       )
 
       const results = await Promise.allSettled(

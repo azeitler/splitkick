@@ -7,6 +7,7 @@ import {
   Globe,
   History,
   Image,
+  Loader2,
   Trash2,
   X,
 } from 'lucide-react'
@@ -103,7 +104,12 @@ export function SessionArtifactsTab({
   )
 
   if (!loaded) {
-    return <p className="px-3 py-6 text-sm text-muted-foreground">Loading…</p>
+    return (
+      <p className="flex items-center gap-2 px-3 py-6 text-sm text-muted-foreground">
+        <Loader2 className="size-3.5 animate-spin" aria-hidden />
+        Loading
+      </p>
+    )
   }
   if (sorted.length === 0) {
     return (

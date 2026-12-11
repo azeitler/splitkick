@@ -1,3 +1,4 @@
+import { Loader2 } from 'lucide-react'
 import { StatusIndicator } from '@/components/ui/status-indicator'
 import { BackendLabel } from '@/components/ui/backend-label'
 import { navigateToSession } from '@/lib/navigate-to-session'
@@ -178,7 +179,12 @@ export function SessionNetworkTree({
   }
 
   if (isLoading) {
-    return <p className="px-2 py-4 text-sm text-muted-foreground">Loading…</p>
+    return (
+      <p className="flex items-center gap-2 px-2 py-4 text-sm text-muted-foreground">
+        <Loader2 className="size-3.5 animate-spin" aria-hidden />
+        Loading
+      </p>
+    )
   }
   if (isError || !network || !rows) {
     return (

@@ -384,7 +384,7 @@ const OnePasswordButton: React.FC<{ urls: OnePasswordItemUrl[] }> = ({
   const [saving, setSaving] = useState(false)
   const handleClick = useCallback(async () => {
     setSaving(true)
-    const toastId = toast.loading('Saving to 1Password…', {
+    const toastId = toast.loading('Saving to 1Password', {
       description: 'Approve the 1Password prompt if it shows.',
     })
     try {

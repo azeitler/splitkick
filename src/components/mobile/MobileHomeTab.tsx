@@ -2,6 +2,7 @@ import { memo, useCallback, useMemo, useState } from 'react'
 import {
   Archive,
   Folder,
+  Loader2,
   MessagesSquare,
   Plus,
   Settings,
@@ -194,7 +195,10 @@ function HomeSessions({
 
   if (isLoading && recent.length === 0 && unread.length === 0) {
     return (
-      <p className="px-1 text-sm text-muted-foreground">Loading sessions…</p>
+      <p className="flex items-center gap-2 px-1 text-sm text-muted-foreground">
+        <Loader2 className="size-3.5 animate-spin" aria-hidden />
+        Loading sessions
+      </p>
     )
   }
 

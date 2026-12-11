@@ -6,6 +6,7 @@ import {
   GitMerge,
   GitPullRequestArrow,
   GitPullRequestClosed,
+  Loader2,
   OctagonX,
   ScanEye,
   XCircle,
@@ -135,7 +136,12 @@ function ActivityFeed({ projectId }: RecentActivitySectionProps) {
   }
 
   if (isLoading) {
-    return <p className="text-sm text-muted-foreground">Loading activity…</p>
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="size-3.5 animate-spin" aria-hidden />
+        Loading activity
+      </p>
+    )
   }
 
   if (events.length === 0) {

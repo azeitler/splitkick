@@ -1,5 +1,5 @@
 import { memo, useMemo, useState } from 'react'
-import { History } from 'lucide-react'
+import { History, Loader2 } from 'lucide-react'
 import { useAllSessions } from '@/services/chat'
 import { useCanvasStoreState } from '@/components/chat/hooks/useCanvasStoreState'
 import { Input } from '@/components/ui/input'
@@ -44,7 +44,10 @@ export const MobileHistoryTab = memo(function MobileHistoryTab() {
   return (
     <MobileTabPage title="History" testId="mobile-tab-history">
       {isLoading && rows.length === 0 ? (
-        <p className="px-1 text-sm text-muted-foreground">Loading history…</p>
+        <p className="flex items-center gap-2 px-1 text-sm text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" aria-hidden />
+          Loading history
+        </p>
       ) : rows.length === 0 ? (
         <MobileEmptyState icon={History} title="No history yet">
           Sessions you open appear here, most recent first.

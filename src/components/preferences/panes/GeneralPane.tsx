@@ -5143,12 +5143,20 @@ export const GeneralPane: React.FC<{ scope?: PreferencesPaneScope }> = ({
                   description="Connected remote server version"
                 >
                   <span className="font-mono text-sm text-muted-foreground">
-                    {isRemoteServerInfoLoading
-                      ? 'Loading…'
-                      : formatRemoteServerLabel({
-                          appVersion: remoteServerInfo?.appVersion,
-                          serverVersion: remoteServerInfo?.serverVersion,
-                        })}
+                    {isRemoteServerInfoLoading ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Loader2
+                          className="size-3.5 animate-spin"
+                          aria-hidden
+                        />
+                        Loading
+                      </span>
+                    ) : (
+                      formatRemoteServerLabel({
+                        appVersion: remoteServerInfo?.appVersion,
+                        serverVersion: remoteServerInfo?.serverVersion,
+                      })
+                    )}
                   </span>
                 </InlineField>
               )}

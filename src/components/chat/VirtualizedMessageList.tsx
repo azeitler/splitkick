@@ -10,6 +10,7 @@ import {
   useCallback,
 } from 'react'
 import { flushSync } from 'react-dom'
+import { Loader2 } from 'lucide-react'
 import type {
   ChatMessage,
   Question,
@@ -437,11 +438,16 @@ export const VirtualizedMessageList = memo(
               disabled={isLoadingOlder}
               className="w-full text-center text-muted-foreground text-xs py-2 opacity-60 hover:opacity-100 transition-opacity cursor-pointer disabled:cursor-wait"
             >
-              {isLoadingOlder
-                ? 'Loading older messages…'
-                : hasMoreMessages
-                  ? `↑ Load more (${startIndex} older messages)`
-                  : `↑ Load older messages (${loadedRunStartIndex} older runs on disk)`}
+              {isLoadingOlder ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Loader2 className="size-3 animate-spin" aria-hidden />
+                  Loading older messages
+                </span>
+              ) : hasMoreMessages ? (
+                `↑ Load more (${startIndex} older messages)`
+              ) : (
+                `↑ Load older messages (${loadedRunStartIndex} older runs on disk)`
+              )}
             </button>
           )}
 

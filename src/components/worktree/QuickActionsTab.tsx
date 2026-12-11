@@ -248,9 +248,14 @@ export function QuickActionsTab({
           >
             <GitBranch className="h-3 w-3 shrink-0 text-muted-foreground" />
             <span className="truncate flex-1 text-left font-mono">
-              {isLoadingBranches && !effectiveBaseBranch
-                ? 'Loading…'
-                : (effectiveBaseBranch ?? 'Select branch')}
+              {isLoadingBranches && !effectiveBaseBranch ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Loader2 className="size-3 animate-spin" aria-hidden />
+                  Loading
+                </span>
+              ) : (
+                (effectiveBaseBranch ?? 'Select branch')
+              )}
             </span>
             <ChevronsUpDown className="h-3 w-3 shrink-0 opacity-50" />
           </button>
@@ -265,7 +270,14 @@ export function QuickActionsTab({
             <CommandInput placeholder="Search branches..." />
             <CommandList onWheel={e => e.stopPropagation()}>
               <CommandEmpty>
-                {isLoadingBranches ? 'Loading branches…' : 'No branches found.'}
+                {isLoadingBranches ? (
+                  <span className="inline-flex items-center gap-2">
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                    Loading branches
+                  </span>
+                ) : (
+                  'No branches found.'
+                )}
               </CommandEmpty>
               <CommandGroup>
                 {branchOptions.map(branch => {

@@ -1,4 +1,4 @@
-import { FolderInput, FolderOpen, GitBranch } from 'lucide-react'
+import { FolderInput, FolderOpen, GitBranch, Loader2 } from 'lucide-react'
 import {
   ContextMenuItem,
   ContextMenuSeparator,
@@ -88,7 +88,14 @@ function MoveTargets({
       <ContextMenuSeparator />
       {targets.length === 0 ? (
         <ContextMenuItem disabled>
-          {isLoading ? 'Loading worktrees…' : 'No other worktree here'}
+          {isLoading ? (
+            <>
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden />
+              Loading worktrees
+            </>
+          ) : (
+            'No other worktree here'
+          )}
         </ContextMenuItem>
       ) : (
         targets.map(target => (

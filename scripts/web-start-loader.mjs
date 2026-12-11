@@ -21,9 +21,9 @@
  */
 
 /** Text under the bar while the app downloads (no product name, see #72). */
-export const DOWNLOAD_LABEL = 'Loading app…'
+export const DOWNLOAD_LABEL = 'Loading app'
 /** Text once the app code runs and before App.tsx names its own step. */
-export const STARTING_LABEL = 'Starting…'
+export const STARTING_LABEL = 'Starting'
 
 const ENTRY_RE =
   /\s*<script type="module" crossorigin src="(\/assets\/[^"]+\.js)"><\/script>/

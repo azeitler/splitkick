@@ -1,4 +1,5 @@
 import { createElement, memo, useCallback, useMemo, useState } from 'react'
+import { Loader2 } from 'lucide-react'
 import { StatusIndicator } from '@/components/ui/status-indicator'
 import { getLabelTextColor } from '@/lib/label-colors'
 import { formatRelativeTime } from '@/lib/relative-time'
@@ -92,7 +93,10 @@ export const RecentSessionsSection = memo(function RecentSessionsSection({
   if (isLoading) {
     return (
       <HomeSection title="Recent sessions">
-        <p className="text-sm text-muted-foreground">Loading sessions…</p>
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" aria-hidden />
+          Loading sessions
+        </p>
       </HomeSection>
     )
   }

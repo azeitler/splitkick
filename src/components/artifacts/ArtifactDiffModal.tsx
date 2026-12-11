@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { GitCompare } from 'lucide-react'
+import { GitCompare, Loader2 } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -137,7 +137,10 @@ export function ArtifactDiffModal({
   }, [fromVersion, toVersion, snapshotDir, image])
 
   let body: ReactNode = (
-    <p className="py-6 text-center text-sm text-muted-foreground">Loading…</p>
+    <p className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
+      <Loader2 className="size-3.5 animate-spin" aria-hidden />
+      Loading
+    </p>
   )
   if (!fromVersion || !toVersion) {
     body = (

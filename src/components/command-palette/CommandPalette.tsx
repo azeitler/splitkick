@@ -579,9 +579,14 @@ export function CommandPalette({
         <CommandList className="max-h-[calc(var(--app-height,100dvh)_-_var(--safe-area-top)_-_var(--safe-area-bottom)_-_11.5rem)] sm:max-h-[min(640px,65dvh,calc(var(--app-height,100dvh)_-_10vh_-_var(--safe-area-top)_-_var(--safe-area-bottom)_-_8rem))]">
           {mode === 'quick' && !(queryLongEnough && searchHits.length > 0) && (
             <CommandEmpty>
-              {queryLongEnough && isSearching
-                ? 'Searching messages…'
-                : 'No results found.'}
+              {queryLongEnough && isSearching ? (
+                <span className="inline-flex items-center gap-2">
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                  Searching messages
+                </span>
+              ) : (
+                'No results found.'
+              )}
             </CommandEmpty>
           )}
           {mode === 'sessions' && (

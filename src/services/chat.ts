@@ -259,7 +259,7 @@ export async function reconnectNativeCliSession(
     markOpened,
   })
 
-  if (showToast) toast.success('Reconnecting session…')
+  if (showToast) toast.success('Reconnecting session')
 }
 
 // Query keys for chat

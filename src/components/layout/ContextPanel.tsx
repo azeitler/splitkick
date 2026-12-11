@@ -1,5 +1,12 @@
 import type { ReactNode } from 'react'
-import { FolderTree, Network, Package, Workflow, X } from 'lucide-react'
+import {
+  FolderTree,
+  Loader2,
+  Network,
+  Package,
+  Workflow,
+  X,
+} from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -329,7 +336,12 @@ function GraphTab({
 }) {
   const session = useTargetSession(worktreeId, sessionId)
   if (!session) {
-    return <p className="px-3 py-6 text-sm text-muted-foreground">Loading…</p>
+    return (
+      <p className="flex items-center gap-2 px-3 py-6 text-sm text-muted-foreground">
+        <Loader2 className="size-3.5 animate-spin" aria-hidden />
+        Loading
+      </p>
+    )
   }
   return <SessionGraphPanel session={session} />
 }

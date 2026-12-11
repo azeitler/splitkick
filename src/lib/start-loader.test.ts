@@ -55,14 +55,14 @@ describe('Web Access start loader', () => {
     vi.stubGlobal('fetch', fetchMock)
 
     runLoader()
-    expect(step()).toBe('Loading app… 0%')
+    expect(step()).toBe('Loading app 0%')
     expect(document.querySelector<HTMLElement>('.sk-progress')?.hidden).toBe(
       false
     )
 
     entry.send(100)
     await flush()
-    expect(step()).toBe('Loading app… 25%')
+    expect(step()).toBe('Loading app 25%')
     expect(
       document.querySelector('.sk-progress')?.getAttribute('aria-valuenow')
     ).toBe('25')
@@ -76,7 +76,7 @@ describe('Web Access start loader', () => {
     await flush()
 
     expect(moduleScript()?.getAttribute('src')).toBe('/assets/index-abc.js')
-    expect(step()).toBe('Starting…')
+    expect(step()).toBe('Starting')
     expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 

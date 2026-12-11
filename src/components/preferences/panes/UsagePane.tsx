@@ -429,7 +429,7 @@ export const UsagePane: React.FC<UsagePaneProps> = ({
     refetch: () => unknown
   }) => {
     if (claudeUsage.isLoading) {
-      return <LoadingLine label="Loading usage…" />
+      return <LoadingLine label="Loading usage" />
     }
     if (claudeUsage.isError) {
       const message = getQueryErrorMessage(
@@ -538,7 +538,7 @@ export const UsagePane: React.FC<UsagePaneProps> = ({
       return <LoadingLine label="Checking authentication…" />
     }
     if (codexUsage.isLoading) {
-      return <LoadingLine label="Loading usage…" />
+      return <LoadingLine label="Loading usage" />
     }
     if (codexUsage.isError) {
       return (
@@ -604,7 +604,7 @@ export const UsagePane: React.FC<UsagePaneProps> = ({
       return <LoadingLine label="Checking authentication…" />
     }
     if (grokUsage.isLoading) {
-      return <LoadingLine label="Loading usage…" />
+      return <LoadingLine label="Loading usage" />
     }
     if (grokUsage.isError) {
       return (

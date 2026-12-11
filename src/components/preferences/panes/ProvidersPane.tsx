@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { confirmAction } from '@/components/ui/confirm-dialog'
 import { invoke } from '@/lib/transport'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
+import { Loader2, Pencil, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -817,7 +817,10 @@ const PiProvidersEditor: React.FC<{
           {error && <p className="text-xs text-destructive">{error}</p>}
           <div className="flex gap-2">
             <Button size="sm" onClick={validateAndSave} disabled={saving}>
-              {saving ? 'Saving…' : 'Save'}
+              {saving && (
+                <Loader2 className="size-3.5 animate-spin" aria-hidden />
+              )}
+              {saving ? 'Saving' : 'Save'}
             </Button>
             <Button size="sm" variant="ghost" onClick={cancelEdit}>
               Cancel

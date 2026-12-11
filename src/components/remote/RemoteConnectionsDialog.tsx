@@ -525,7 +525,7 @@ export function RemoteConnectionsDialog({
 
     setError(null)
     setInstalling(true)
-    setProgress('Starting remote install…')
+    setProgress('Starting remote install')
 
     try {
       const result = await invoke<InstallRemoteResult>(

@@ -43,7 +43,7 @@ export function useDebugSessionListener() {
 
   const startDebugSession = useEffectEvent(
     async (request: DebugSessionRequest) => {
-      const toastId = toast.loading('Starting debug session…')
+      const toastId = toast.loading('Starting debug session')
       try {
         const worktree = await resolveTarget(request)
         if (!worktree) throw new Error('No worktree to debug in')

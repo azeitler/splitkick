@@ -7,6 +7,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Changed
+
+- **Loading labels show a spinner and end without "…".** The session and
+  project loading view and about 25 other loading labels (lists, history,
+  branches, usage, search, save buttons) show a turning spinner next to the
+  label. The label now reads "Loading session" instead of
+  "Loading session…". Menu items that open a dialog keep their "…". With
+  reduced motion the spinner stands still.
+
 ### Fixed
 
 - **Add remote warns when macOS will block a plain HTTP address.** The macOS
