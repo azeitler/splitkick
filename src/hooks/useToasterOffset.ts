@@ -45,7 +45,7 @@ export function useToasterOffset(): {
   )
   const selectedWorktreeId = useProjectsStore(s => s.selectedWorktreeId)
 
-  // Match FloatingDock's resolution order so the hook tracks whichever
+  // The session modal's worktree first, so the hook tracks whichever
   // worktree is actually displaying browser surfaces.
   const currentWorktreeId = sessionChatModalOpen
     ? (sessionChatModalWorktreeId ?? activeWorktreeId ?? selectedWorktreeId)

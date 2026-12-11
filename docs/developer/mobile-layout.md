@@ -37,7 +37,7 @@ desktop title bar carries has a home on the phone:
 | App / server / CLI update badges | Updates section of the Settings page, and a dot on the Home gear                                                                                                                                     |
 | GitHub, Sponsor, version         | About section of the Settings page                                                                                                                                                                   |
 | Unread bell                      | Unread section on Home, and a count badge on the Home icon                                                                                                                                           |
-| File browser toggle              | The session header: opens the side panel drawer on its Files tab; Network and Graph are the other tabs (#98)                                                                                       |
+| File browser toggle              | The session header: opens the side panel drawer on its Files tab; Network and Graph are the other tabs (#98)                                                                                         |
 | Sidebar toggle, back / forward   | Nothing: the tab bar and the project / session stack are the navigation                                                                                                                              |
 
 The unread bell was also the only thing that refetched `['all-sessions']` when a
@@ -99,8 +99,9 @@ forks, new worktrees) is unchanged and still renders over everything.
 
 The rest of the phone shell: `MobileFileBrowser` is a left `Sheet`, the chat
 toolbar swaps its desktop controls for `MobileToolbarMenu` /
-`MobileSettingsMenu` / `MobileBackendModelPickerSheet`, and the corner
-`FloatingDock` hides at the tab root, where that corner belongs to search.
+`MobileSettingsMenu` / `MobileBackendModelPickerSheet`. There is no corner
+dock: search and usage are tabs, and a session's GitHub, PR and alert links
+are in `MobileSettingsMenu`.
 
 The tab bar sits low, concentric with the display's rounded corners: bottom
 padding `max(0.5rem, --safe-area-bottom − 0.75rem)` (22pt on an iPhone, inside

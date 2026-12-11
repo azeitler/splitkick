@@ -177,9 +177,8 @@ export function MobileProjectLayer({
       data-phase={layer.phase}
       onAnimationEnd={handleAnimationEnd}
       className={cn(
-        // Over the tab bar (z-[1]) but under the corner FloatingDock (z-10),
-        // which must stay reachable inside a project as it was before. The
-        // z-index also contains the canvas's own z-indexes in this layer.
+        // Over the tab bar (z-[1]). The z-index also contains the canvas's
+        // own z-indexes in this layer.
         'absolute inset-0 z-[2] flex flex-col',
         // Push: the tab shows through until the session slides in over it.
         isPush ? 'pointer-events-none' : 'bg-background shadow-2xl',

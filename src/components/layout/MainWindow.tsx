@@ -209,7 +209,6 @@ const CloseWorktreeDialog = lazy(() =>
     default: mod.CloseWorktreeDialog,
   }))
 )
-import { FloatingDock } from '@/components/ui/floating-dock'
 import { Toaster } from '@/components/ui/sonner'
 import { toast } from 'sonner'
 import { BrowserSidePane } from '@/components/browser/BrowserSidePane'
@@ -631,7 +630,6 @@ export function MainWindow() {
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <div className="relative min-w-0 flex-1 overflow-hidden">
           <MainWindowContent />
-          <FloatingDock />
         </div>
         {/* Browser bottom panel - native-only, pinned to bottom */}
         <BrowserPanel />

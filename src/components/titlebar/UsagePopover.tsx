@@ -1,4 +1,4 @@
-import { createElement, useCallback, useState } from 'react'
+import { createElement, useCallback, useEffect, useState } from 'react'
 import { BarChart3 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -266,6 +266,18 @@ export function UsagePopover({ className }: { className?: string } = {}) {
   const openSettings = useCallback(() => {
     setOpen(false)
     useUIStore.getState().openPreferencesPane('usage')
+  }, [])
+
+  // The usage shortcut (open_usage_dropdown, useMainWindowEventListeners).
+  // Claiming the event tells the sender not to fall back to Settings → Usage.
+  useEffect(() => {
+    const handler = (event: Event) => {
+      if (event.defaultPrevented) return
+      event.preventDefault()
+      setOpen(prev => !prev)
+    }
+    window.addEventListener('toggle-usage-menu', handler)
+    return () => window.removeEventListener('toggle-usage-menu', handler)
   }, [])
 
   return (

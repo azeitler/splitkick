@@ -23,6 +23,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- **The floating corner dock is gone.** Each of its items has another
+  place: the sidebar footer has the usage popover, the toolbar search opens
+  the command palette, and Archived is a nav item. On a phone, search and
+  usage are tabs, and the session menu holds the GitHub, PR and alert
+  links. The dock no longer covers the Home lists. ⌘U opens the footer's
+  usage popover from every view, also in a chat. Without a sidebar
+  footer (zen mode, phone), it opens Settings → Usage. (#162)
+
 - **Sessions may change graphs by default; read-only is opt-in.** A session
   without its own graph permission and without a role now has `write`, not
   `read`, so it can update a roadmap when told to. A session started as

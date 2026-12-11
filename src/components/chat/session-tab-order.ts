@@ -20,7 +20,7 @@ export function sortSessionCardsForTabs(
  *
  * When the sessions query is transiently empty (invalidate after send, web
  * reconnect), keep the store's active session so ChatWindow is not unmounted —
- * unmounting blanks the modal and shows FloatingDock instead of chat input.
+ * unmounting blanks the modal and drops the chat input.
  */
 export function resolveModalSessionId(
   activeSessionId: string | undefined,

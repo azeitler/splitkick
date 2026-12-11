@@ -6,7 +6,6 @@ const sourceFiles = [
   // The canvas tab-bar menu lives in the shared SessionContextMenuItems.
   'src/components/chat/SessionContextMenuItems.tsx',
   'src/components/chat/SessionListRow.tsx',
-  'src/components/ui/floating-dock.tsx',
   'src/components/chat/toolbar/MobileSettingsMenu.tsx',
 ]
 

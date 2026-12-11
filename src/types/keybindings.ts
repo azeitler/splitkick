@@ -453,14 +453,14 @@ export const KEYBINDING_DEFINITIONS: KeybindingDefinition[] = [
   {
     action: 'open_quick_menu',
     label: 'Quick menu',
-    description: 'Open the floating quick menu',
+    description: "Open the chat toolbar's menu",
     default_shortcut: 'mod+period',
     category: 'navigation',
   },
   {
     action: 'open_usage_dropdown',
     label: 'Usage dropdown',
-    description: 'Open the floating usage dropdown',
+    description: 'Open the usage popover in the sidebar footer',
     default_shortcut: 'mod+u',
     category: 'navigation',
   },

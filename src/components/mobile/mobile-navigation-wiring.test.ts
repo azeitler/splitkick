@@ -55,13 +55,7 @@ describe('stacking on a phone', () => {
     return Number(match?.[1] ?? match?.[2])
   }
 
-  it('keeps the corner dock above the project modal', () => {
-    // The dock was reachable over the canvas before the canvas became a
-    // modal; a layer above it hid the corner menu inside every project.
-    const dock = z(
-      read('src/components/ui/floating-dock.tsx'),
-      'absolute right-4 z-'
-    )
+  it('puts the project modal over the tab bar', () => {
     const layer = z(
       read('src/components/mobile/MobileProjectLayer.tsx'),
       "'absolute inset-0 z-"
@@ -72,7 +66,6 @@ describe('stacking on a phone', () => {
     )
 
     expect(tabBar).toBeLessThan(layer)
-    expect(layer).toBeLessThan(dock)
   })
 })
 

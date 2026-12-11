@@ -1,6 +1,6 @@
 import type * as PreferencesService from '@/services/preferences'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render, screen } from '@/test/test-utils'
+import { act, render, screen } from '@/test/test-utils'
 import userEvent from '@testing-library/user-event'
 import {
   UsagePopover,
@@ -141,6 +141,19 @@ describe('UsagePopover', () => {
     expect(state.preferencesOpen).toBe(true)
     expect(state.preferencesPane).toBe('usage')
     expect(screen.queryByText('Claude')).not.toBeInTheDocument()
+  })
+
+  it('opens on the usage shortcut and claims it', async () => {
+    render(<UsagePopover />)
+
+    const event = new CustomEvent('toggle-usage-menu', { cancelable: true })
+    act(() => {
+      window.dispatchEvent(event)
+    })
+
+    // Claimed: the shortcut does not fall back to Settings.
+    expect(event.defaultPrevented).toBe(true)
+    expect(await screen.findByText('Claude')).toBeInTheDocument()
   })
 
   const signInCodex = () => {
