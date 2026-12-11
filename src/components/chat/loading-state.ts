@@ -44,14 +44,14 @@ export function describeLoadingState({
   connected: boolean
   errorMessage?: string | null
 }): LoadingCopy {
-  const lost = 'Connection lost. Reconnecting…'
+  const lost = 'Connection lost. Reconnecting.'
   switch (phase) {
     case 'loading':
-      return { title: `Loading ${subject}…`, detail: null, showRetry: false }
+      return { title: `Loading ${subject}`, detail: null, showRetry: false }
     case 'slow':
       return {
-        title: `Loading ${subject}…`,
-        detail: connected ? 'This is taking longer than usual…' : lost,
+        title: `Loading ${subject}`,
+        detail: connected ? 'This is taking longer than usual.' : lost,
         showRetry: true,
       }
     case 'error':
@@ -67,6 +67,9 @@ export function describeLoadingState({
  * Retry a load that may still hang. `refetch()` joins a request in flight
  * while the query has no data yet, so it cannot unstick a first load that
  * never answers. Cancel that request first, then fetch again.
+ *
+ * Resolves when the new request ends (also when it fails). A disabled query
+ * (its inputs are still missing) is not fetched: it resolves at once.
  */
 export async function retryQuery(
   queryClient: QueryClient,

@@ -1,5 +1,5 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { describeLoadingState, loadingPhase, retryQuery } from './loading-state'
 
 describe('loadingPhase', () => {
@@ -14,9 +14,23 @@ describe('loadingPhase', () => {
 describe('describeLoadingState', () => {
   const base = { subject: 'session', connected: true }
 
+  it('labels a running load without a trailing ellipsis', () => {
+    for (const phase of ['loading', 'slow', 'error'] as const) {
+      for (const connected of [true, false]) {
+        const copy = describeLoadingState({
+          phase,
+          subject: 'session',
+          connected,
+        })
+        expect(copy.title).not.toMatch(/(…|\.\.\.)$/)
+        expect(copy.detail ?? '').not.toMatch(/(…|\.\.\.)$/)
+      }
+    }
+  })
+
   it('says what loads and offers no retry at first', () => {
     expect(describeLoadingState({ ...base, phase: 'loading' })).toEqual({
-      title: 'Loading session…',
+      title: 'Loading session',
       detail: null,
       showRetry: false,
     })
@@ -24,8 +38,8 @@ describe('describeLoadingState', () => {
 
   it('explains a slow load with the connection up', () => {
     expect(describeLoadingState({ ...base, phase: 'slow' })).toEqual({
-      title: 'Loading session…',
-      detail: 'This is taking longer than usual…',
+      title: 'Loading session',
+      detail: 'This is taking longer than usual.',
       showRetry: true,
     })
   })
@@ -33,10 +47,10 @@ describe('describeLoadingState', () => {
   it('names a lost connection', () => {
     expect(
       describeLoadingState({ ...base, connected: false, phase: 'slow' }).detail
-    ).toBe('Connection lost. Reconnecting…')
+    ).toBe('Connection lost. Reconnecting.')
     expect(
       describeLoadingState({ ...base, connected: false, phase: 'error' }).detail
-    ).toBe('Connection lost. Reconnecting…')
+    ).toBe('Connection lost. Reconnecting.')
   })
 
   it('shows the error with Retry', () => {
@@ -80,6 +94,44 @@ describe('retryQuery', () => {
     await retryQuery(client, ['session', 'a'])
     expect(calls).toBe(2)
     expect(client.getQueryData(['session', 'a'])).toBe('loaded')
+    unsubscribe()
+  })
+
+  it('fetches an active query again and resolves when it ends', async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: 0 } },
+    })
+    let calls = 0
+    const observer = new QueryObserver(client, {
+      queryKey: ['session', 'b'],
+      queryFn: () => {
+        calls += 1
+        return `answer ${calls}`
+      },
+    })
+    const unsubscribe = observer.subscribe(() => undefined)
+    await vi.waitFor(() => expect(calls).toBe(1))
+
+    await retryQuery(client, ['session', 'b'])
+    expect(calls).toBe(2)
+    expect(client.getQueryData(['session', 'b'])).toBe('answer 2')
+    unsubscribe()
+  })
+
+  it('does not fetch a disabled query and resolves at once', async () => {
+    const client = new QueryClient()
+    const queryFn = vi.fn(() => 'wrong answer')
+    // Disabled while an input (a worktree path) is still missing.
+    const observer = new QueryObserver(client, {
+      queryKey: ['sessions', ''],
+      queryFn,
+      enabled: false,
+    })
+    const unsubscribe = observer.subscribe(() => undefined)
+
+    await retryQuery(client, ['sessions', ''])
+    expect(queryFn).not.toHaveBeenCalled()
+    expect(client.getQueryData(['sessions', ''])).toBeUndefined()
     unsubscribe()
   })
 })

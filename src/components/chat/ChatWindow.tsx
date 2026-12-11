@@ -3482,18 +3482,26 @@ export function ChatWindow({
                                   key={deferredSessionId ?? 'none'}
                                   subject="session"
                                   error={session ? null : sessionError}
-                                  onRetry={() => {
-                                    if (isSessionsLoading && activeWorktreeId)
-                                      void retryQuery(
-                                        queryClient,
-                                        chatQueryKeys.sessions(activeWorktreeId)
-                                      )
-                                    if (deferredSessionId)
-                                      void retryQuery(
-                                        queryClient,
-                                        chatQueryKeys.session(deferredSessionId)
-                                      )
-                                  }}
+                                  onRetry={() =>
+                                    Promise.all([
+                                      isSessionsLoading && activeWorktreeId
+                                        ? retryQuery(
+                                            queryClient,
+                                            chatQueryKeys.sessions(
+                                              activeWorktreeId
+                                            )
+                                          )
+                                        : null,
+                                      deferredSessionId
+                                        ? retryQuery(
+                                            queryClient,
+                                            chatQueryKeys.session(
+                                              deferredSessionId
+                                            )
+                                          )
+                                        : null,
+                                    ])
+                                  }
                                 />
                               </div>
                             ) : (

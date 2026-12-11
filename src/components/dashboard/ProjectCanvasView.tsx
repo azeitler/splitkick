@@ -3280,16 +3280,22 @@ export function ProjectCanvasView({
   const loadError =
     worktreesError ?? sessionQueries.find(q => q.isError && !q.data)?.error
   if ((isLoading || loadError) && worktreeSections.length === 0) {
-    const retryLoad = () => {
-      void retryQuery(queryClient, projectsQueryKeys.worktrees(projectId))
-      readyWorktrees.forEach((wt, i) => {
-        if (sessionQueries[i]?.data) return
-        void retryQuery(queryClient, [
-          ...chatQueryKeys.sessions(wt.id),
-          'with-counts',
-        ])
-      })
-    }
+    // Retry every load this view waits for (see isLoading above).
+    const retryLoad = () =>
+      Promise.all([
+        projectsLoading
+          ? retryQuery(queryClient, projectsQueryKeys.list())
+          : null,
+        retryQuery(queryClient, projectsQueryKeys.worktrees(projectId)),
+        ...readyWorktrees.map((wt, i) =>
+          sessionQueries[i]?.data
+            ? null
+            : retryQuery(queryClient, [
+                ...chatQueryKeys.sessions(wt.id),
+                'with-counts',
+              ])
+        ),
+      ])
     // Opaque and full page: the push layer passes taps through to the tab
     // under it, and a tap there must not start a second open meanwhile.
     return (

@@ -19,6 +19,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   this cause first instead of CORS or a login proxy. The SSH install text and
   the headless server guide recommend `tailscale serve` over plain HTTP. (#166)
 
+- **Retry on the loading view shows that it works.** On a slow or lost
+  connection, Retry on the session or project loading view sent a new
+  request, but the view stayed the same: the same text and the same Retry
+  button, and after an error the same error until the new answer came. The
+  tap seemed to do nothing. Retry now starts over: the view says that it
+  loads again and hides Retry until the new request ends or takes too long.
+  Then it shows the loaded view or the error. The project view now also
+  retries the project list when it waits for it.
+
 ## [1.6.6] - 2026-12-10
 
 Built on Jean 0.1.73.

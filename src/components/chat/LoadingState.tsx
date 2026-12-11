@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { AlertCircle, ChevronLeft } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { AlertCircle, ChevronLeft, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useBackendOffline } from '@/lib/backend-online'
@@ -15,8 +15,11 @@ interface LoadingStateProps {
   subject: string
   /** The load failed and has no data to show. */
   error?: unknown
-  /** Omit when a retry cannot help (a code chunk that still downloads). */
-  onRetry?: () => void
+  /**
+   * Omit when a retry cannot help (a code chunk that still downloads). Return
+   * the retry's promise: the view shows "loading" until it ends.
+   */
+  onRetry?: () => unknown
   /** Optional way out, for example back to the list. */
   onBack?: () => void
   /**
@@ -64,10 +67,15 @@ function ListSkeleton() {
 /**
  * The loading view for a session or project that may take long (#161).
  *
- * A skeleton of the view while it loads, with the state in words below it.
- * After `SLOW_LOADING_MS` the words explain the wait and offer Retry; a failed
- * load replaces the skeleton with the error. The slow timer starts when this
- * mounts: give it a `key` per loaded object so a new load starts a new timer.
+ * A skeleton of the view while it loads, with a spinner and the state in
+ * words below it. After `SLOW_LOADING_MS` the words explain the wait and offer
+ * Retry; a failed load replaces the skeleton with the error. The slow timer
+ * starts when this mounts: give it a `key` per loaded object so a new load
+ * starts a new timer.
+ *
+ * Retry starts over: "loading" again, and no error or Retry until the retry's
+ * promise ends. Without that the view looks the same after the click, and on a
+ * bad network the retry seems to do nothing.
  */
 export function LoadingState({
   subject,
@@ -79,15 +87,34 @@ export function LoadingState({
   className,
 }: LoadingStateProps) {
   const [isSlow, setIsSlow] = useState(false)
+  // Each Retry is a new attempt: it restarts the slow timer.
+  const [attempt, setAttempt] = useState(0)
+  const [retrying, setRetrying] = useState(false)
+  const attemptRef = useRef(0)
   // The same rule as the offline sign, so both always agree.
   const connected = !useBackendOffline()
 
   useEffect(() => {
     const timer = setTimeout(() => setIsSlow(true), SLOW_LOADING_MS)
     return () => clearTimeout(timer)
-  }, [])
+  }, [attempt])
 
-  const isError = error != null
+  const handleRetry = () => {
+    if (!onRetry) return
+    const current = ++attemptRef.current
+    setIsSlow(false)
+    setAttempt(current)
+    setRetrying(true)
+    void Promise.resolve(onRetry())
+      .catch(() => undefined)
+      .finally(() => {
+        // An older retry that ends late must not end a newer one.
+        if (attemptRef.current === current) setRetrying(false)
+      })
+  }
+
+  // The query keeps its old error while the retry runs: hide it until then.
+  const isError = error != null && !retrying
   const phase = loadingPhase({ isError, isSlow })
   const copy = describeLoadingState({
     phase,
@@ -108,10 +135,13 @@ export function LoadingState({
       )}
       <div
         className={cn(
-          'text-sm',
+          'flex items-center gap-2 text-sm',
           isError ? 'font-medium' : 'text-muted-foreground'
         )}
       >
+        {!isError && (
+          <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden />
+        )}
         {copy.title}
       </div>
       {copy.detail && (
@@ -127,7 +157,12 @@ export function LoadingState({
             </Button>
           )}
           {onRetry && (
-            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleRetry}
+            >
               Retry
             </Button>
           )}

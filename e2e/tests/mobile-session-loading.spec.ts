@@ -134,16 +134,16 @@ test.describe('Phone: opening a session on a slow connection', () => {
     await expect(state).toHaveAttribute('data-phase', 'loading', {
       timeout: 15_000,
     })
-    await expect(state).toContainText('Loading session…')
-    // A skeleton of the session, not a spinner.
+    await expect(state).toContainText('Loading session')
+    // A skeleton of the session, and a spinner beside the label.
     await expect(state.locator('[data-slot="skeleton"]').first()).toBeVisible()
-    await expect(state.locator('.animate-spin')).toHaveCount(0)
+    await expect(state.locator('.animate-spin')).toBeVisible()
     await shot(mockPage, 'session-loading')
 
     await expect(state).toHaveAttribute('data-phase', 'slow', {
       timeout: 10_000,
     })
-    await expect(state).toContainText('This is taking longer than usual…')
+    await expect(state).toContainText('This is taking longer than usual.')
     await shot(mockPage, 'session-loading-slow')
 
     await releaseStall(mockPage, { answer: false })
@@ -172,17 +172,17 @@ test.describe('Phone: opening a session on a slow connection', () => {
     await stall(mockPage, PROJECT_LOAD)
     await openFromHistory(mockPage, 'Session A')
     const state = mockPage.getByTestId('loading-state')
-    await expect(state).toContainText('Loading session…', { timeout: 15_000 })
+    await expect(state).toContainText('Loading session', { timeout: 15_000 })
 
     await setOffline(true)
-    await expect(state).toContainText('Connection lost. Reconnecting…')
-    await expect(state).not.toContainText('This is taking longer than usual…')
+    await expect(state).toContainText('Connection lost. Reconnecting.')
+    await expect(state).not.toContainText('This is taking longer than usual.')
     await shot(mockPage, 'session-loading-offline')
 
     // Back online and still waiting: the slow hint, not the offline text.
     await setOffline(false)
-    await expect(state).not.toContainText('Connection lost. Reconnecting…')
-    await expect(state).toContainText('This is taking longer than usual…', {
+    await expect(state).not.toContainText('Connection lost. Reconnecting.')
+    await expect(state).toContainText('This is taking longer than usual.', {
       timeout: 10_000,
     })
 
@@ -315,14 +315,20 @@ test.describe('Phone: opening a session on a slow connection', () => {
 
     const state = mockPage.getByTestId('loading-state')
     await expect(state).toHaveAttribute('role', 'status')
-    await expect(state).toContainText('Loading session…')
+    await expect(state).toContainText('Loading session')
     // The skeleton stands still, and the words say it loads.
     const skeleton = state.locator('[data-slot="skeleton"]').first()
     await expect(skeleton).toBeVisible()
     expect(
       await skeleton.evaluate(el => getComputedStyle(el).animationName)
     ).toBe('none')
-    await expect(state).toContainText('This is taking longer than usual…', {
+    // The spinner stands still too; the label still says it loads.
+    expect(
+      await state
+        .locator('.animate-spin')
+        .evaluate(el => getComputedStyle(el).animationName)
+    ).toBe('none')
+    await expect(state).toContainText('This is taking longer than usual.', {
       timeout: 10_000,
     })
   })
@@ -337,8 +343,8 @@ test.describe('Phone: opening a session on a slow connection', () => {
       timeout: 15_000,
     })
     const state = mockPage.getByTestId('loading-state')
-    await expect(state).toContainText('Loading session…')
-    await expect(state).toContainText('This is taking longer than usual…', {
+    await expect(state).toContainText('Loading session')
+    await expect(state).toContainText('This is taking longer than usual.', {
       timeout: 10_000,
     })
 

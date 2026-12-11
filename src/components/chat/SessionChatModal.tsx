@@ -1679,7 +1679,7 @@ export function SessionChatModal({
                     subject="sessions"
                     error={sessionsError}
                     onRetry={() =>
-                      void retryQuery(
+                      retryQuery(
                         queryClient,
                         chatQueryKeys.sessions(worktreeId)
                       )
