@@ -58,6 +58,16 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   once. Opening Splitkick a second time brings the running copy to the
   front, so schedules no longer fire twice. (#173)
 
+- **Give each instance a color and a group.** Settings → Web Access has a
+  Color row (nine preset colors or None) and a Group field (for example Home,
+  Office, Servers) next to the Instance Name, also in the headless server's
+  web UI. The connection link and its QR code carry both (`color=RRGGBB`
+  without `#`, `group=…`), and every authorized `GET /api/auth` answer has an
+  `instance` object with name, color and group. Splitkick Go uses them to
+  tell several Splitkick instances apart and to sort them into groups. A space
+  in a connection link is now written as `%20` instead of `+`, so iOS reads
+  names with spaces correctly. (#167)
+
 ### Changed
 
 - **The floating corner dock is gone.** Each of its items has another

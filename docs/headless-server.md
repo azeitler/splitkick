@@ -21,6 +21,12 @@ it is tested:
   (the version of the app code the server is built from). The desktop app
   compares only `appVersion` with its own version, so a server 1.0.0-pre.1
   built from app 1.5.16 does not show a version mismatch in app 1.5.16.
+- Every `200` answer of `/api/auth` also has
+  `"instance": { "name": "…", "color": "#RRGGBB" | null, "group": "…" | null }`
+  from Settings → Web Access (Instance Name, Color, Group). The `401` answer
+  does not. The connection link and its QR code carry the same values as
+  `&name=…&color=RRGGBB&group=…` (color without `#`; empty values are left
+  out). Splitkick Go uses them to color and group its servers.
 
 To build it from source: `bun run build`, then
 `cargo build --release --manifest-path src-server/Cargo.toml`.
