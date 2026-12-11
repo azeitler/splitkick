@@ -456,8 +456,7 @@ fn server_version() -> Option<&'static str> {
 /// Settings → Web Access "Instance Name", else the computer name. Clients use
 /// it as the default name when they add this server.
 async fn instance_name(app: &AppHandle) -> Option<String> {
-    let prefs = crate::load_preferences(app.clone()).await.ok()?;
-    Some(crate::session_backup::device_name(&prefs))
+    crate::cached_instance_name(app).await
 }
 
 /// Token validation endpoint. Returns 200 with { ok: true } on success,

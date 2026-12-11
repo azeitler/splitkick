@@ -3562,6 +3562,65 @@ pub fn get_preferences_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(app_data_dir.join("preferences.json"))
 }
 
+/// In-memory copy of the Web Access "Instance Name" (`GET /api/auth` answers it).
+///
+/// `load_preferences` reads, parses and migrates `preferences.json`, and can
+/// scan PATH for CLIs, so it must not run on every request. The cache is filled
+/// on the first request and refreshed by `save_preferences`, so a rename shows
+/// up on the next request without another read.
+#[derive(Default)]
+pub struct InstanceNameCache {
+    name: std::sync::Mutex<Option<String>>,
+}
+
+impl InstanceNameCache {
+    pub fn get(&self) -> Option<String> {
+        self.name
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    pub fn set(&self, name: Option<String>) {
+        *self
+            .name
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = name;
+    }
+}
+
+/// Load-once behaviour for the instance name, with the loader injected so it can
+/// be tested without a runtime. A failed read is not cached, so the next request
+/// retries instead of reporting a missing name until restart.
+pub(crate) async fn resolve_instance_name<F, Fut>(
+    cache: &InstanceNameCache,
+    load: F,
+) -> Option<String>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Option<String>>,
+{
+    if let Some(name) = cache.get() {
+        return Some(name);
+    }
+    let name = load().await?;
+    cache.set(Some(name.clone()));
+    Some(name)
+}
+
+/// The Web Access instance name, from the cache when it is warm.
+pub async fn cached_instance_name(app: &AppHandle) -> Option<String> {
+    let Some(cache) = app.try_state::<InstanceNameCache>() else {
+        return load_instance_name(app.clone()).await;
+    };
+    resolve_instance_name(&cache, || load_instance_name(app.clone())).await
+}
+
+pub(crate) async fn load_instance_name(app: AppHandle) -> Option<String> {
+    let prefs = load_preferences(app).await.ok()?;
+    Some(session_backup::device_name(&prefs))
+}
+
 /// Synchronous helper to load AppPreferences (for use in non-async Rust code).
 pub fn load_preferences_sync(app: &AppHandle) -> Result<AppPreferences, String> {
     let prefs_path = get_preferences_path(app)?;
@@ -3760,6 +3819,12 @@ async fn save_preferences(app: AppHandle, preferences: AppPreferences) -> Result
     })?;
 
     log::trace!("Successfully saved preferences to {prefs_path:?}");
+
+    // Keep the Web Access instance name in step with the saved file, so a rename
+    // in Settings shows up on the next `GET /api/auth` without reading it again.
+    if let Some(cache) = app.try_state::<InstanceNameCache>() {
+        cache.set(Some(session_backup::device_name(&prefs_for_disk)));
+    }
 
     // Keep WSL config cache in sync with saved preferences
     platform::update_wsl_config(
@@ -4862,6 +4927,7 @@ pub fn initialize_runtime(context: &RuntimeContext) -> Result<(), String> {
     let task_manager = background_tasks::BackgroundTaskManager::new(context.clone());
     task_manager.start();
     context.manage(task_manager);
+    context.manage(InstanceNameCache::default());
     auto_fix::scheduler::start_auto_fix_scheduler(context.clone());
 
     let cleanup_context = context.clone();
@@ -5359,5 +5425,61 @@ mod project_canvas_settings_tests {
         assert_eq!(settings.pinned_sessions[0].session_id, "session-a");
         assert_eq!(settings.pinned_sessions[0].worktree_id, "worktree-1");
         assert!(UIState::default().project_canvas_settings.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod instance_name_cache_tests {
+    use super::{resolve_instance_name, InstanceNameCache};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    /// A warm cache must answer without reading preferences, and a save must
+    /// refresh it, so `/api/auth` never pays for a preferences load per request.
+    #[tokio::test]
+    async fn instance_name_is_loaded_once_and_refreshed_by_a_save() {
+        let cache = InstanceNameCache::default();
+        let loads = Arc::new(AtomicUsize::new(0));
+
+        for _ in 0..2 {
+            let loads = loads.clone();
+            let name = resolve_instance_name(&cache, || async move {
+                loads.fetch_add(1, Ordering::SeqCst);
+                Some("Mac 1".to_string())
+            })
+            .await;
+            assert_eq!(name.as_deref(), Some("Mac 1"));
+        }
+        assert_eq!(
+            loads.load(Ordering::SeqCst),
+            1,
+            "two requests must load the preferences once"
+        );
+
+        // `save_preferences` refreshes the cache, so a rename shows up at once.
+        cache.set(Some("Office Mac".to_string()));
+        let name = resolve_instance_name(&cache, || async {
+            panic!("a warm cache must not load preferences")
+        })
+        .await;
+        assert_eq!(name.as_deref(), Some("Office Mac"));
+    }
+
+    /// A read that fails is not cached: the next request tries again.
+    #[tokio::test]
+    async fn a_failed_read_is_not_cached() {
+        let cache = InstanceNameCache::default();
+        let loads = Arc::new(AtomicUsize::new(0));
+
+        for _ in 0..2 {
+            let loads = loads.clone();
+            let name = resolve_instance_name(&cache, || async move {
+                loads.fetch_add(1, Ordering::SeqCst);
+                None
+            })
+            .await;
+            assert!(name.is_none());
+        }
+        assert_eq!(loads.load(Ordering::SeqCst), 2);
     }
 }
