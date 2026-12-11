@@ -14,10 +14,14 @@
 //!    `webview_liveness_pong`. Two pings in a row without an answer reload the
 //!    window — on macOS by ending its hung content process, as a reload alone
 //!    would go to that same process. A window that answers is never reloaded.
+//!    A miss does not count while the app or the machine is stalled (the wait
+//!    for the answer ended late, or the load average is far above the CPU
+//!    count): the page had no fair chance to answer (issue #169).
 //!
 //! Tauri has no system-wake event on macOS, so a wake or a suspend (also a
 //! SIGSTOP) is found from the wall clock: a 15 s tick that arrives much later
-//! than planned means the process did not run in between.
+//! than planned means the process did not run in between. On an awake but
+//! overloaded Mac the same happens without any sleep.
 //!
 //! The reload leaves a recovery note per window. The reloaded page takes it
 //! with `take_webview_recovery` and shows a toast; the UI state persistence
@@ -46,6 +50,12 @@ const TICK: Duration = Duration::from_secs(15);
 const PING_EVERY_TICKS: u32 = 4;
 /// A tick this late means the process (or the machine) was asleep.
 const RESUME_GAP: Duration = Duration::from_secs(45);
+/// A wait for an answer that ends this much later than planned means the app
+/// itself did not run: the miss is not the page's fault.
+const STALL_SLACK: Duration = Duration::from_secs(5);
+/// A one-minute load average above this many times the CPU count means the
+/// machine is overloaded: no page answers reliably then.
+const OVERLOAD_PER_CPU: f64 = 2.0;
 
 /// Numbers the page sends with each answer, for the memory log.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -97,6 +107,8 @@ struct WindowLiveness {
 #[derive(Debug, PartialEq, Eq)]
 enum Timeout {
     Answered,
+    /// No answer, but the app or the machine was stalled: not counted.
+    Stalled,
     PingAgain,
     Reload,
     GiveUp,
@@ -129,7 +141,10 @@ impl Liveness {
         Some(self.next_token)
     }
 
-    fn timed_out(&mut self, label: &str, token: u64) -> Timeout {
+    /// `stalled`: the app or the machine did not run normally during the
+    /// wait. Such a miss is not counted, and earlier misses are dropped too:
+    /// they most likely came from the same stall.
+    fn timed_out(&mut self, label: &str, token: u64, stalled: bool) -> Timeout {
         let Some(window) = self.windows.get_mut(label) else {
             return Timeout::Answered;
         };
@@ -137,6 +152,10 @@ impl Liveness {
             return Timeout::Answered;
         }
         window.pending = None;
+        if stalled {
+            window.misses = 0;
+            return Timeout::Stalled;
+        }
         window.misses += 1;
         if window.misses < MISSES_BEFORE_RELOAD {
             return Timeout::PingAgain;
@@ -218,6 +237,36 @@ impl Liveness {
         stats.sort_by(|a, b| a.0.cmp(&b.0));
         stats
     }
+}
+
+/// Why a missed answer proves nothing, or `None` when it counts.
+///
+/// `late`: how much longer than `PING_TIMEOUT` the wait took. `load`: the
+/// one-minute load average, when known.
+fn stall_reason(late: Duration, load: Option<f64>, cpus: usize) -> Option<String> {
+    if late > STALL_SLACK {
+        return Some(format!(
+            "the app was stalled: the wait for the answer ended {}s late",
+            late.as_secs()
+        ));
+    }
+    let load = load?;
+    (load > OVERLOAD_PER_CPU * cpus.max(1) as f64)
+        .then(|| format!("the machine is overloaded: load average {load:.0} on {cpus} CPUs"))
+}
+
+/// The one-minute load average.
+#[cfg(target_os = "macos")]
+fn load_average() -> Option<f64> {
+    let mut loads = [0f64; 3];
+    // SAFETY: getloadavg(3) writes at most 3 values into the array.
+    let count = unsafe { libc::getloadavg(loads.as_mut_ptr(), 3) };
+    (count >= 1).then_some(loads[0])
+}
+
+#[cfg(not(target_os = "macos"))]
+fn load_average() -> Option<f64> {
+    None
 }
 
 static LIVENESS: LazyLock<Mutex<Liveness>> = LazyLock::new(Default::default);
@@ -333,10 +382,22 @@ pub(crate) fn ping_window(app: &AppHandle, label: &str, reason: &'static str) {
             if let Err(error) = app.emit_to(target, PING_EVENT, token) {
                 log::warn!("Webview liveness: ping to '{label}' failed: {error}");
             }
+            let asked = SystemTime::now();
             tokio::time::sleep(PING_TIMEOUT).await;
-            let outcome = liveness().timed_out(&label, token);
+            let waited = SystemTime::now().duration_since(asked).unwrap_or_default();
+            let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+            let stall = stall_reason(waited.saturating_sub(PING_TIMEOUT), load_average(), cpus);
+            let outcome = liveness().timed_out(&label, token, stall.is_some());
             match outcome {
                 Timeout::Answered => return,
+                Timeout::Stalled => {
+                    log::info!(
+                        "Webview liveness: '{label}' did not answer a {reason} ping, \
+                         not counted ({})",
+                        stall.unwrap_or_default()
+                    );
+                    return;
+                }
                 Timeout::PingAgain => {
                     log::info!("Webview liveness: '{label}' did not answer a {reason} ping");
                     match liveness().begin_ping(&label, Instant::now(), Duration::ZERO) {
@@ -385,7 +446,7 @@ pub(crate) fn install(app: &AppHandle) {
             ticks += 1;
             if gap > RESUME_GAP {
                 log::info!(
-                    "Webview liveness: resumed after a {}s pause (sleep or suspend)",
+                    "Webview liveness: resumed after a {}s pause (sleep, suspend or stall)",
                     gap.as_secs()
                 );
                 ping_all(&app, "resume");
@@ -486,7 +547,7 @@ mod tests {
             let now = start + Duration::from_secs(60 * minute);
             let token = ping(&mut liveness, now);
             assert!(!liveness.answered(LABEL, true, None, now));
-            assert_eq!(liveness.timed_out(LABEL, token), Timeout::Answered);
+            assert_eq!(liveness.timed_out(LABEL, token, false), Timeout::Answered);
         }
         assert!(liveness.take_recovery(LABEL).is_none());
     }
@@ -495,22 +556,53 @@ mod tests {
     fn two_missed_pings_reload() {
         let (mut liveness, now) = started();
         let first = ping(&mut liveness, now);
-        assert_eq!(liveness.timed_out(LABEL, first), Timeout::PingAgain);
+        assert_eq!(liveness.timed_out(LABEL, first, false), Timeout::PingAgain);
         let second = ping(&mut liveness, now);
-        assert_eq!(liveness.timed_out(LABEL, second), Timeout::Reload);
+        assert_eq!(liveness.timed_out(LABEL, second, false), Timeout::Reload);
     }
 
     #[test]
     fn a_late_answer_between_misses_cancels_the_reload() {
         let (mut liveness, now) = started();
         let first = ping(&mut liveness, now);
-        assert_eq!(liveness.timed_out(LABEL, first), Timeout::PingAgain);
+        assert_eq!(liveness.timed_out(LABEL, first, false), Timeout::PingAgain);
         let second = ping(&mut liveness, now);
         assert!(!liveness.answered(LABEL, true, None, now));
-        assert_eq!(liveness.timed_out(LABEL, second), Timeout::Answered);
+        assert_eq!(liveness.timed_out(LABEL, second, false), Timeout::Answered);
         // The miss count starts over.
         let third = ping(&mut liveness, now);
-        assert_eq!(liveness.timed_out(LABEL, third), Timeout::PingAgain);
+        assert_eq!(liveness.timed_out(LABEL, third, false), Timeout::PingAgain);
+    }
+
+    #[test]
+    fn a_miss_during_a_stall_does_not_count() {
+        let (mut liveness, now) = started();
+        let first = ping(&mut liveness, now);
+        assert_eq!(liveness.timed_out(LABEL, first, false), Timeout::PingAgain);
+        // The second miss came while the app was stalled: no reload, and the
+        // first miss is dropped as well.
+        let second = ping(&mut liveness, now);
+        assert_eq!(liveness.timed_out(LABEL, second, true), Timeout::Stalled);
+        let third = ping(&mut liveness, now);
+        assert_eq!(liveness.timed_out(LABEL, third, false), Timeout::PingAgain);
+        let fourth = ping(&mut liveness, now);
+        assert_eq!(liveness.timed_out(LABEL, fourth, false), Timeout::Reload);
+    }
+
+    #[test]
+    fn a_late_wait_or_an_overloaded_machine_is_a_stall() {
+        // On time, normal load: the miss counts.
+        assert_eq!(stall_reason(Duration::ZERO, Some(4.0), 10), None);
+        assert_eq!(stall_reason(STALL_SLACK, Some(20.0), 10), None);
+        assert_eq!(stall_reason(Duration::from_secs(1), None, 10), None);
+        // The wait ended far too late (seen: 70 s late during a 2-minute stall).
+        let late = stall_reason(Duration::from_secs(70), Some(1.0), 10).expect("stall");
+        assert!(late.contains("70s late"), "{late}");
+        // Load average 110 on 10 CPUs (seen on an overloaded machine).
+        let busy = stall_reason(Duration::ZERO, Some(110.0), 10).expect("stall");
+        assert!(busy.contains("load average 110 on 10 CPUs"), "{busy}");
+        // An unknown CPU count never divides the threshold to zero.
+        assert_eq!(stall_reason(Duration::ZERO, Some(1.5), 0), None);
     }
 
     #[test]
@@ -547,18 +639,18 @@ mod tests {
             now += RELOAD_GRACE;
         }
         let first = ping(&mut liveness, now);
-        assert_eq!(liveness.timed_out(LABEL, first), Timeout::PingAgain);
+        assert_eq!(liveness.timed_out(LABEL, first, false), Timeout::PingAgain);
         let second = ping(&mut liveness, now);
-        assert_eq!(liveness.timed_out(LABEL, second), Timeout::GiveUp);
+        assert_eq!(liveness.timed_out(LABEL, second, false), Timeout::GiveUp);
 
         // One rendered answer and the watchdog is armed again.
         liveness.answered(LABEL, true, None, now);
         liveness.reloading(LABEL, "test", now, SystemTime::now());
         let later = now + RELOAD_GRACE;
         let first = ping(&mut liveness, later);
-        liveness.timed_out(LABEL, first);
+        liveness.timed_out(LABEL, first, false);
         let second = ping(&mut liveness, later);
-        assert_eq!(liveness.timed_out(LABEL, second), Timeout::Reload);
+        assert_eq!(liveness.timed_out(LABEL, second, false), Timeout::Reload);
     }
 
     #[test]

@@ -21,6 +21,14 @@ empty. Code: `src-tauri/src/webview_watchdog.rs`, `src-tauri/src/memory_log.rs`,
   same process, so a stopped one stays stuck (seen in testing). On macOS the
   watchdog sends SIGKILL to the webview's own content process and lets the
   termination handler reload in a new one.
+- **Not while the app or the machine is stalled (#169).** A miss counts only
+  when the 8 s wait for the answer ended on time (at most 5 s late, wall
+  clock) and the one-minute load average is at most 2 × the CPU count
+  (macOS). Otherwise the miss and the misses before it are dropped and logged
+  as "not counted". On an overloaded Mac the whole app stalls: the page cannot
+  answer, and killing it only adds a full reload to the load. Such misses
+  caused nearly all watchdog reloads seen in the logs. The "resumed after"
+  line also fires on an awake but starved Mac, not only after sleep.
 - **Never while it answers.** Any answer clears the misses. New windows and
   reloaded pages get a 45 s grace. After 3 reloads without an answer the
   watchdog stops until the page answers again.

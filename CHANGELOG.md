@@ -18,6 +18,17 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- **The main window no longer reloads by itself when the Mac is overloaded.**
+  The window watchdog ended and reloaded a window that did not answer two
+  pings within 8 s each. On an overloaded Mac (for example a load average
+  far above the CPU count) the whole app stalls, so a healthy window could
+  not answer, and the reload lost its state and added load. Nearly all
+  watchdog reloads in the logs came from such stalls. A missed answer now
+  counts only when the wait for it ended on time and the load average is at
+  most twice the CPU count; otherwise the log says why it was not counted. A
+  window that really hangs is still recovered once the Mac runs normally.
+  (#169)
+
 - **Add remote warns when macOS will block a plain HTTP address.** The macOS
   app cannot open plain `http://` addresses with a full domain name, such as
   `http://box.tail1234.ts.net:3460`: App Transport Security blocks them, while
