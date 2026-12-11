@@ -54,6 +54,15 @@ export function confirmDeleteSchedule(scheduleName: string) {
   })
 }
 
+export function confirmDeleteAutomation(automationName: string) {
+  return confirmAction({
+    title: `Delete automation ${quote(automationName)}?`,
+    description:
+      'The automation and its run list are deleted. The sessions of its runs stay. You cannot undo this.',
+    confirmLabel: 'Delete',
+  })
+}
+
 /** A short display name for a schedule: its name, else its prompt. */
 export function scheduleDisplayName(schedule: {
   name?: string

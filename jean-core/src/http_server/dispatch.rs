@@ -3839,6 +3839,50 @@ pub async fn dispatch_command(
                 .await?,
             )
         }
+        // Automations (#175)
+        "list_automations" => to_value(crate::chat::automations::list_automations().await?),
+        "create_automation" => {
+            let input: crate::chat::automations::AutomationInput = from_field(&args, "input")?;
+            to_value(crate::chat::automations::create_automation(app.clone(), input).await?)
+        }
+        "update_automation" => {
+            let automation_id: String = field(&args, "automationId", "automation_id")?;
+            let input: crate::chat::automations::AutomationInput = from_field(&args, "input")?;
+            to_value(
+                crate::chat::automations::update_automation(app.clone(), automation_id, input)
+                    .await?,
+            )
+        }
+        "set_automation_enabled" => {
+            let automation_id: String = field(&args, "automationId", "automation_id")?;
+            let enabled: bool = from_field(&args, "enabled")?;
+            to_value(
+                crate::chat::automations::set_automation_enabled(
+                    app.clone(),
+                    automation_id,
+                    enabled,
+                )
+                .await?,
+            )
+        }
+        "run_automation" => {
+            let automation_id: String = field(&args, "automationId", "automation_id")?;
+            let params: Option<std::collections::BTreeMap<String, String>> =
+                from_field_opt(&args, "params")?;
+            // Boxed: a run polls `get_worktree` through this dispatcher.
+            to_value(
+                Box::pin(crate::chat::automations::run_automation(
+                    app.clone(),
+                    automation_id,
+                    params.unwrap_or_default(),
+                ))
+                .await?,
+            )
+        }
+        "delete_automation" => {
+            let automation_id: String = field(&args, "automationId", "automation_id")?;
+            to_value(crate::chat::automations::delete_automation(app.clone(), automation_id).await?)
+        }
         "delete_schedule" => {
             let schedule_id: String = field(&args, "scheduleId", "schedule_id")?;
             to_value(crate::chat::delete_schedule(app.clone(), schedule_id).await?)

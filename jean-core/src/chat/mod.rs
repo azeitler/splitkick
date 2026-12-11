@@ -1,5 +1,6 @@
 pub(crate) mod antigravity;
 pub mod artifacts;
+pub mod automations;
 pub mod backend_health;
 pub(crate) mod claude;
 pub mod claude_dialog;
@@ -24,6 +25,7 @@ mod native_history;
 pub(crate) mod opencode;
 pub mod overview;
 pub(crate) mod pi;
+mod private_store;
 pub mod project_preset;
 pub mod recap;
 pub mod registry;

@@ -21,6 +21,7 @@ export function openServerView(serverId: string): void {
   ui.setActiveGraphId(null)
   ui.setArchivedViewOpen(false)
   ui.setActiveScheduleId(null)
+  ui.setActiveAutomationId(null)
   ui.setSidebarTab('servers')
   ui.setActiveServerId(serverId)
 }

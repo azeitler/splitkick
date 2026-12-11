@@ -1384,8 +1384,10 @@ async fn drain_backend_queue(
             "[QueueDrain] processing queued message session={session_id} message_id={queued_id}"
         );
 
-        // Set by a schedule (#38): its run's end is reported back.
+        // Set by a schedule (#38) or an automation (#175): its run's end
+        // is reported back.
         let schedule_id = json_string(&queued, "scheduleId");
+        let automation_id = json_string(&queued, "automationId");
         let sent = send_chat_message(
             app.clone(),
             session_id.clone(),
@@ -1408,7 +1410,7 @@ async fn drain_backend_queue(
         )
         .await;
         let lost_race = matches!(&sent, Err(e) if e.contains("already has an active request"));
-        if let (Some(schedule_id), false) = (&schedule_id, lost_race) {
+        if !lost_race && (schedule_id.is_some() || automation_id.is_some()) {
             // A send can succeed while its run ended with an error (an expired
             // login): that run failed too (#165).
             let error = match &sent {
@@ -1418,14 +1420,27 @@ async fn drain_backend_queue(
                 }
                 Ok(_) => None,
             };
-            super::schedules::scheduled_run_finished(
-                &app,
-                schedule_id,
-                &session_id,
-                &worktree_id,
-                error.as_deref(),
-                sent.as_ref().is_ok_and(|m| m.cancelled),
-            );
+            let cancelled = sent.as_ref().is_ok_and(|m| m.cancelled);
+            if let Some(schedule_id) = &schedule_id {
+                super::schedules::scheduled_run_finished(
+                    &app,
+                    schedule_id,
+                    &session_id,
+                    &worktree_id,
+                    error.as_deref(),
+                    cancelled,
+                );
+            }
+            if let Some(automation_id) = &automation_id {
+                super::automations::run_finished(
+                    &app,
+                    automation_id,
+                    &session_id,
+                    &worktree_id,
+                    error.as_deref(),
+                    cancelled,
+                );
+            }
         }
         if let Err(e) = sent {
             // Lost a send race against another consumer (frontend queue

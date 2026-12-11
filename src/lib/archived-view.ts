@@ -18,6 +18,7 @@ export function openArchivedView(projectId: string | null = null): void {
   ui.setActiveGraphId(null)
   ui.setActiveScheduleId(null)
   ui.setActiveServerId(null)
+  ui.setActiveAutomationId(null)
   ui.setArchivedViewProjectId(projectId)
   ui.setArchivedViewOpen(true)
   ui.setSidebarTab('archived')

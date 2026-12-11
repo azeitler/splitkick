@@ -9,6 +9,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Added
 
+- **Automations.** Save a prompt with `{{param}}` slots, a session setup
+  and a target (base checkout, a worktree, or a new worktree per run), then
+  run it from the new Automations tab (Run now asks for the values), from an
+  agent through MCP (`run_automation`, never in a higher mode than the
+  agent), or on a repeat time. Each run is a new session; the automation
+  lists its last 50 runs. (#175)
+
 - **Servers tab.** Server connections moved from the footer button to their
   own sidebar tab. Each server (Local and every remote) shows its versions,
   operating system, host, user, data folder, uptime, how it runs (desktop

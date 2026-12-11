@@ -16,5 +16,6 @@ export function openScheduleView(scheduleId: string): void {
   ui.setActiveGraphId(null)
   ui.setArchivedViewOpen(false)
   ui.setActiveServerId(null)
+  ui.setActiveAutomationId(null)
   ui.setActiveScheduleId(scheduleId)
 }

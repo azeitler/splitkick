@@ -116,6 +116,7 @@ describe('VerticalNav', () => {
       'Graphs',
       'Servers',
       'Scheduled',
+      'Automations',
       'Archived',
       'Collapse',
     ])
@@ -151,6 +152,7 @@ describe('VerticalNav', () => {
       'vertical-nav-servers',
       '|',
       'vertical-nav-scheduled',
+      'vertical-nav-automations',
       'vertical-nav-archived',
       'vertical-nav-collapse',
     ])

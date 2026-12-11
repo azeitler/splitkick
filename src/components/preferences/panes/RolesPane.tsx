@@ -19,20 +19,7 @@ import { cn } from '@/lib/utils'
 import { usePatchPreferences, usePreferences } from '@/services/preferences'
 import { useUIStore } from '@/store/ui-store'
 import type { RoleProfile, GraphPermission } from '@/types/graphs'
-import {
-  backendOptions,
-  codexModelOptions,
-  modelOptions,
-} from '@/types/preferences'
-
-/** Model choices for a backend, when Splitkick has a list for it. */
-function modelChoicesFor(
-  backend: string | null
-): { value: string; label: string }[] | null {
-  if (backend === 'claude') return modelOptions
-  if (backend === 'codex') return codexModelOptions
-  return null
-}
+import { backendOptions, modelChoicesFor } from '@/types/preferences'
 
 function newProfile(): RoleProfile {
   return {

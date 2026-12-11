@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::AppHandle;
 
+use super::private_store;
 use super::storage;
 use super::types::{RunStatus, ScheduledWakeup, Session, SessionMetadata};
 use crate::http_server::EmitExt;
@@ -36,7 +37,7 @@ use crate::http_server::EmitExt;
 const MIN_DELAY_SECS: u64 = 60;
 const MAX_DELAY_SECS: u64 = 3600;
 /// A schedule this late was missed, not just caught by the 10 s poll.
-const MISSED_AFTER_SECS: u64 = 600;
+pub(crate) const MISSED_AFTER_SECS: u64 = 600;
 
 /// Repeat rule: a 5-field cron pattern read in an IANA time zone, so
 /// "daily at 09:00" stays 09:00 across DST changes.
@@ -340,70 +341,25 @@ fn now_unix() -> u64 {
 }
 
 fn schedules_path(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("Failed to get app data directory: {e}"))?;
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("Failed to create app data directory: {e}"))?;
-    Ok(dir.join("schedules.json"))
+    private_store::data_file(app, "schedules.json")
 }
 
 fn read_file(app: &AppHandle) -> Result<Vec<Schedule>, String> {
-    let path = schedules_path(app)?;
-    if !path.exists() {
-        return Ok(Vec::new());
-    }
-    restrict_to_owner(&path);
-    let contents = std::fs::read_to_string(&path)
-        .map_err(|e| format!("Failed to read schedules file: {e}"))?;
-    serde_json::from_str(&contents).map_err(|e| format!("Failed to parse schedules file: {e}"))
-}
-
-/// Atomic write: temp file + rename, readable by the owner only. Schedule
-/// templates hold the MCP config of their creation time, with the servers'
-/// env (tokens), so the file must not be world-readable (#122).
-fn write_file(app: &AppHandle, schedules: &[Schedule]) -> Result<(), String> {
-    let path = schedules_path(app)?;
-    let json = serde_json::to_string_pretty(schedules)
-        .map_err(|e| format!("Failed to serialize schedules: {e}"))?;
-    write_private_json(&path, &json)
-}
-
-/// A file written before #122 was world-readable; tighten it on load.
-fn restrict_to_owner(path: &std::path::Path) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)) {
-            log::warn!("Could not make {} private: {e}", path.display());
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = path;
-}
-
-fn write_private_json(path: &std::path::Path, json: &str) -> Result<(), String> {
-    let temp_path = path.with_extension("tmp");
-    super::run_secrets::write_private_file(&temp_path, json.as_bytes())
-        .map_err(|e| format!("Failed to write schedules: {e}"))?;
-    std::fs::rename(&temp_path, path).map_err(|e| format!("Failed to finalize schedules: {e}"))
+    private_store::read_list(&schedules_path(app)?)
 }
 
 /// Change the list and save it, under one lock. The file is written only
-/// when `f` reports a change.
+/// when `f` reports a change. Schedule templates hold the MCP config of
+/// their creation time (tokens), so the file is private (#122).
 fn update<T>(
     app: &AppHandle,
     f: impl FnOnce(&mut Vec<Schedule>) -> (bool, T),
 ) -> Result<T, String> {
-    let mut schedules = SCHEDULES.lock().unwrap();
-    let mut next = schedules.clone();
-    let (changed, out) = f(&mut next);
-    if changed {
-        write_file(app, &next)?;
-        *schedules = next;
-    }
-    Ok(out)
+    private_store::update_list(
+        &SCHEDULES,
+        |next| private_store::write_list(&schedules_path(app)?, next),
+        f,
+    )
 }
 
 /// Payload broadcast to the frontend when a schedule fires.
@@ -823,7 +779,7 @@ fn mode_rank(mode: &str) -> u8 {
 /// target session's mode, so an agent never schedules a run with more
 /// rights than it has (plan Q3). A session that never saved a mode counts as
 /// plan for the caller; an unknown target takes the caller's mode.
-fn capped_mode(caller: Option<&str>, target: Option<&str>) -> String {
+pub(crate) fn capped_mode(caller: Option<&str>, target: Option<&str>) -> String {
     let caller = caller.or(target).unwrap_or("plan");
     let target = target.unwrap_or(caller);
     if mode_rank(target) < mode_rank(caller) {
@@ -976,19 +932,7 @@ pub fn scheduled_run_finished(
         .iter()
         .find(|s| s.id == schedule_id)
         .cloned();
-    let waiting = storage::load_metadata(app, session_id)
-        .ok()
-        .flatten()
-        .is_some_and(|m| m.waiting_for_input);
-    let end = if error.is_some() {
-        RunEnd::Failed
-    } else if cancelled {
-        RunEnd::Cancelled
-    } else if waiting {
-        RunEnd::Waiting
-    } else {
-        RunEnd::Completed
-    };
+    let end = run_end(app, session_id, error, cancelled);
     let _ = update(app, |list| {
         let found = list.iter_mut().find(|s| s.id == schedule_id);
         let changed = found.is_some();
@@ -1003,6 +947,46 @@ pub fn scheduled_run_finished(
     });
     emit_changed(app);
 
+    let body = schedule
+        .map(|s| if s.name.is_empty() { s.prompt } else { s.name })
+        .unwrap_or_default();
+    notify_run_finished(app, "Scheduled run", &body, worktree_id, session_id, end);
+}
+
+/// How a queued background run ended, from the drain's send result and
+/// the session's saved waiting state.
+pub(crate) fn run_end(
+    app: &AppHandle,
+    session_id: &str,
+    error: Option<&str>,
+    cancelled: bool,
+) -> RunEnd {
+    let waiting = storage::load_metadata(app, session_id)
+        .ok()
+        .flatten()
+        .is_some_and(|m| m.waiting_for_input);
+    if error.is_some() {
+        RunEnd::Failed
+    } else if cancelled {
+        RunEnd::Cancelled
+    } else if waiting {
+        RunEnd::Waiting
+    } else {
+        RunEnd::Completed
+    }
+}
+
+/// The native notification for a finished background run (a schedule or an
+/// automation), if a notifier is installed and the preference allows it.
+/// `kind` starts the title ("Scheduled run", "Automation run").
+pub(crate) fn notify_run_finished(
+    app: &AppHandle,
+    kind: &str,
+    body: &str,
+    worktree_id: &str,
+    session_id: &str,
+    end: RunEnd,
+) {
     let Some(notifier) = RUN_NOTIFIER.get() else {
         return;
     };
@@ -1018,18 +1002,13 @@ pub fn scheduled_run_finished(
     else {
         return;
     };
-    let title = if error.is_some() {
-        "Scheduled run failed"
-    } else if waiting {
-        "Scheduled run needs your input"
-    } else {
-        "Scheduled run finished"
+    let title = match end {
+        RunEnd::Failed => format!("{kind} failed"),
+        RunEnd::Waiting => format!("{kind} needs your input"),
+        RunEnd::Completed | RunEnd::Cancelled => format!("{kind} finished"),
     };
-    let body = schedule
-        .map(|s| if s.name.is_empty() { s.prompt } else { s.name })
-        .unwrap_or_default();
     notifier(ScheduledRunNotice {
-        title: title.to_string(),
+        title,
         body: body.chars().take(160).collect(),
         project_id,
         worktree_id: worktree_id.to_string(),
@@ -1155,7 +1134,7 @@ fn is_missed(schedule: &Schedule, now: u64) -> bool {
 /// The `schedule_missed_runs` preference, read straight from the file.
 /// Not `load_preferences_sync`: that also probes installed CLIs (spawns
 /// processes), far too heavy for the scheduler tick.
-fn skip_missed_runs(app: &AppHandle) -> bool {
+pub(crate) fn skip_missed_runs(app: &AppHandle) -> bool {
     crate::get_preferences_path(app)
         .and_then(|path| std::fs::read_to_string(path).map_err(|e| e.to_string()))
         .ok()
@@ -1628,17 +1607,24 @@ fn deleted_from_index(app: &AppHandle, worktree_id: &str, session_id: &str) -> b
 /// of a hard-coded default. `scheduleId` lets the drain report the run's end.
 fn queued_message(metadata: &SessionMetadata, schedule: &Schedule, now: u64) -> Value {
     let mut message = queued_prompt(metadata, &schedule.prompt, now);
+    apply_template(&mut message, schedule.template.as_ref());
     let fields = message.as_object_mut().expect("json object");
-    if let Some(Value::Object(template)) = &schedule.template {
-        for (key, value) in template {
-            // The template sets the run's settings, never what is sent.
-            if !matches!(key.as_str(), "id" | "message" | "queuedAt") {
-                fields.insert(key.clone(), value.clone());
-            }
-        }
-    }
     fields.insert("scheduleId".into(), Value::from(schedule.id.clone()));
     message
+}
+
+/// Overlay a run template (queued-message fields: backend, model, provider,
+/// effortLevel, thinkingLevel, executionMode, …) on a queued message. The
+/// template sets the run's settings, never what is sent.
+pub(crate) fn apply_template(message: &mut Value, template: Option<&Value>) {
+    let (Some(fields), Some(Value::Object(template))) = (message.as_object_mut(), template) else {
+        return;
+    };
+    for (key, value) in template {
+        if !matches!(key.as_str(), "id" | "message" | "queuedAt") {
+            fields.insert(key.clone(), value.clone());
+        }
+    }
 }
 
 /// A queued message (frontend `QueuedMessage` shape) that sends `prompt`
@@ -1789,30 +1775,6 @@ pub fn list_pending() -> Vec<PendingWakeupEntry> {
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
-    #[test]
-    fn schedules_file_is_readable_by_the_owner_only() {
-        use std::os::unix::fs::PermissionsExt;
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("schedules.json");
-        // An older file was world-readable; a stale temp file too.
-        std::fs::write(&path, "[]").unwrap();
-        std::fs::write(path.with_extension("tmp"), "x").unwrap();
-        for file in [&path, &path.with_extension("tmp")] {
-            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o644)).unwrap();
-        }
-
-        write_private_json(&path, "[]").unwrap();
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
-
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
-        restrict_to_owner(&path);
-
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[]");
-    }
     use crate::runtime::RuntimeContext;
 
     // The in-memory list is process-wide and tests run in parallel, so each

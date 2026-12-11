@@ -9,7 +9,14 @@ export function useIsHomeNavActive(): boolean {
   const archivedOpen = useUIStore(state => state.archivedViewOpen)
   const graphOpen = useUIStore(state => state.activeGraphId !== null)
   const scheduleOpen = useUIStore(state => state.activeScheduleId !== null)
-  return useIsHomeActive() && !archivedOpen && !graphOpen && !scheduleOpen
+  const automationOpen = useUIStore(state => state.activeAutomationId !== null)
+  return (
+    useIsHomeActive() &&
+    !archivedOpen &&
+    !graphOpen &&
+    !scheduleOpen &&
+    !automationOpen
+  )
 }
 
 /**
@@ -24,5 +31,6 @@ export function openHome(): void {
   useUIStore.getState().setArchivedViewOpen(false)
   useUIStore.getState().setActiveScheduleId(null)
   useUIStore.getState().setActiveServerId(null)
+  useUIStore.getState().setActiveAutomationId(null)
   useUIStore.getState().setActiveGraphId(null)
 }

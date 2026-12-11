@@ -9,6 +9,7 @@ import {
   Server,
   Star,
   Workflow,
+  Zap,
 } from 'lucide-react'
 import {
   resolveStarredSessions,
@@ -30,6 +31,7 @@ export const TAB_META: Record<SidebarTab, { label: string; icon: ReactNode }> =
     graphs: { label: 'Graphs', icon: <Workflow /> },
     servers: { label: 'Servers', icon: <Server /> },
     scheduled: { label: 'Scheduled', icon: <CalendarClock /> },
+    automations: { label: 'Automations', icon: <Zap /> },
     archived: { label: 'Archived', icon: <Archive /> },
   }
 

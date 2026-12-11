@@ -30,7 +30,7 @@ export const NAV_WIDTH_COLLAPSED = 46
 const NAV_TAB_GROUPS: SidebarTab[][] = [
   ['projects', 'recent', 'starred', 'todo'],
   ['agents', 'graphs', 'servers'],
-  ['scheduled', 'archived'],
+  ['scheduled', 'automations', 'archived'],
 ]
 
 function NavDivider() {

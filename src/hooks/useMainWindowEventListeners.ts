@@ -20,6 +20,7 @@ import {
   sessionNetworkQueryKey,
 } from '@/services/chat'
 import { schedulesQueryKeys } from '@/services/schedules'
+import { automationsQueryKeys } from '@/services/automations'
 import { graphsQueryKeys } from '@/services/graphs'
 import type {
   AllSessionsResponse,
@@ -212,6 +213,11 @@ export function applyCacheInvalidationKeys(
       case 'schedules':
         queryClient.invalidateQueries({
           queryKey: schedulesQueryKeys.all,
+        })
+        break
+      case 'automations':
+        queryClient.invalidateQueries({
+          queryKey: automationsQueryKeys.all,
         })
         break
       case 'graphs':

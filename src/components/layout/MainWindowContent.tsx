@@ -45,6 +45,11 @@ const ScheduleDetailView = lazy(() =>
     default: mod.ScheduleDetailView,
   }))
 )
+const AutomationDetailView = lazy(() =>
+  import('@/components/automations/AutomationDetailView').then(mod => ({
+    default: mod.AutomationDetailView,
+  }))
+)
 const GraphView = lazy(() =>
   import('@/components/graphs/GraphView').then(mod => ({
     default: mod.GraphView,
@@ -119,6 +124,7 @@ export function MainWindowContent({
   const archivedViewOpen = useUIStore(state => state.archivedViewOpen)
   const activeScheduleId = useUIStore(state => state.activeScheduleId)
   const activeServerId = useUIStore(state => state.activeServerId)
+  const activeAutomationId = useUIStore(state => state.activeAutomationId)
   const activeGraphId = useUIStore(state => state.activeGraphId)
 
   // The Archived, graph and schedule views replace Home only while nothing is
@@ -130,6 +136,7 @@ export function MainWindowContent({
       useUIStore.getState().setArchivedViewOpen(false)
       useUIStore.getState().setActiveScheduleId(null)
       useUIStore.getState().setActiveServerId(null)
+      useUIStore.getState().setActiveAutomationId(null)
       useUIStore.getState().setActiveGraphId(null)
     }
   }, [selectedProjectId, activeWorktreeId])
@@ -225,6 +232,13 @@ export function MainWindowContent({
   ) : activeServerId ? (
     <Suspense fallback={<JeanLoadingScreen />}>
       <ServerDetailView key={activeServerId} serverId={activeServerId} />
+    </Suspense>
+  ) : activeAutomationId ? (
+    <Suspense fallback={<JeanLoadingScreen />}>
+      <AutomationDetailView
+        key={activeAutomationId}
+        automationId={activeAutomationId}
+      />
     </Suspense>
   ) : realProjects.length > 0 ? (
     <HomeView

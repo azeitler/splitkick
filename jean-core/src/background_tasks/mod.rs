@@ -336,6 +336,7 @@ impl BackgroundTaskManager {
                         let app_handle = app.clone();
                         tauri::async_runtime::spawn(async move {
                             crate::chat::schedules::fire_due(&app_handle).await;
+                            crate::chat::automations::fire_due(&app_handle).await;
                         });
                     }
                 }

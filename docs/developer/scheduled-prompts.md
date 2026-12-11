@@ -1,5 +1,8 @@
 # Scheduled prompts (#38)
 
+Saved prompts that a user, an agent or a repeat time starts again and again
+are *automations*, a separate model: see [automations.md](automations.md).
+
 One mechanism for every prompt that runs later: Claude's `ScheduleWakeup`,
 the composer's *Send later…* / *Repeat…*, and the Splitkick MCP
 `create_schedule`. All live in `schedules.json` (app data) and fire from Rust,

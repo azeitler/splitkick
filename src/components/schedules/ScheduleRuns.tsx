@@ -52,8 +52,9 @@ export function sessionPlaces(
   return places
 }
 
-/** The session's live state, for the run that is (or was last) in it. */
-function liveState(session: Session): ScheduleRunState {
+/** The session's live state, for the run that is (or was last) in it.
+ *  Also used for automation runs. */
+export function sessionRunState(session: Session): ScheduleRunState {
   if (session.last_run_status === 'running') return 'running'
   if (session.waiting_for_input) return 'waiting'
   if (session.last_run_status === 'cancelled') return 'cancelled'
@@ -96,7 +97,7 @@ export function scheduleRunState(
   )
   if (inQueue && open[0] === run) return 'queued'
   const current = inQueue ? open[1] : open[0]
-  return current === run ? liveState(session) : 'completed'
+  return current === run ? sessionRunState(session) : 'completed'
 }
 
 /** Dot and label per state, from the session status config. */

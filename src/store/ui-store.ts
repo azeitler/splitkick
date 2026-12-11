@@ -269,6 +269,9 @@ interface UIState {
   /** Server connection whose details the main area shows, picked in the
    *  sidebar's Servers tab (`'local'` or a connection id). Not persisted. */
   activeServerId: string | null
+  /** Automation whose detail the main area shows (#175), picked in the
+   *  sidebar's Automations tab. Not persisted. */
+  activeAutomationId: string | null
   /** Values a `splitkick://connect` link fills into the Servers tab's
    *  "Add server" form. Not persisted. */
   serverAddPrefill: ConnectionLinkPrefill | null
@@ -441,6 +444,7 @@ interface UIState {
   setArchivedViewProjectId: (projectId: string | null) => void
   setActiveScheduleId: (scheduleId: string | null) => void
   setActiveServerId: (serverId: string | null) => void
+  setActiveAutomationId: (automationId: string | null) => void
   setServerAddPrefill: (prefill: ConnectionLinkPrefill | null) => void
   setActiveGraphId: (graphId: string | null) => void
   setGraphFocusNodeId: (nodeId: string | null) => void
@@ -597,6 +601,7 @@ export const useUIStore = create<UIState>()(
       archivedViewProjectId: null,
       activeScheduleId: null,
       activeServerId: null,
+      activeAutomationId: null,
       serverAddPrefill: null,
       activeGraphId: null,
       graphFocusNodeId: null,
@@ -1324,6 +1329,16 @@ export const useUIStore = create<UIState>()(
               : { activeServerId: serverId },
           undefined,
           'setActiveServerId'
+        ),
+
+      setActiveAutomationId: automationId =>
+        set(
+          state =>
+            state.activeAutomationId === automationId
+              ? state
+              : { activeAutomationId: automationId },
+          undefined,
+          'setActiveAutomationId'
         ),
 
       setServerAddPrefill: prefill =>

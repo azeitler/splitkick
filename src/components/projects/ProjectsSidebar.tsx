@@ -18,6 +18,7 @@ import { SidebarTodoSection } from './SidebarTodoSection'
 import { SidebarGraphsSection } from './SidebarGraphsSection'
 import { SidebarScheduledSection } from './SidebarScheduledSection'
 import { SidebarServersSection } from './SidebarServersSection'
+import { SidebarAutomationsSection } from './SidebarAutomationsSection'
 import { SidebarArchivedSection } from './SidebarArchivedSection'
 import { SidebarRecentSessions } from './SidebarRecentSessions'
 import { useInstalledBackends } from '@/hooks/useInstalledBackends'
@@ -40,6 +41,7 @@ const TAB_CONTENT: Record<Exclude<SidebarTab, 'projects'>, ReactNode> = {
   graphs: <SidebarGraphsSection />,
   servers: <SidebarServersSection />,
   scheduled: <SidebarScheduledSection />,
+  automations: <SidebarAutomationsSection />,
   archived: <SidebarArchivedSection />,
 }
 

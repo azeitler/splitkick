@@ -1811,6 +1811,9 @@ export interface QueuedMessage {
   queuedAt: number
   /** The schedule that queued this message, if any (set by the backend) */
   scheduleId?: string
+  /** Set by the backend for an automation run (#175) */
+  automationId?: string
+  automationRunId?: string
 }
 
 // ============================================================================

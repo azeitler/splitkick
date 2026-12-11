@@ -17,6 +17,7 @@ export function openGraphView(graphId: string, nodeId?: string): void {
   ui.setArchivedViewOpen(false)
   ui.setActiveScheduleId(null)
   ui.setActiveServerId(null)
+  ui.setActiveAutomationId(null)
   ui.setActiveGraphId(graphId)
   ui.setGraphFocusNodeId(nodeId ?? null)
 }

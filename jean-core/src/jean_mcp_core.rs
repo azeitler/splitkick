@@ -77,6 +77,7 @@ const RATE_LIMITED_TOOLS: &[&str] = &[
     "clone_project",
     "create_commit",
     "create_pull_request",
+    "create_automation",
     "create_schedule",
     "create_session",
     "create_worktree",
@@ -90,6 +91,7 @@ const RATE_LIMITED_TOOLS: &[&str] = &[
     "open_in_browser",
     "permanently_delete_worktree",
     "push_worktree",
+    "run_automation",
     "run_review",
     "send_chat_message",
     "send_to_agent",
@@ -181,6 +183,7 @@ const JEAN_MCP_INSTRUCTIONS: &str = concat!(
     "  - splitkick://agent/<id>: send_to_agent with agent <id>; list_agents shows its session.\n",
     "  - splitkick://connection/<id>: remote_tool with instance <id>.\n",
     "- Archiving and deleting cannot be undone from here. Show the user what you propose and wait for a yes.\n",
+    "- An automation is a saved prompt with params. list_automations shows them; run_automation starts one in a new session.\n",
     "- For another machine (\"on my other Mac\"), call list_instances, then remote_tool with that instance."
 );
 
@@ -433,7 +436,19 @@ pub fn tool_registry() -> Value {
     if let Some(folders) = tool_registry_folders().as_array() {
         tools.extend(folders.iter().cloned());
     }
+    if let Some(automations) = tool_registry_automations().as_array() {
+        tools.extend(automations.iter().cloned());
+    }
     Value::Array(tools)
+}
+
+/// Automations (#175): saved prompt runs.
+fn tool_registry_automations() -> Value {
+    json!([
+        {"name":"list_automations","description":"List Splitkick automations: saved prompts with {{param}} slots that run in a new session each time. Returns id, name, description, params (name, label, default), project, target (base, worktree or new_worktree), trigger (manual or cron + tz), enabled, next run and the last run with its session link.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+        {"name":"run_automation","description":"Start one run of a Splitkick automation in a new session. Give the automation's name or id (from list_automations) and a value for every param without a default. Returns at once with the session id and link; it does not wait for the answer. The run never gets a higher execution mode than the calling session (plan < build < yolo).","inputSchema":{"type":"object","properties":{"automation":{"type":"string","description":"Automation name (any case) or id."},"params":{"type":"object","additionalProperties":{"type":"string"},"description":"Values for the params, by name."}},"required":["automation"],"additionalProperties":false}},
+        {"name":"create_automation","description":"Save a Splitkick automation: a prompt with {{param}} slots that runs in a new session each time (Run now in the Automations tab, run_automation, or a repeat time). Every {{name}} in the prompt must be a param. A repeating automation needs a default for every param. The execution mode is capped at the calling session's mode.","inputSchema":{"type":"object","properties":{"name":{"type":"string","minLength":1,"description":"Unique name."},"prompt":{"type":"string","minLength":1,"description":"The message each run sends, with {{param}} slots."},"description":{"type":"string"},"params":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"label":{"type":"string"},"default":{"type":"string"}},"required":["name"],"additionalProperties":false}},"projectId":{"type":"string","description":"Defaults to the calling session's project."},"worktree":{"type":"string","description":"\"base\" (default: the project's base checkout), \"new\" (a new worktree per run) or a worktree id."},"cron":{"type":"string","description":"Repeat rule, 5-field cron. Omit for an automation that runs only on demand."},"tz":{"type":"string","description":"IANA time zone for cron. Default: the host's time zone."},"backend":{"type":"string"},"model":{"type":"string"},"executionMode":{"type":"string","enum":["plan","build","yolo"]}},"required":["name","prompt"],"additionalProperties":false}}
+    ])
 }
 
 /// Sidebar folders: the same commands the sidebar uses (`create_folder`,
@@ -2017,6 +2032,118 @@ async fn run_tool(
                 crate::chat::schedules::delete(app, &schedule_id).map_err(ToolError::internal)?;
             Ok(json!({ "scheduleId": schedule_id, "cancelled": cancelled }))
         }
+        "list_automations" => {
+            let automations: Vec<Value> = crate::chat::automations::list()
+                .iter()
+                .map(describe_automation)
+                .collect();
+            Ok(json!({ "automations": automations }))
+        }
+        "run_automation" => {
+            let key = require_nonempty_str(&args, "automation")?;
+            let params: std::collections::BTreeMap<String, String> = args
+                .get("params")
+                .and_then(Value::as_object)
+                .map(|fields| {
+                    fields
+                        .iter()
+                        .map(|(k, v)| {
+                            let value = v
+                                .as_str()
+                                .map(str::to_string)
+                                .unwrap_or_else(|| v.to_string());
+                            (k.clone(), value)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let cap = caller_mode(app, source);
+            let started = crate::chat::automations::run(
+                app,
+                &key,
+                params,
+                crate::chat::automations::RunTrigger::Mcp,
+                Some(&cap),
+            )
+            .await
+            .map_err(ToolError::invalid_params)?;
+            crate::chat::session_links::record_started_by(app, &started.session_id, source, true);
+            Ok(json!({
+                "runId": started.run_id,
+                "sessionId": started.session_id,
+                "worktreeId": started.worktree_id,
+                "projectId": started.project_id,
+                "link": crate::links::splitkick_link("session", &started.session_id),
+            }))
+        }
+        "create_automation" => {
+            use crate::chat::automations::{
+                AutomationInput, AutomationOrigin, AutomationParam, AutomationTarget,
+                AutomationTrigger, WorktreeTarget,
+            };
+            let name = require_nonempty_str(&args, "name")?;
+            let prompt = require_nonempty_str(&args, "prompt")?;
+            let params: Vec<AutomationParam> = match args.get("params") {
+                Some(value) => serde_json::from_value(value.clone())
+                    .map_err(|e| ToolError::invalid_params(format!("Invalid params: {e}")))?,
+                None => Vec::new(),
+            };
+            let project_id = optional_str(&args, "projectId")
+                .or_else(|| {
+                    resolve_session_worktree(app, source)
+                        .ok()
+                        .and_then(|(worktree_id, _)| {
+                            resolve_worktree_project(app, &worktree_id).ok()
+                        })
+                        .map(|(id, _, _)| id)
+                })
+                .ok_or_else(|| ToolError::invalid_params("Give projectId"))?;
+            let worktree = match optional_str(&args, "worktree").as_deref() {
+                None | Some("base") => WorktreeTarget::Base,
+                Some("new") => WorktreeTarget::NewWorktree,
+                Some(id) => WorktreeTarget::Worktree {
+                    worktree_id: id.to_string(),
+                },
+            };
+            let trigger = match optional_str(&args, "cron") {
+                Some(cron) => AutomationTrigger::Cron(crate::chat::schedules::Recurrence {
+                    cron,
+                    tz: optional_str(&args, "tz").unwrap_or_else(host_time_zone),
+                }),
+                None => AutomationTrigger::Manual,
+            };
+            let cap = caller_mode(app, source);
+            let mode = crate::chat::schedules::capped_mode(
+                Some(&cap),
+                optional_str(&args, "executionMode").as_deref(),
+            );
+            let mut template = serde_json::Map::new();
+            template.insert("executionMode".into(), Value::from(mode));
+            for key in ["backend", "model"] {
+                if let Some(value) = optional_str(&args, key) {
+                    template.insert(key.into(), Value::from(value));
+                }
+            }
+            let automation = crate::chat::automations::create(
+                app,
+                AutomationInput {
+                    name,
+                    description: optional_str(&args, "description"),
+                    prompt,
+                    params,
+                    template: Some(Value::Object(template)),
+                    target: AutomationTarget {
+                        project_id,
+                        worktree,
+                    },
+                    trigger,
+                    enabled: true,
+                },
+                AutomationOrigin::Agent,
+            )
+            .map_err(ToolError::invalid_params)?;
+            Ok(json!({ "automation": describe_automation(&automation) }))
+        }
         "add_artifact" => {
             /// Models tend to answer with the artifact alone; the user does not
             /// see the Artifacts tab unless they open it.
@@ -3081,6 +3208,57 @@ fn describe_schedule_base(schedule: &crate::chat::schedules::Schedule) -> Value 
 }
 
 /// The host's IANA time zone, for a cron rule given without `tz`.
+/// The calling session's execution mode, the cap for what it starts. A
+/// session that never saved a mode, and `anon` / `remote:…` callers, count
+/// as plan.
+fn caller_mode(app: &AppHandle, source: &str) -> String {
+    crate::chat::storage::load_metadata(app, source)
+        .ok()
+        .flatten()
+        .and_then(|m| m.selected_execution_mode)
+        .unwrap_or_else(|| "plan".to_string())
+}
+
+/// An automation as MCP shows it (camelCase, with the last run's link).
+fn describe_automation(automation: &crate::chat::automations::Automation) -> Value {
+    use crate::chat::automations::{AutomationTrigger, WorktreeTarget};
+    let target = match &automation.target.worktree {
+        WorktreeTarget::Base => json!("base"),
+        WorktreeTarget::NewWorktree => json!("new_worktree"),
+        WorktreeTarget::Worktree { worktree_id } => json!({ "worktreeId": worktree_id }),
+    };
+    let trigger = match &automation.trigger {
+        AutomationTrigger::Manual => json!("manual"),
+        AutomationTrigger::Cron(r) => json!({ "cron": r.cron, "tz": r.tz }),
+    };
+    let last_run = automation.history.last().map(|run| {
+        json!({
+            "startedAtUnix": run.started_at_unix,
+            "trigger": run.trigger,
+            "outcome": run.outcome,
+            "end": run.end,
+            "error": run.error,
+            "sessionId": run.session_id,
+            "link": run
+                .session_id
+                .as_deref()
+                .map(|id| crate::links::splitkick_link("session", id)),
+        })
+    });
+    json!({
+        "id": automation.id,
+        "name": automation.name,
+        "description": automation.description,
+        "params": automation.params,
+        "projectId": automation.target.project_id,
+        "target": target,
+        "trigger": trigger,
+        "enabled": automation.enabled,
+        "nextFireUnix": automation.next_fire_unix,
+        "lastRun": last_run,
+    })
+}
+
 fn host_time_zone() -> String {
     iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".to_string())
 }
@@ -4753,7 +4931,7 @@ async fn wait_for_worktree_ready(app: &AppHandle, worktree_id: &str) -> Result<V
 /// `create_worktree` returns a pending record and saves it from a background
 /// thread after `git worktree add`. Polls until the saved record exists;
 /// returns the last lookup error after `timeout`.
-async fn poll_saved_worktree(
+pub(crate) async fn poll_saved_worktree(
     app: &AppHandle,
     worktree_id: &str,
     timeout: Duration,
@@ -8932,6 +9110,70 @@ mod tests {
         }
         assert!(RATE_LIMITED_TOOLS.contains(&"send_to_agent"));
         assert!(JEAN_MCP_INSTRUCTIONS.contains("send_to_agent"));
+    }
+
+    #[test]
+    fn the_automation_tools_are_listed_and_rate_limited() {
+        let tools = tool_registry();
+        for name in ["list_automations", "run_automation", "create_automation"] {
+            assert!(find_tool(&tools, name).is_object(), "{name}");
+        }
+        assert!(RATE_LIMITED_TOOLS.contains(&"run_automation"));
+        assert!(RATE_LIMITED_TOOLS.contains(&"create_automation"));
+        assert!(!RATE_LIMITED_TOOLS.contains(&"list_automations"));
+        assert!(JEAN_MCP_INSTRUCTIONS.contains("run_automation"));
+    }
+
+    // An agent's automation never gets a higher mode than the agent: a
+    // plan-mode caller asking for yolo gets plan.
+    #[tokio::test]
+    async fn create_automation_caps_the_mode_and_lists_it() {
+        let (_temp, app) = tool_fixture();
+        let project_id = crate::projects::storage::load_projects_data(&app)
+            .unwrap()
+            .projects[0]
+            .id
+            .clone();
+        let created = run_tool(
+            &app,
+            "create_automation",
+            json!({
+                "name": "MCP capped automation",
+                "prompt": "Summarise {{topic}}",
+                "params": [{"name": "topic"}],
+                "projectId": project_id,
+                "executionMode": "yolo",
+            }),
+            "anon",
+        )
+        .await
+        .unwrap();
+        let id = created["automation"]["id"].as_str().unwrap().to_string();
+        let saved = crate::chat::automations::find(&id).unwrap();
+        assert_eq!(saved.template.unwrap()["executionMode"], "plan");
+        assert_eq!(
+            saved.origin,
+            crate::chat::automations::AutomationOrigin::Agent
+        );
+
+        let listed = run_tool(&app, "list_automations", json!({}), "anon")
+            .await
+            .unwrap();
+        assert!(listed["automations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["name"] == "MCP capped automation" && a["params"][0]["name"] == "topic"));
+
+        let missing = run_tool(
+            &app,
+            "run_automation",
+            json!({"automation": "mcp CAPPED automation"}),
+            "anon",
+        )
+        .await;
+        assert!(format!("{missing:?}").contains("Missing a value for"));
+        crate::chat::automations::delete(&app, &id).unwrap();
     }
 
     // The home of a global agent is a hidden plain project: not a project

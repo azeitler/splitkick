@@ -4883,6 +4883,9 @@ pub fn initialize_runtime(context: &RuntimeContext) -> Result<(), String> {
     if let Err(error) = chat::schedules::load_all_from_disk(context) {
         log::warn!("Failed to restore schedules: {error}");
     }
+    if let Err(error) = chat::automations::load_all_from_disk(context) {
+        log::warn!("Failed to restore automations: {error}");
+    }
     let task_manager = background_tasks::BackgroundTaskManager::new(context.clone());
     task_manager.start();
     context.manage(task_manager);
@@ -4955,10 +4958,12 @@ pub fn has_nonsurvivable_running_sessions() -> bool {
 
 /// Whether a schedule is waiting to fire: the desktop app stays running for it
 /// after the last window closes (#119).
+/// An enabled schedule, or an enabled automation with a repeat time (#175).
 pub fn has_enabled_schedules() -> bool {
     chat::schedules::list()
         .iter()
         .any(|schedule| schedule.enabled)
+        || chat::automations::has_enabled_cron()
 }
 
 /// Enabled schedules, soonest first: name (or the prompt's first line) and

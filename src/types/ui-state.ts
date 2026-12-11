@@ -49,6 +49,7 @@ export const SIDEBAR_TABS = [
   'graphs',
   'servers',
   'scheduled',
+  'automations',
   'archived',
 ] as const
 

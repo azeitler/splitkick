@@ -2026,6 +2026,15 @@ export const backendOptions: { value: CliBackend; label: string }[] = [
   { value: 'antigravity', label: 'Antigravity CLI (Beta)' },
 ]
 
+/** Model choices for a backend, when Splitkick has a list for it. */
+export function modelChoicesFor(
+  backend: string | null | undefined
+): { value: string; label: string }[] | null {
+  if (backend === 'claude') return modelOptions
+  if (backend === 'codex') return codexModelOptions
+  return null
+}
+
 export type TerminalApp =
   | 'terminal'
   | 'warp'
