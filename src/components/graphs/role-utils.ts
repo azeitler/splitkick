@@ -99,21 +99,6 @@ export function profileFromTemplate(template: RoleTemplate): RoleProfile {
   return { ...profile, id: crypto.randomUUID() }
 }
 
-/** Levels up to and including `max`. */
-export function permissionsUpTo(max: GraphPermission): GraphPermission[] {
-  return GRAPH_PERMISSIONS.slice(0, GRAPH_PERMISSIONS.indexOf(max) + 1)
-}
-
-/** `wanted`, lowered to `max` when it is higher. */
-export function capPermission(
-  wanted: GraphPermission,
-  max: GraphPermission
-): GraphPermission {
-  return GRAPH_PERMISSIONS.indexOf(wanted) > GRAPH_PERMISSIONS.indexOf(max)
-    ? max
-    : wanted
-}
-
 /** Narrow a stored permission string; unknown values read as null. */
 export function asPermission(
   value: string | null | undefined
@@ -124,14 +109,15 @@ export function asPermission(
 }
 
 /**
- * A session's effective graph permission (contract): its own
- * `graph_permission`, else the agent's level, else `read`.
+ * A session's own graph permission: its `graph_permission`, else the role's
+ * level, else `write` (#178). The backend also applies a read-only level
+ * inherited from the session that started it (`useSessionGraphPermission`).
  */
 export function effectivePermission(
   sessionPermission: string | null | undefined,
   agent: RoleProfile | undefined
 ): GraphPermission {
-  return asPermission(sessionPermission) ?? agent?.permission ?? 'read'
+  return asPermission(sessionPermission) ?? agent?.permission ?? 'write'
 }
 
 const NO_PROFILES: RoleProfile[] = []

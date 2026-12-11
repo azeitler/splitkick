@@ -10,6 +10,9 @@ const mocks = vi.hoisted(() => ({
   setServes: vi.fn(),
   changeServes: vi.fn(),
   setPermission: vi.fn(),
+  resolvedPermission: undefined as
+    | { permission: string; source: string }
+    | undefined,
   openGraphView: vi.fn(),
   openLinkToGraph: vi.fn(),
 }))
@@ -69,6 +72,7 @@ vi.mock('@/services/graphs', () => ({
     isPending: false,
   }),
   useSetSessionGraphPermission: () => ({ mutate: mocks.setPermission }),
+  useSessionGraphPermission: () => ({ data: mocks.resolvedPermission }),
 }))
 vi.mock('@/services/preferences', () => ({
   usePreferences: () => ({ data: { role_profiles: [] } }),
@@ -92,6 +96,7 @@ describe('SessionGraphPanel', () => {
     mocks.setServes.mockClear()
     mocks.changeServes.mockClear()
     mocks.setPermission.mockClear()
+    mocks.resolvedPermission = undefined
     mocks.openGraphView.mockClear()
     mocks.openLinkToGraph.mockClear()
     useProjectsStore.getState().setGraphDetailsShown(false)
@@ -221,6 +226,26 @@ describe('SessionGraphPanel', () => {
         sessionId: 'me',
         permission: 'write',
       })
+    })
+
+    it('shows the default write for a session without a level (#178)', () => {
+      mocks.resolvedPermission = { permission: 'write', source: 'default' }
+      render(
+        <SessionGraphPanel session={{ ...worker, graph_permission: null }} />
+      )
+      expect(screen.getByLabelText('Graph permission')).toHaveValue('write')
+      expect(screen.getByText('(default)')).toBeInTheDocument()
+    })
+
+    it('shows a read-only level inherited from the starting session', () => {
+      mocks.resolvedPermission = { permission: 'read', source: 'inherited' }
+      render(
+        <SessionGraphPanel session={{ ...worker, graph_permission: null }} />
+      )
+      expect(screen.getByLabelText('Graph permission')).toHaveValue('read')
+      expect(
+        screen.getByText('(read-only, from the session that started it)')
+      ).toBeInTheDocument()
     })
   })
 })

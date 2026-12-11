@@ -512,7 +512,7 @@ fn tool_registry_session() -> Value {
         {"name":"send_to_agent","description":"Send a message to a named agent. The message goes into the queue of the agent's current session and runs as its next turn, after the turn that runs now, if any. Returns at once with the session id and link; it does not wait for the answer. Read the result later with get_session_status and read_session_messages. A name is looked up in your own project first, then among the global agents.","inputSchema":{"type":"object","properties":{"agent":{"type":"string","description":"Agent name (any case) or id from list_agents."},"message":{"type":"string","description":"What the agent must do. Give the full context: the agent does not see your conversation."},"projectId":{"type":"string","description":"Look the name up in this project instead of your own."}},"required":["agent","message"],"additionalProperties":false}},
         {"name":"list_all_sessions","description":"One call that lists every Splitkick session in every project, with effective status, idle days, manual status, labels, pins/stars, the To-Do mark (todoAt) and the linked issue/PR, plus a link to put in a markdown link. Prefer this over list_projects -> list_worktrees -> list_sessions when the question is about more than one worktree, such as \"which sessions can I archive?\" or \"what is still open?\". includeRecap and includeOpenWork read run logs and run git, so they are slower; turn them on only when you need them. Never archive or delete anything without asking the user first.","inputSchema":{"type":"object","properties":{"projectId":{"type":"string","description":"Only sessions in this project."},"includeArchived":{"type":"boolean","default":false,"description":"Also include archived sessions and sessions inside an archived worktree."},"idleForDays":{"type":"integer","minimum":0,"description":"Only sessions with no activity for at least this many days."},"status":{"type":["array","string"],"items":{"type":"string","enum":["idle","running","resumable","cancelled","error"]},"description":"Keep only these effective statuses. This is the live run state; the user's own status (completed, paused, review) is reported as manualStatus."},"sort":{"type":"string","enum":["recent","stale"],"default":"recent","description":"stale puts the oldest sessions first, which is what an archiving review wants."},"limit":{"type":"integer","minimum":1,"maximum":100,"default":100},"offset":{"type":"integer","minimum":0,"default":0,"description":"Pass back the nextOffset of the previous page."},"includeRecap":{"type":"boolean","default":false,"description":"Add the last \"## Recap\" block of each returned session. Usually enough to decide whether the work is finished."},"includeOpenWork":{"type":"boolean","default":false,"description":"Add uncommitted file and unpushed commit counts per worktree. Caps the page at 50."},"verbose":{"type":"boolean","default":false,"description":"Also return backend, model, provider, execution mode and timestamps."}},"additionalProperties":false}},
         {"name":"search_sessions","description":"Find a Splitkick session by topic. Searches message text and session names across every project in one call, newest first. Each result has a link for a markdown link to the session. Use this instead of reading sessions one by one to answer \"do we have a session about X?\". The query must be at least 3 characters.","inputSchema":{"type":"object","properties":{"query":{"type":"string","minLength":3,"description":"Text to look for in message content and session names."},"projectId":{"type":"string","description":"Only search this project."},"includeArchived":{"type":"boolean","default":false},"limit":{"type":"integer","minimum":1,"maximum":50,"default":20}},"required":["query"],"additionalProperties":false}},
-        {"name":"create_session","description":"Create a new chat session in an existing non-archived worktree. Returns the session id needed for send_chat_message. Fails if the worktree is archived — call unarchive_worktree first.","inputSchema":{"type":"object","properties":{"worktreeId":{"type":"string"},"name":{"type":"string"},"backend":{"type":"string","enum":["claude","codex","cursor","opencode"]},"serves":{"type":"array","items":{"type":"string"},"description":"Graph refs the new session serves: <graphId>#<nodeId> or <graphId>."},"roleId":{"type":"string","description":"Start the session with this saved role, a session preset (its persona and graph permission apply). Needs graph permission manage."},"agentId":{"type":"string","description":"Deprecated name of roleId."}},"required":["worktreeId"],"additionalProperties":false}},
+        {"name":"create_session","description":"Create a new chat session in an existing non-archived worktree. Returns the session id needed for send_chat_message. Fails if the worktree is archived — call unarchive_worktree first.","inputSchema":{"type":"object","properties":{"worktreeId":{"type":"string"},"name":{"type":"string"},"backend":{"type":"string","enum":["claude","codex","cursor","opencode"]},"serves":{"type":"array","items":{"type":"string"},"description":"Graph refs the new session serves: <graphId>#<nodeId> or <graphId>."},"roleId":{"type":"string","description":"Start the session with this saved role, a session preset (its persona and graph permission apply). Needs graph permission manage."},"agentId":{"type":"string","description":"Deprecated name of roleId."},"graphPermission":{"type":"string","enum":["read","write","manage"],"description":"Graph permission of the new session, any level (also above the caller's). Default: the role's level; without a role, write, or read when the calling session is read-only. A read-only session passes read-only on to the sessions it starts."}},"required":["worktreeId"],"additionalProperties":false}},
         {"name":"send_chat_message","description":"Send a message to an existing non-archived session. Fire-and-forget: returns immediately. An idle session begins processing it and the result has status \"started\". A busy session (a run is in progress) gets it in its queue (the app's Queued prompts list): it runs as a new turn when the current run ends, and the result has status \"queued\" and position (1 = next). Fails immediately if the session or its worktree is archived — call unarchive_session / unarchive_worktree first. Use this to kick off investigations. If the session waits for the user's answer to a question, the new turn skips that question and the result has skippedPendingQuestion: true. When model/executionMode are omitted, Splitkick uses the session's selected model and execution mode (set via set_session_model or the Splitkick UI). Pass model for a one-shot override of this turn only. Pass executionMode to run this turn in that mode and make it the session's execution mode, so the UI and later turns use it too.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string"},"message":{"type":"string"},"model":{"type":"string","description":"Optional one-shot model override. When omitted, uses the session selected model (set_session_model / UI)."},"executionMode":{"type":"string","enum":["plan","build","yolo"],"description":"Optional execution mode. Runs this turn in it and saves it as the session execution mode (UI and later turns use it). When omitted, uses the session selected execution mode."}},"required":["sessionId","message"],"additionalProperties":false}},
         {"name":"archive_session","description":"Archive a chat session (hide it from the active session list). Prefer this over delete when history may still be useful. Cannot run send_chat_message on an archived session until unarchive_session is called.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string"}},"required":["sessionId"],"additionalProperties":false}},
         {"name":"unarchive_session","description":"Restore an archived chat session so it can run again. Also unarchives the parent worktree when it is archived. Call this before send_chat_message if a previous attempt failed because the session was archived.","inputSchema":{"type":"object","properties":{"sessionId":{"type":"string"}},"required":["sessionId"],"additionalProperties":false}},
@@ -535,7 +535,7 @@ fn tool_registry_session() -> Value {
         {"name":"get_usage","description":"Fetch subscription/usage snapshots for Claude, Codex, and/or Grok (same data as Splitkick Settings → Usage). claude is the active Claude account (the one every Claude run uses); claude_accounts lists every configured Claude account (label, active flag, usage and/or error). Use to decide whether to switch models when a plan is near limits. Optional backend filters to one provider; omit or pass \"all\" for every available snapshot. Per-backend failures are reported in errors without failing the whole call. When the last Claude run on this instance failed to log in, errors.claude is {kind: \"auth_failed\", message, seenAt, sessionId}: Claude runs will fail until someone logs in again on this instance. A usage snapshot that holds stored figures because the login failed (token expired and not being renewed, or the usage API answered 401/403) has authError {kind: \"auth_failed\", message}, and its claude_accounts entry has error \"auth_failed: <message>\"; for the active account errors.claude is then {kind: \"auth_failed\", message, source: \"usage\"}, unless a failed run already set it. A clean usage fetch or a clean run clears it. A snapshot older than 15 minutes has stale: true and ageSeconds.","inputSchema":{"type":"object","properties":{"backend":{"type":"string","enum":["claude","codex","grok","all"],"default":"all","description":"Which provider usage to fetch. Default all."}},"additionalProperties":false}},
         {"name":"get_worktree_changes","description":"Get a bounded summary of a worktree's git changes: porcelain status, ahead/behind counts, diff stats, and changed files. Does not return full diffs.","inputSchema":{"type":"object","properties":{"worktreeId":{"type":"string"},"maxFiles":{"type":"integer","minimum":1,"maximum":500,"default":100}},"required":["worktreeId"],"additionalProperties":false}},
         {"name":"get_worktree_diff","description":"Get a bounded unified git diff for a worktree. diffType is uncommitted (HEAD vs working tree) or branch (origin/base...HEAD). Optional path limits to one pathspec; maxBytes is capped.","inputSchema":{"type":"object","properties":{"worktreeId":{"type":"string"},"diffType":{"type":"string","enum":["uncommitted","branch"],"default":"uncommitted"},"path":{"type":"string"},"maxBytes":{"type":"integer","minimum":1,"maximum":200000,"default":60000}},"required":["worktreeId"],"additionalProperties":false}},
-        {"name":"get_current_context","description":"Return the calling session's context: sessionId, worktreeId, projectId, projectPath, projectName, sessionLink/worktreeLink/projectLink for markdown links in chat, and its graph context: serves (refs with graphTitle and nodeTitle), roleId and graphPermission; agent ({ id, name, scope }) when the session is a named agent (read, write or manage). Use this so the agent knows what 'this project' refers to without guessing.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+        {"name":"get_current_context","description":"Return the calling session's context: sessionId, worktreeId, projectId, projectPath, projectName, sessionLink/worktreeLink/projectLink for markdown links in chat, and its graph context: serves (refs with graphTitle and nodeTitle), roleId and graphPermission (effective: own level, else role's level, else read-only inherited from the starting session, else write); agent ({ id, name, scope }) when the session is a named agent (read, write or manage). Use this so the agent knows what 'this project' refers to without guessing.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"get_run_environments","description":"List Splitkick Run-command / panel-command dev environments. Returns whether each is running, worktree/base-session identity, startup command, listening/configured ports, and http URL when a port is known. Optional worktreeId or projectId filters. Does not include full-screen CLI session terminals.","inputSchema":{"type":"object","properties":{"worktreeId":{"type":"string","description":"Optional worktree id to filter to one worktree or base session."},"projectId":{"type":"string","description":"Optional project id to filter to that project's worktrees."}},"additionalProperties":false}}
         ,{"name":"start_run_environment","description":"Start or reuse a Splitkick-managed Run environment for a worktree using a run command configured in splitkick.json (or jean.json). When command is omitted, uses the first configured run command. Returns the environment identity, command, running state, ports, and URL when detected.","inputSchema":{"type":"object","properties":{"worktreeId":{"type":"string","description":"Worktree whose configured Run environment should start."},"command":{"type":"string","description":"Optional exact jean.json run command to start. Must be one of the configured run commands."}},"required":["worktreeId"],"additionalProperties":false}}
         ,{"name":"open_in_browser","description":"Show a web page or local file (HTML report, image, PDF) to the user in Splitkick's embedded browser, in the worktree's browser pane. Use it after you write an HTML file or start a dev server the user should look at. url accepts an http(s) URL, a file:// URL, an absolute path, or a path relative to the worktree. worktreeId defaults to the calling session's worktree. When that worktree is not on screen, the tab waits in its browser pane. Needs the Splitkick desktop app; web access clients have no embedded browser.","inputSchema":{"type":"object","properties":{"url":{"type":"string","description":"http(s) URL, file:// URL, absolute path, or path relative to the worktree."},"worktreeId":{"type":"string","description":"Optional worktree whose browser pane shows the page. Defaults to the calling session's worktree."}},"required":["url"],"additionalProperties":false}}
@@ -1286,6 +1286,11 @@ async fn run_tool(
                     }
                     None => None,
                 };
+            // Any level, also above the caller's or the role's (#178).
+            let graph_permission = optional_str(&args, "graphPermission")
+                .map(|p| crate::graphs::permissions::parse_permission(&p))
+                .transpose()
+                .map_err(ToolError::invalid_params)?;
             // Fail fast when the worktree is archived (also enforced in create_session).
             ensure_mcp_worktree_not_archived(app, &worktree_id)?;
             let worktree_path = resolve_worktree_path(app, &worktree_id)?;
@@ -1332,10 +1337,14 @@ async fn run_tool(
                         app.clone(),
                         id.to_string(),
                         Some(role_id),
-                        Some(level),
+                        Some(graph_permission.unwrap_or(level)),
                     )
                     .await
                     .map_err(ToolError::internal)?;
+                } else if let Some(level) = graph_permission {
+                    crate::graphs::set_session_graph_permission(app.clone(), id.to_string(), level)
+                        .await
+                        .map_err(ToolError::internal)?;
                 }
             }
             Ok(session)
@@ -9032,15 +9041,18 @@ mod tests {
         assert_eq!(m.graph_permission.as_deref(), Some("read"));
         assert!(m.serves.is_empty());
 
-        // Never above the profile's level; never on a terminal session.
-        let error = dispatch(json!({
+        // Above the profile's level is allowed (#178); never on a terminal session.
+        let session = dispatch(json!({
             "worktreeId": "tool-wt",
             "worktreePath": worktree_path,
             "roleId": "reviewer",
             "graphPermission": "manage",
         }))
-        .unwrap_err();
-        assert!(error.contains("cannot exceed"), "{error}");
+        .unwrap();
+        let m = crate::chat::storage::load_metadata(&app, &created_session_id(&session))
+            .unwrap()
+            .unwrap();
+        assert_eq!(m.graph_permission.as_deref(), Some("manage"));
         let error = dispatch(json!({
             "worktreeId": "tool-wt",
             "worktreePath": worktree_path,
@@ -9152,6 +9164,38 @@ mod tests {
         assert_eq!(m.serves, vec![serves]);
         assert_eq!(m.role_id.as_deref(), Some("planner"));
         assert_eq!(m.graph_permission.as_deref(), Some("write"));
+    }
+
+    #[test]
+    fn create_session_child_inherits_read_only_unless_given_a_level() {
+        let (_temp, app, _default_id, _serves) = fresh_worktree_fixture();
+        // The caller `tool-s1` is read-only.
+        edit_metadata(&app, "tool-s1", |m| {
+            m["graph_permission"] = json!("read");
+        });
+        use crate::graphs::{effective_permission, GraphPermission};
+
+        let child = created_session_id(&create_in_fresh_worktree(&app, json!({ "name": "Child" })));
+        let m = crate::chat::storage::load_metadata(&app, &child)
+            .unwrap()
+            .unwrap();
+        // Nothing copied: the level is resolved through started_by_session_id.
+        assert_eq!(m.graph_permission, None);
+        assert_eq!(effective_permission(&app, &child), GraphPermission::Read);
+
+        // An explicit level beats the inherited restriction, also above the caller's.
+        let boss = created_session_id(&create_in_fresh_worktree(
+            &app,
+            json!({ "name": "Boss", "graphPermission": "manage" }),
+        ));
+        assert_eq!(effective_permission(&app, &boss), GraphPermission::Manage);
+
+        // A plain caller: the child gets the default write. `anon` stays read.
+        edit_metadata(&app, "tool-s1", |m| {
+            m["graph_permission"] = Value::Null;
+        });
+        assert_eq!(effective_permission(&app, &child), GraphPermission::Write);
+        assert_eq!(effective_permission(&app, "anon"), GraphPermission::Read);
     }
 
     #[test]

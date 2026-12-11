@@ -702,7 +702,7 @@ test('agents pane: create, edit every field, save persists, duplicate, delete wi
 // 2. Start session from agent
 // ===========================================================================
 
-test('start dialog: every entry point, permission cap, serves, place, first message not sent', async ({
+test('start dialog: every entry point, permission choice, serves, place, first message not sent', async ({
   page,
 }) => {
   const { a, alphaA } = readEnv()
@@ -761,11 +761,11 @@ test('start dialog: every entry point, permission cap, serves, place, first mess
   await dialog.getByLabel('Role', { exact: true }).selectOption(writer.id)
   await expect(dialog.getByLabel('Serves graph')).toHaveValue(g.id)
   await expect(dialog.getByLabel('Serves node')).toHaveValue('')
-  // The role allows write: manage is disabled, write is preselected.
-  await expect(dialog.getByRole('radio', { name: 'manage' })).toBeDisabled()
+  // The role's level is preselected; every level can be chosen (#178).
+  await expect(dialog.getByRole('radio', { name: 'manage' })).toBeEnabled()
   await expect(dialog.getByRole('radio', { name: 'write' })).toBeChecked()
   await expect(dialog.getByRole('radio', { name: 'read' })).toBeEnabled()
-  await expect(dialog).toContainText('The role allows up to write')
+  await expect(dialog).toContainText("The role's level is write")
   await expect(dialog).toContainText('Writes nodes.')
   // Lower it for this session.
   await dialog.getByRole('radio', { name: 'read' }).click()
@@ -967,7 +967,8 @@ const RANK = { read: 0, write: 1, manage: 2 } as const
 
 /** Every graph tool with every option, expected by the session's level. */
 function matrixCalls(level: Level, g: Graph, target: string, other: string) {
-  const have = level === 'none' ? 'read' : level
+  // No level and no role: the default `write` (#178).
+  const have = level === 'none' ? 'write' : level
   const refused = (need: 'write' | 'manage', action: string) =>
     RANK[have] >= RANK[need]
       ? 'ok'
@@ -1171,7 +1172,7 @@ test('MCP permission matrix: none, read, write, manage; raising the level in the
       { graphId: s.g.id }
     )
     const log = await changes(a, s.g.id)
-    if (s.level === 'none' || s.level === 'read') {
+    if (s.level === 'read') {
       // Every write was refused: the file, the log and the requests are as
       // before.
       expect(readFileSync(s.g.path, 'utf8')).toBe(fileBefore)

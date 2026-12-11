@@ -12,7 +12,10 @@ pub mod store;
 
 pub use commands::*;
 pub use model::*;
-pub use permissions::{effective_permission, permission_allows, session_actor};
+pub use permissions::{
+    effective_permission, effective_permission_with_source, permission_allows, session_actor,
+    PermissionSource,
+};
 pub use requests::create_request;
 pub use store::emit_graphs_changed;
 

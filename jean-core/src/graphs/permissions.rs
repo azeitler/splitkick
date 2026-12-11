@@ -26,34 +26,104 @@ pub fn find_role(app: &AppHandle, role_id: &str) -> Option<RoleProfile> {
     role_profiles(app).into_iter().find(|a| a.id == role_id)
 }
 
-/// `graph_permission`, else the agent's level, else `read`.
-fn resolve(
-    graph_permission: Option<&str>,
-    role_id: Option<&str>,
-    profiles: &[RoleProfile],
-) -> GraphPermission {
-    if let Some(p) = graph_permission.and_then(GraphPermission::parse) {
-        return p;
-    }
-    role_id
-        .and_then(|id| profiles.iter().find(|a| a.id == id))
-        .and_then(|a| GraphPermission::parse(&a.permission))
-        .unwrap_or(GraphPermission::Read)
+/// Where a session's effective graph permission comes from (#178).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PermissionSource {
+    /// The session's own `graph_permission`.
+    Session,
+    /// The session's role.
+    Role,
+    /// A read-only session up the `started_by_session_id` chain.
+    Inherited,
+    /// Nothing set: `write`.
+    Default,
 }
 
-/// Effective graph permission of a session. Unknown sessions and `anon` get `read`.
-pub fn effective_permission(app: &AppHandle, session_id: &str) -> GraphPermission {
+/// The fields of a session that decide its graph permission.
+#[derive(Debug, Clone, Default)]
+pub struct PermissionInputs {
+    pub graph_permission: Option<String>,
+    pub role_id: Option<String>,
+    pub started_by_session_id: Option<String>,
+}
+
+/// The session's own level: `graph_permission`, else its role's level.
+fn own_level(
+    s: &PermissionInputs,
+    profiles: &[RoleProfile],
+) -> Option<(GraphPermission, PermissionSource)> {
+    if let Some(p) = s
+        .graph_permission
+        .as_deref()
+        .and_then(GraphPermission::parse)
+    {
+        return Some((p, PermissionSource::Session));
+    }
+    s.role_id
+        .as_deref()
+        .and_then(|id| profiles.iter().find(|a| a.id == id))
+        .and_then(|a| GraphPermission::parse(&a.permission))
+        .map(|p| (p, PermissionSource::Role))
+}
+
+/// The session's own level, else a read-only restriction of the nearest
+/// ancestor that has a level (walks `started_by_session_id`), else `write`.
+/// Stops at missing sessions and cycles.
+fn resolve(
+    session: &PermissionInputs,
+    load: impl Fn(&str) -> Option<PermissionInputs>,
+    profiles: &[RoleProfile],
+) -> (GraphPermission, PermissionSource) {
+    if let Some(own) = own_level(session, profiles) {
+        return own;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut parent_id = session.started_by_session_id.clone();
+    while let Some(id) = parent_id {
+        if !seen.insert(id.clone()) {
+            break;
+        }
+        let Some(parent) = load(&id) else { break };
+        if let Some((level, _)) = own_level(&parent, profiles) {
+            if level == GraphPermission::Read {
+                return (GraphPermission::Read, PermissionSource::Inherited);
+            }
+            break;
+        }
+        parent_id = parent.started_by_session_id;
+    }
+    (GraphPermission::Write, PermissionSource::Default)
+}
+
+fn load_inputs(app: &AppHandle, session_id: &str) -> Option<PermissionInputs> {
+    let m = crate::chat::storage::load_metadata(app, session_id).ok()??;
+    Some(PermissionInputs {
+        graph_permission: m.graph_permission,
+        role_id: m.role_id,
+        started_by_session_id: m.started_by_session_id,
+    })
+}
+
+/// Effective graph permission of a session and where it comes from.
+/// `anon` and unknown sessions get `read`.
+pub fn effective_permission_with_source(
+    app: &AppHandle,
+    session_id: &str,
+) -> (GraphPermission, PermissionSource) {
     if session_id == ANON_SOURCE || session_id.is_empty() {
-        return GraphPermission::Read;
+        return (GraphPermission::Read, PermissionSource::Default);
     }
-    match crate::chat::storage::load_metadata(app, session_id) {
-        Ok(Some(m)) => resolve(
-            m.graph_permission.as_deref(),
-            m.role_id.as_deref(),
-            &role_profiles(app),
-        ),
-        _ => GraphPermission::Read,
-    }
+    let Some(session) = load_inputs(app, session_id) else {
+        return (GraphPermission::Read, PermissionSource::Default);
+    };
+    resolve(&session, |id| load_inputs(app, id), &role_profiles(app))
+}
+
+/// Effective graph permission of a session (#178): see
+/// `effective_permission_with_source`.
+pub fn effective_permission(app: &AppHandle, session_id: &str) -> GraphPermission {
+    effective_permission_with_source(app, session_id).0
 }
 
 /// The change-log actor for a calling session (`anon` → a session actor named "anon").
@@ -76,7 +146,7 @@ pub fn session_actor(app: &AppHandle, session_id: &str) -> GraphActor {
 #[derive(Debug, Clone, Default)]
 pub struct SessionRoleStart {
     pub role_id: String,
-    /// Lower than the agent's level for this session. `None` = the agent's level.
+    /// Any level for this session (#178: no cap). `None` = the role's level.
     pub permission: Option<String>,
     /// Graph refs. `None` = the agent's default serves; `Some(vec![])` = none.
     pub serves: Option<Vec<String>>,
@@ -101,26 +171,13 @@ fn non_empty(value: Option<&str>) -> Option<String> {
 
 /// Resolve the agent's defaults for a new session, as the agent dialog does:
 /// the caller's backend wins; the agent's model applies only with the agent's
-/// own backend; the permission may be lowered, never raised.
+/// own backend; the permission may be any level (#178).
 pub fn role_session_defaults(
     agent: &RoleProfile,
     start: &SessionRoleStart,
     backend: Option<&str>,
 ) -> Result<RoleSessionDefaults, String> {
-    let level = parse_permission(&agent.permission)?;
-    let permission = match start.permission.as_deref() {
-        Some(p) => {
-            let p = parse_permission(p)?;
-            if p > level {
-                return Err(format!(
-                    "The permission cannot exceed the agent's level ({})",
-                    level.as_str()
-                ));
-            }
-            p
-        }
-        None => level,
-    };
+    let permission = parse_permission(start.permission.as_deref().unwrap_or(&agent.permission))?;
     let agent_backend = non_empty(agent.backend.as_deref());
     let backend = non_empty(backend);
     let model = if backend.is_none() || backend == agent_backend {
@@ -213,32 +270,139 @@ mod tests {
     }
 
     #[test]
-    fn agent_defaults_never_raise_the_permission() {
+    fn role_start_may_set_any_level() {
         let a = agent("reader", "read");
         let req = SessionRoleStart {
             role_id: "reader".into(),
             permission: Some("manage".into()),
             serves: None,
         };
-        assert!(role_session_defaults(&a, &req, None).is_err());
+        let d = role_session_defaults(&a, &req, None).unwrap();
+        assert_eq!(d.permission, GraphPermission::Manage);
         let d = role_session_defaults(&a, &start("reader"), None).unwrap();
+        assert_eq!(d.permission, GraphPermission::Read);
         assert_eq!(d.backend, None);
         assert!(d.serves.is_empty());
     }
 
+    fn session(level: Option<&str>, role: Option<&str>, parent: Option<&str>) -> PermissionInputs {
+        PermissionInputs {
+            graph_permission: level.map(Into::into),
+            role_id: role.map(Into::into),
+            started_by_session_id: parent.map(Into::into),
+        }
+    }
+
+    /// Resolve `id` in a set of sessions given as (id, inputs).
+    fn resolve_in(
+        sessions: &[(&str, PermissionInputs)],
+        id: &str,
+    ) -> (GraphPermission, PermissionSource) {
+        let profiles = vec![agent("writer", "write"), agent("reader", "read")];
+        let load = |id: &str| {
+            sessions
+                .iter()
+                .find(|(sid, _)| *sid == id)
+                .map(|(_, s)| s.clone())
+        };
+        resolve(&load(id).unwrap(), load, &profiles)
+    }
+
+    use GraphPermission::{Manage, Read, Write};
+    use PermissionSource::{Default as Dflt, Inherited, Role, Session};
+
     #[test]
-    fn override_then_agent_then_read() {
-        let profiles = vec![agent("a1", "write")];
-        assert_eq!(
-            resolve(Some("manage"), Some("a1"), &profiles),
-            GraphPermission::Manage
-        );
-        assert_eq!(resolve(None, Some("a1"), &profiles), GraphPermission::Write);
-        assert_eq!(
-            resolve(None, Some("gone"), &profiles),
-            GraphPermission::Read
-        );
-        assert_eq!(resolve(None, None, &profiles), GraphPermission::Read);
+    fn default_is_write() {
+        let s = [("s", session(None, None, None))];
+        assert_eq!(resolve_in(&s, "s"), (Write, Dflt));
+    }
+
+    #[test]
+    fn explicit_level_wins_over_role() {
+        let s = [("s", session(Some("manage"), Some("reader"), None))];
+        assert_eq!(resolve_in(&s, "s"), (Manage, Session));
+    }
+
+    #[test]
+    fn role_level_applies_without_explicit_level() {
+        let s = [
+            ("w", session(None, Some("writer"), None)),
+            ("r", session(None, Some("reader"), None)),
+            // A deleted role falls through to the default.
+            ("gone", session(None, Some("gone"), None)),
+        ];
+        assert_eq!(resolve_in(&s, "w"), (Write, Role));
+        assert_eq!(resolve_in(&s, "r"), (Read, Role));
+        assert_eq!(resolve_in(&s, "gone"), (Write, Dflt));
+    }
+
+    #[test]
+    fn child_may_get_a_level_above_its_parent() {
+        let s = [
+            ("p", session(Some("read"), None, None)),
+            ("c", session(Some("manage"), None, Some("p"))),
+        ];
+        assert_eq!(resolve_in(&s, "c"), (Manage, Session));
+    }
+
+    #[test]
+    fn read_only_is_inherited_over_two_levels() {
+        let s = [
+            ("p", session(Some("read"), None, None)),
+            ("c", session(None, None, Some("p"))),
+            ("g", session(None, None, Some("c"))),
+        ];
+        assert_eq!(resolve_in(&s, "c"), (Read, Inherited));
+        assert_eq!(resolve_in(&s, "g"), (Read, Inherited));
+    }
+
+    #[test]
+    fn read_only_role_is_inherited() {
+        let s = [
+            ("p", session(None, Some("reader"), None)),
+            ("c", session(None, None, Some("p"))),
+        ];
+        assert_eq!(resolve_in(&s, "c"), (Read, Inherited));
+    }
+
+    #[test]
+    fn explicit_level_on_grandchild_beats_inherited_restriction() {
+        let s = [
+            ("p", session(Some("read"), None, None)),
+            ("c", session(None, None, Some("p"))),
+            ("g", session(Some("write"), None, Some("c"))),
+        ];
+        assert_eq!(resolve_in(&s, "g"), (Write, Session));
+    }
+
+    #[test]
+    fn higher_parent_level_is_not_inherited() {
+        let s = [
+            ("p", session(Some("manage"), None, None)),
+            ("c", session(None, None, Some("p"))),
+        ];
+        assert_eq!(resolve_in(&s, "c"), (Write, Dflt));
+    }
+
+    #[test]
+    fn nearest_ancestor_with_a_level_decides() {
+        let s = [
+            ("p", session(Some("read"), None, None)),
+            ("c", session(Some("write"), None, Some("p"))),
+            ("g", session(None, None, Some("c"))),
+        ];
+        assert_eq!(resolve_in(&s, "g"), (Write, Dflt));
+    }
+
+    #[test]
+    fn missing_parent_and_cycles_end_at_the_default() {
+        let s = [
+            ("orphan", session(None, None, Some("deleted"))),
+            ("a", session(None, None, Some("b"))),
+            ("b", session(None, None, Some("a"))),
+        ];
+        assert_eq!(resolve_in(&s, "orphan"), (Write, Dflt));
+        assert_eq!(resolve_in(&s, "a"), (Write, Dflt));
     }
 
     #[test]

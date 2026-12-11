@@ -14,6 +14,7 @@ import type {
   GraphRequestAction,
   GraphSummary,
   NewGraphNode,
+  SessionGraphPermission,
 } from '@/types/graphs'
 
 /**
@@ -34,6 +35,8 @@ export const graphsQueryKeys = {
     [...graphsQueryKeys.all, 'requests', graphId ?? 'all'] as const,
   location: (path: string) =>
     [...graphsQueryKeys.all, 'location', path] as const,
+  sessionPermission: (sessionId: string, ...deps: unknown[]) =>
+    [...graphsQueryKeys.all, 'session-permission', sessionId, ...deps] as const,
 }
 
 // ---------------------------------------------------------------------------
@@ -53,6 +56,25 @@ export function useGraph(graphId: string | null) {
     queryKey: graphsQueryKeys.detail(graphId ?? ''),
     queryFn: () => invoke<GraphDetail>('get_graph', { graphId }),
     enabled: hasBackend() && !!graphId,
+  })
+}
+
+/**
+ * A session's effective graph permission (#178). The backend resolves it,
+ * since an inherited read-only level depends on the sessions that started
+ * this one. `deps` (the session's own level and role) refetch on a change.
+ */
+export function useSessionGraphPermission(
+  sessionId: string,
+  ...deps: unknown[]
+) {
+  return useQuery({
+    queryKey: graphsQueryKeys.sessionPermission(sessionId, ...deps),
+    queryFn: () =>
+      invoke<SessionGraphPermission>('get_session_graph_permission', {
+        sessionId,
+      }),
+    enabled: hasBackend() && !!sessionId,
   })
 }
 

@@ -180,9 +180,10 @@ interface GraphLocationInfo {
 | `commit_graph` | `graphId, message?` (stages and commits only this file: `git add -- f` + `git commit --only -- f`) | commit sha |
 | `set_session_serves` | `sessionId, serves: string[]` (replaces) | `null` |
 | `change_session_serves` | `sessionId, add?: string[], remove?: string[]` (removing a missing ref is a no-op) | `string[]` resulting list |
-| `set_session_role` | `sessionId, roleId: string \| null, permission?: GraphPermission` (≤ profile level) | `null` |
+| `set_session_role` | `sessionId, roleId: string \| null, permission?: GraphPermission` (any level) | `null` |
 | `set_session_graph_permission` | `sessionId, permission` | `null` |
-| `create_session` (chat, #109) | also `roleId?, graphPermission? (≤ profile level), serves?` — the agent fills name, backend, model (only with its own backend), permission and serves (`serves` omitted = the profile's `default_serves`, `[]` = none) in one metadata write; refused for terminal sessions | `Session` |
+| `get_session_graph_permission` | `sessionId` | `{ permission, source: 'session' \| 'role' \| 'inherited' \| 'default' }` (the panel's level, #178) |
+| `create_session` (chat, #109) | also `roleId?, graphPermission? (any level), serves?` — the agent fills name, backend, model (only with its own backend), permission and serves (`serves` omitted = the profile's `default_serves`, `[]` = none) in one metadata write; refused for terminal sessions | `Session` |
 
 Answer semantics: `accept` (accept-done) sets the node `done`; `send-back` keeps the
 state and adds the answer as a follow-up note in the requesting session
@@ -197,7 +198,18 @@ format) and also adds a follow-up note. Every answer is in the change log.
 - Copied to `Session` in `to_session()`; not synced back in `update_from_session`
   (as `started_by_session_id`). Fork: keep `serves` and `role_id`, keep
   `graph_permission`. Move: keep.
-- Effective permission: `graph_permission`, else the agent's level, else `read`.
+- Effective permission (#178, `graphs::permissions::effective_permission`):
+  1. the session's own `graph_permission` (any level);
+  2. else its role's level;
+  3. else, walking `started_by_session_id`: the first ancestor with a level
+     (own or role) decides. When that level is `read`, the session is
+     read-only too (`inherited`). Any other level is not inherited. The walk
+     stops at a missing session and at a cycle;
+  4. else `write` (sessions the user starts, schedules, old sessions).
+
+  `anon` and unknown session ids get `read`. Levels are never copied into a
+  child at creation: a later change of the parent's level reaches children
+  without their own level. `manage` is always opt-in (own level or role).
 
 ## Agent profiles (`AppPreferences.role_profiles`, snake_case)
 
@@ -228,7 +240,7 @@ system prompt of every backend through one helper
 | `list_requests` | read | `graphId, status? (open \| answered \| all, default all; answered = accepted, sent-back, answered), mine?, nodeId?` — newest first, with `answer`/`answeredAt`; empty `body`/`options`/`blocker` left out |
 | `list_changes` | read | `graphId, nodeId?, limit? (30, max 200), since? (ms), withSnapshots?` — newest first; actor `you` or session name + `roleId`; `revertedBy`, `revertedByUser`, `serves` for `session.serves`; no `before`/`after` unless `withSnapshots`; never changes seen |
 | `create_graph` | manage | `title, graphType, why` and either `path` (absolute `.yml`/`.yaml`, `~/` expanded) or `projectId` + `relativePath?` (default `.splitkick/graphs/<slug>.yml`, slug as the UI's `slugify`); logs `graph.create` with the session as actor |
-| `create_session` (existing) | — | new optional `serves`, `roleId` (roleId needs manage) |
+| `create_session` (existing) | — | new optional `serves`, `roleId` (roleId needs manage), `graphPermission` (any level, also above the caller's; omitted = the role's level, else inherited/default) |
 | `get_current_context` (existing) | — | also `serves` (`{ ref, graphId, graphTitle, nodeId, nodeTitle }`, titles null when gone), `roleId`, `graphPermission` (effective) |
 
 Writes without `why` fail. Writes are rate-limited (`RATE_LIMITED_TOOLS`).
@@ -354,14 +366,17 @@ Writes without `why` fail. Writes are rate-limited (`RATE_LIMITED_TOOLS`).
   - The persona and the agent name are read from the profile when a message
     is sent, not copied into the session: an edit in Settings → Roles reaches
     every session of that agent from its next message (the pane says so).
-  - The start dialog always writes `graph_permission` (the chosen level, ≤ the
-    profile's), so a session keeps its level when the profile changes later.
+  - The start dialog always writes `graph_permission` (the chosen level, any
+    level; the profile's is preselected), so a session keeps its level when
+    the profile changes later.
     MCP `create_session` with `roleId` writes the profile's level.
   - Deleting a profile (with confirmation) keeps its sessions and their
     `role_id`: badges and the header chip disappear, the graph panel stays
     (serves or `role_id` keep it), at the session's own `graph_permission`.
   - The session graph panel's permission select is the user acting: it may
-    set any level, also above the profile's.
+    set any level, also above the profile's. It shows the backend's effective
+    level (`get_session_graph_permission`) with "(default)" or "(read-only,
+    from the session that started it)" when the session has no own level.
   - A request whose session was deleted still shows its session name;
     answering it skips the follow-up.
   - The Graph tab is one switch for all sessions: it stays open across

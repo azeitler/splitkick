@@ -22,8 +22,6 @@ import { useUIStore } from '@/store/ui-store'
 import type { RoleProfile, GraphPermission } from '@/types/graphs'
 import { isBaseSession, isFolder, isVisibleProject } from '@/types/projects'
 import {
-  capPermission,
-  permissionsUpTo,
   PERMISSION_DESCRIPTIONS,
   GRAPH_PERMISSIONS,
   useRoleProfiles,
@@ -77,9 +75,8 @@ export function StartRoleSessionForm({
   const [permissionChoice, setPermission] = useState<GraphPermission | null>(
     null
   )
-  const permission = agent
-    ? capPermission(permissionChoice ?? agent.permission, agent.permission)
-    : 'read'
+  // Any level, also above the role's (#178).
+  const permission = permissionChoice ?? agent?.permission ?? 'write'
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -115,8 +112,6 @@ export function StartRoleSessionForm({
     setPermission(null)
     if (!initialServes) setServes(null)
   }
-
-  const allowed = agent ? permissionsUpTo(agent.permission) : []
 
   const start = async () => {
     if (!agent || !worktree) return
@@ -243,34 +238,24 @@ export function StartRoleSessionForm({
               onValueChange={value => setPermission(value as GraphPermission)}
               className="grid grid-cols-3 gap-2"
             >
-              {GRAPH_PERMISSIONS.map(level => {
-                const disabled = !allowed.includes(level)
-                return (
-                  <label
-                    key={level}
-                    title={PERMISSION_DESCRIPTIONS[level]}
-                    className={cn(
-                      'flex items-center gap-2 rounded-md border px-3 py-2 text-sm',
-                      permission === level && 'border-foreground/60',
-                      disabled
-                        ? 'cursor-not-allowed opacity-50'
-                        : 'cursor-pointer'
-                    )}
-                  >
-                    <RadioGroupItem
-                      value={level}
-                      disabled={disabled}
-                      aria-label={level}
-                    />
-                    {level}
-                  </label>
-                )
-              })}
+              {GRAPH_PERMISSIONS.map(level => (
+                <label
+                  key={level}
+                  title={PERMISSION_DESCRIPTIONS[level]}
+                  className={cn(
+                    'flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm',
+                    permission === level && 'border-foreground/60'
+                  )}
+                >
+                  <RadioGroupItem value={level} aria-label={level} />
+                  {level}
+                </label>
+              ))}
             </RadioGroup>
             {agent && (
               <p className="text-xs text-muted-foreground">
-                The role allows up to <b>{agent.permission}</b>. You can lower
-                it for one session, not raise it.
+                The role&apos;s level is <b>{agent.permission}</b>. You can
+                choose another level for this session.
               </p>
             )}
           </div>

@@ -816,7 +816,7 @@ async fn session_metadata_commands() {
         .unwrap();
     assert_eq!(m.serves, vec!["g1#a".to_string(), "g1".to_string()]);
 
-    assert_eq!(effective_permission(&app, "s1"), GraphPermission::Read);
+    assert_eq!(effective_permission(&app, "s1"), GraphPermission::Write);
     set_session_graph_permission(app.clone(), "s1".into(), GraphPermission::Manage)
         .await
         .unwrap();
@@ -831,7 +831,7 @@ async fn session_metadata_commands() {
     set_session_role(app.clone(), "s1".into(), None, None)
         .await
         .unwrap();
-    assert_eq!(effective_permission(&app, "s1"), GraphPermission::Read);
+    assert_eq!(effective_permission(&app, "s1"), GraphPermission::Write);
 }
 
 #[test]

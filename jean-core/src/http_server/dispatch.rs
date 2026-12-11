@@ -1485,6 +1485,10 @@ pub async fn dispatch_command(
                 .await?;
             Ok(Value::Null)
         }
+        "get_session_graph_permission" => {
+            let session_id: String = field(&args, "sessionId", "session_id")?;
+            to_value(crate::graphs::get_session_graph_permission(app.clone(), session_id).await?)
+        }
         "list_all_sessions" => {
             let result = crate::chat::list_all_sessions(app.clone()).await?;
             to_value(result)

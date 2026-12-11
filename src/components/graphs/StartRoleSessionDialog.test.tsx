@@ -67,9 +67,9 @@ describe('StartRoleSessionForm', () => {
       </Dialog>
     )
 
-  it('cannot raise the permission above the profile', () => {
+  it('preselects the role level and allows any level (#178)', () => {
     renderForm()
-    expect(screen.getByRole('radio', { name: 'manage' })).toBeDisabled()
+    expect(screen.getByRole('radio', { name: 'manage' })).toBeEnabled()
     expect(screen.getByRole('radio', { name: 'read' })).toBeEnabled()
     expect(screen.getByRole('radio', { name: 'write' })).toBeChecked()
   })

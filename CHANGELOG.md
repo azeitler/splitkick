@@ -23,6 +23,17 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
+- **Sessions may change graphs by default; read-only is opt-in.** A session
+  without its own graph permission and without a role now has `write`, not
+  `read`, so it can update a roadmap when told to. A session started as
+  read-only (`graphPermission: "read"` in MCP `create_session`, or set in the
+  session graph panel) passes this on to every session it starts, unless a
+  child is started with its own level. A session can start another one at
+  any level, also above its own or the role's level. `manage` still needs
+  its own level or a role. MCP callers without a session stay at `read`.
+  The session graph panel shows "(default)" or the inherited read-only
+  level. (#178)
+
 - **Loading labels show a spinner and end without "…".** The session and
   project loading view and about 25 other loading labels (lists, history,
   branches, usage, search, save buttons) show a turning spinner next to the

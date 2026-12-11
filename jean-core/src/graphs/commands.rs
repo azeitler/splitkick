@@ -12,7 +12,7 @@ use super::changes::{self, append_change, new_change};
 use super::derive::{self, OtherGraph, ServingEntry};
 use super::location;
 use super::model::*;
-use super::permissions::{find_role, parse_permission};
+use super::permissions::find_role;
 use super::requests;
 use super::store::{self, emit_graphs_changed};
 
@@ -760,15 +760,9 @@ pub async fn set_session_role(
     role_id: Option<String>,
     permission: Option<GraphPermission>,
 ) -> Result<(), String> {
+    // Any level, also above the role's (#178).
     if let Some(id) = &role_id {
-        let agent = find_role(&app, id).ok_or_else(|| format!("Unknown role: {id}"))?;
-        let level = parse_permission(&agent.permission)?;
-        if permission.is_some_and(|p| p > level) {
-            return Err(format!(
-                "The permission cannot exceed the agent's level ({})",
-                level.as_str()
-            ));
-        }
+        find_role(&app, id).ok_or_else(|| format!("Unknown role: {id}"))?;
     }
     let worktree_id = crate::chat::storage::with_existing_metadata_mut(&app, &session_id, |m| {
         m.role_id = role_id;
@@ -790,6 +784,24 @@ pub async fn set_session_graph_permission(
     })?;
     emit_session_change(&app, &worktree_id);
     Ok(())
+}
+
+/// A session's effective graph permission and where it comes from (#178).
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionGraphPermission {
+    pub permission: GraphPermission,
+    pub source: super::PermissionSource,
+}
+
+/// UI command: the effective level for the session graph panel. An inherited
+/// read-only level depends on other sessions, so the UI cannot compute it.
+pub async fn get_session_graph_permission(
+    app: AppHandle,
+    session_id: String,
+) -> Result<SessionGraphPermission, String> {
+    let (permission, source) = super::effective_permission_with_source(&app, &session_id);
+    Ok(SessionGraphPermission { permission, source })
 }
 
 /// One line for the session of a named agent (`crate::agents`).

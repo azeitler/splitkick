@@ -12,6 +12,7 @@ import {
   useGraphChanges,
   useGraphRequests,
   useGraphs,
+  useSessionGraphPermission,
   useSetSessionGraphPermission,
 } from '@/services/graphs'
 import type { Session } from '@/types/chat'
@@ -704,7 +705,14 @@ function CompactOutlineItem({
 function PermissionSection({ session }: { session: PanelSession }) {
   const agent = useRoleProfile(session.role_id)
   const setPermission = useSetSessionGraphPermission()
-  const permission = effectivePermission(session.graph_permission, agent)
+  const { data: resolved } = useSessionGraphPermission(
+    session.id,
+    session.graph_permission ?? null,
+    session.role_id ?? null
+  )
+  const permission =
+    resolved?.permission ?? effectivePermission(session.graph_permission, agent)
+  const source = resolved?.source
 
   return (
     <Section title="This session may">
@@ -731,6 +739,14 @@ function PermissionSection({ session }: { session: PanelSession }) {
             <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
               from
               <RoleBadge roleId={agent.id} />
+            </span>
+          )}
+          {source === 'default' && (
+            <span className="text-xs text-muted-foreground">(default)</span>
+          )}
+          {source === 'inherited' && (
+            <span className="text-xs text-muted-foreground">
+              (read-only, from the session that started it)
             </span>
           )}
         </div>

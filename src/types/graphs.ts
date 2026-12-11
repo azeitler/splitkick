@@ -189,6 +189,15 @@ export type GraphNodePatch = Partial<Omit<GraphNode, 'id'>>
 
 export type GraphRequestAction = 'accept' | 'send-back' | 'answer'
 
+/** Where a session's graph permission comes from (#178). */
+export type GraphPermissionSource = 'session' | 'role' | 'inherited' | 'default'
+
+/** `get_session_graph_permission`: the effective level and its source. */
+export interface SessionGraphPermission {
+  permission: GraphPermission
+  source: GraphPermissionSource
+}
+
 /** Saved agent profile (`AppPreferences.role_profiles`, snake_case). */
 export interface RoleProfile {
   id: string
