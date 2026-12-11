@@ -99,6 +99,9 @@ pub(crate) fn keybinding_to_accelerator(shortcut: &str) -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
+const APP_QUIT_ID: &str = "app-quit";
+
+#[cfg(target_os = "macos")]
 fn keybinding_item(
     app: &tauri::App,
     action: &str,
@@ -139,7 +142,15 @@ pub(crate) fn create_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::e
         .item(&PredefinedMenuItem::hide_others(app, None)?)
         .item(&PredefinedMenuItem::show_all(app, None)?)
         .separator()
-        .item(&PredefinedMenuItem::quit(app, Some(quit_label.as_str()))?)
+        // Not `PredefinedMenuItem::quit`: that calls `terminate:` and quits
+        // with no check. This item asks first while schedules are enabled
+        // (`background::request_quit`). A logout or shutdown still sends
+        // `terminate:` directly, so it never waits on a dialog.
+        .item(
+            &MenuItemBuilder::with_id(APP_QUIT_ID, quit_label)
+                .accelerator("CmdOrCtrl+Q")
+                .build(app)?,
+        )
         .build()?;
     let file_menu = SubmenuBuilder::new(app, "File")
         .item(&keybinding_item(app, "new_session", "New Session")?)
@@ -280,6 +291,10 @@ pub(crate) fn create_app_menu(app: &mut tauri::App) -> Result<(), Box<dyn std::e
 pub(crate) fn install_menu_events(app: &tauri::App) {
     app.on_menu_event(|app, event| {
         let focused = app.get_focused_window();
+        if event.id().as_ref() == APP_QUIT_ID {
+            crate::background::request_quit(app, crate::quit_policy::QuitSource::AppMenu);
+            return;
+        }
         if event.id().as_ref() == "minimize" {
             if let Some(window) = focused {
                 let _ = window.minimize();

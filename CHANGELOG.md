@@ -35,6 +35,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   starred, or where someone replied. The MCP tool `create_schedule` takes
   `keepRunSessions`. (#174)
 
+- **Background mode you can see and control.** A new setting, Settings →
+  General → Background mode, says whether Splitkick keeps running or quits
+  when you close the window. Until you choose, it keeps running while a
+  schedule is enabled. A notification, the menu bar icon and a note when the
+  window comes back show what ran meanwhile. ⌘Q with enabled schedules asks
+  once. Opening Splitkick a second time brings the running copy to the
+  front, so schedules no longer fire twice. (#173)
+
 ### Changed
 
 - **The floating corner dock is gone.** Each of its items has another

@@ -1,8 +1,10 @@
+use quit_policy::ExitAction;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 mod app_menu;
 mod artifact_preview;
+mod background;
 mod browser;
 mod connection_window;
 mod crash_log;
@@ -13,6 +15,7 @@ mod http_server;
 mod installed_apps;
 mod memory_log;
 mod platform;
+mod quit_policy;
 mod remote_install;
 #[cfg(any(target_os = "macos", windows))]
 mod tray;
@@ -375,32 +378,6 @@ fn setup_runtime(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
 const LOG_FILE_BYTES: u128 = 5 * 1024 * 1024;
 const LOG_FILES_KEPT: usize = 5;
 
-#[derive(Debug, PartialEq)]
-enum ExitAction {
-    Quit,
-    HideForSessions,
-    StayForSchedules,
-}
-
-/// What to do when Tauri is about to exit. `code` is `None` when the last
-/// window closed and `Some` for an explicit `app.exit`.
-fn exit_action(
-    code: Option<i32>,
-    tray_quit: bool,
-    nonsurvivable_sessions: bool,
-    schedules_waiting: bool,
-) -> ExitAction {
-    if tray_quit {
-        ExitAction::Quit
-    } else if nonsurvivable_sessions {
-        ExitAction::HideForSessions
-    } else if code.is_none() && schedules_waiting {
-        ExitAction::StayForSchedules
-    } else {
-        ExitAction::Quit
-    }
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Product version is the bundle version (the Splitkick version from
@@ -463,10 +440,23 @@ pub fn run() {
     // Must be the first plugin. Windows and Linux start a second process for
     // a splitkick:// link; it hands its arguments to this one and quits. The
     // deep-link feature turns them into `on_open_url` events.
-    #[cfg(any(windows, target_os = "linux"))]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-        let _ = connection_window::show_main_window(app);
-    }));
+    //
+    // macOS too: `open -n` started a second process on the same data folder,
+    // and every schedule fired twice. The plugin's socket is keyed by the
+    // bundle identifier, which maps 1:1 to the data folder, so an isolated
+    // profile (`SPLITKICK_DATA_DIR`) on the same identifier skips the guard.
+    #[cfg(not(target_os = "macos"))]
+    let single_instance = true;
+    #[cfg(target_os = "macos")]
+    let single_instance = std::env::var_os(jean_core::brand::DATA_DIR_ENV).is_none()
+        && std::env::var_os(jean_core::brand::LEGACY_DATA_DIR_ENV).is_none();
+    let builder = if single_instance {
+        builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            let _ = connection_window::show_main_window(app);
+        }))
+    } else {
+        builder
+    };
 
     builder
         .plugin(tauri_plugin_deep_link::init())
@@ -527,6 +517,7 @@ pub fn run() {
             dock::set_dock_sessions,
             tray::refresh_tray,
             tray::set_tray_update_ready,
+            background::take_background_resume,
             desktop_commands::get_open_at_login,
             desktop_commands::set_open_at_login,
             desktop_commands::send_native_notification,
@@ -586,16 +577,18 @@ pub fn run() {
         .run(|app, event| match event {
             tauri::RunEvent::Exit => jean_core::shutdown_runtime(),
             tauri::RunEvent::ExitRequested { api, code, .. } => {
-                let action = exit_action(
+                let action = quit_policy::exit_action(
                     code,
-                    tray::quit_requested(),
+                    background::quit_authorised(),
+                    background::background_requested(),
                     jean_core::has_nonsurvivable_running_sessions(),
-                    jean_core::has_enabled_schedules() && tray::has_way_back(),
+                    background::keep_running_on_close(app),
                 );
-                if action == ExitAction::StayForSchedules {
+                if action == ExitAction::StayInBackground {
                     // No window is left. Schedules fire from the backend, and
                     // the tray or the Dock brings a window back (#119).
                     api.prevent_exit();
+                    background::enter(app);
                 } else if action == ExitAction::HideForSessions {
                     api.prevent_exit();
                     // Hide every window, not just `main` — the last one closed
@@ -636,42 +629,6 @@ pub fn run() {
             }
             _ => {}
         });
-}
-
-#[cfg(test)]
-mod exit_tests {
-    use super::{exit_action, ExitAction};
-
-    #[test]
-    fn closing_the_last_window_stays_for_schedules() {
-        assert_eq!(
-            exit_action(None, false, false, true),
-            ExitAction::StayForSchedules
-        );
-    }
-
-    #[test]
-    fn closing_the_last_window_without_schedules_quits() {
-        assert_eq!(exit_action(None, false, false, false), ExitAction::Quit);
-    }
-
-    #[test]
-    fn an_explicit_exit_is_not_kept_for_schedules() {
-        assert_eq!(exit_action(Some(0), false, false, true), ExitAction::Quit);
-    }
-
-    #[test]
-    fn a_running_session_still_hides_the_windows() {
-        assert_eq!(
-            exit_action(None, false, true, true),
-            ExitAction::HideForSessions
-        );
-    }
-
-    #[test]
-    fn tray_quit_wins_over_everything() {
-        assert_eq!(exit_action(Some(0), true, true, true), ExitAction::Quit);
-    }
 }
 
 #[cfg(test)]

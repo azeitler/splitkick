@@ -223,6 +223,7 @@ import { openArchivedView, type OpenArchivedDetail } from '@/lib/archived-view'
 import { useProjectsStore } from '@/store/projects-store'
 import { useDockSync } from '@/hooks/useDockSync'
 import { useTraySync } from '@/hooks/useTraySync'
+import { useBackgroundNotes } from '@/hooks/useBackgroundNotes'
 import { useWebviewRecovery } from '@/hooks/useWebviewRecovery'
 import { useMainWindowEventListeners } from '@/hooks/useMainWindowEventListeners'
 import { useGlobalInputSanitizer } from '@/hooks/useGlobalInputSanitizer'
@@ -415,6 +416,9 @@ export function MainWindow() {
 
   // Toast after the shell reloaded an empty window (#97)
   useWebviewRecovery()
+
+  // Note when the window comes back from background mode (#119)
+  useBackgroundNotes()
 
   // Subscribe to Rust → React browser events (loading/loaded/title/nav/closed)
   useBrowserEvents()

@@ -2194,6 +2194,8 @@ pub async fn dispatch_command(
             let result = crate::chat::check_resumable_sessions(app.clone()).await?;
             to_value(result)
         }
+        // Runs that continued while the app was closed; once per process.
+        "take_closed_run_recovery" => to_value(crate::chat::run_log::take_closed_runs()),
         "detect_import_sources" => {
             let result = crate::jean_import::detect_import_sources(app.clone()).await?;
             to_value(result)

@@ -141,7 +141,11 @@ import {
   useModelCatalog,
 } from '@/services/model-catalog'
 import { withAdaptiveEffortOption } from '@/components/chat/toolbar/toolbar-options'
-import type { AppPreferences, ScheduleMissedRuns } from '@/types/preferences'
+import type {
+  AppPreferences,
+  CloseWindowAction,
+  ScheduleMissedRuns,
+} from '@/types/preferences'
 import {
   effortLevelOptions,
   codexReasoningOptions,
@@ -204,7 +208,18 @@ import {
 } from '@/lib/remote-version'
 import type { ThinkingLevel, EffortLevel } from '@/types/chat'
 import { hasBackend, isNativeApp } from '@/lib/environment'
-import { isClientLinux, isWindows, openExternal } from '@/lib/platform'
+import {
+  isClientLinux,
+  isClientMacOS,
+  isWindows,
+  openExternal,
+} from '@/lib/platform'
+import {
+  closeWindowAvailable,
+  closeWindowDescription,
+  effectiveCloseWindowAction,
+} from '@/lib/close-window-setting'
+import { useSchedules } from '@/services/schedules'
 import { isNewerVersion } from '@/lib/version-utils'
 import { cn } from '@/lib/utils'
 import { copyToClipboard } from '@/lib/clipboard'
@@ -374,6 +389,7 @@ export const GeneralPane: React.FC<{ scope?: PreferencesPaneScope }> = ({
     ? withAdaptiveEffortOption(claudeReasoning.levels, selectedClaudeModel)
     : []
   const patchPreferences = usePatchPreferences()
+  const { data: schedules } = useSchedules()
   const isWebAccessView = !isNativeApp()
   const webAccessSoundsEnabled = preferences?.web_access_sounds_enabled ?? true
   const soundsEnabledInCurrentView = !isWebAccessView || webAccessSoundsEnabled
@@ -4828,13 +4844,98 @@ export const GeneralPane: React.FC<{ scope?: PreferencesPaneScope }> = ({
               {isNativeApp() && !isClientLinux && (
                 <InlineField
                   label="Show in menu bar"
-                  description={`Usage of your Claude accounts. While a schedule is enabled, ${PRODUCT_NAME} also stays running here after you close the window.`}
+                  description={`Usage of your Claude accounts, the next schedule and remote access. While ${PRODUCT_NAME} runs in the background, quit it from here.`}
                 >
                   <Switch
                     checked={preferences?.show_in_menu_bar ?? true}
                     onCheckedChange={checked => {
                       if (preferences) {
                         patchPreferences.mutate({ show_in_menu_bar: checked })
+                      }
+                    }}
+                  />
+                </InlineField>
+              )}
+              {isNativeApp() && (
+                <InlineField
+                  label="Background mode"
+                  description={closeWindowDescription(
+                    preferences?.show_in_menu_bar ?? true
+                  )}
+                >
+                  <Select
+                    value={effectiveCloseWindowAction(
+                      preferences?.close_window_action ?? null,
+                      schedules?.some(schedule => schedule.enabled) ?? false
+                    )}
+                    disabled={
+                      !closeWindowAvailable(
+                        preferences?.show_in_menu_bar ?? true
+                      )
+                    }
+                    onValueChange={value => {
+                      if (preferences) {
+                        patchPreferences.mutate({
+                          close_window_action: value as CloseWindowAction,
+                        })
+                      }
+                    }}
+                  >
+                    <SelectTrigger className="w-full sm:w-80">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="background">
+                        Keep running after the window closes
+                      </SelectItem>
+                      <SelectItem value="quit">
+                        Quit when the window closes
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </InlineField>
+              )}
+              {isNativeApp() && isClientMacOS && (
+                <InlineField
+                  label="Quit shortcut (⌘Q)"
+                  description={`What ⌘Q does while a schedule is enabled. Schedules do not run while ${PRODUCT_NAME} is closed. The menu bar's Quit always quits, after a warning.`}
+                >
+                  <Select
+                    value={preferences?.quit_with_schedules ?? 'ask'}
+                    onValueChange={value => {
+                      if (preferences) {
+                        patchPreferences.mutate({
+                          quit_with_schedules:
+                            value === 'ask'
+                              ? null
+                              : (value as CloseWindowAction),
+                        })
+                      }
+                    }}
+                  >
+                    <SelectTrigger className="w-full sm:w-80">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ask">Ask</SelectItem>
+                      <SelectItem value="quit">Quit</SelectItem>
+                      <SelectItem value="background">
+                        Keep running in the background
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </InlineField>
+              )}
+              {isNativeApp() && !isClientLinux && (
+                <InlineField
+                  label="Background notification"
+                  description={`Every time ${PRODUCT_NAME} goes to the background. Off: only the first time.`}
+                >
+                  <Switch
+                    checked={preferences?.background_notice === true}
+                    onCheckedChange={checked => {
+                      if (preferences) {
+                        patchPreferences.mutate({ background_notice: checked })
                       }
                     }}
                   />

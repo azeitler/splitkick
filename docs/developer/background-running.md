@@ -81,12 +81,14 @@ These change how detached runs behave:
 
 - `fire_due` runs every 10 s in `BackgroundTaskManager`. A run more than 600 s late
   is "missed" and follows `schedule_missed_runs` (default `catch_up`: one run).
-- Closing the last window quits the app unless a non-survivable session runs
-  (`RunEvent::ExitRequested`, `src-tauri/src/lib.rs`).
+- (2026-11-09) Closing the last window quit the app unless a non-survivable
+  session ran (`RunEvent::ExitRequested`, `src-tauri/src/lib.rs`). Changed: see
+  "Background mode" at the end.
 - `SCHEDULES` is a per-process memory copy. The file write is atomic, but there is
   **no lock between processes**. Two processes on one data folder fire the same
   schedule twice and overwrite each other's changes.
-- There is no single-instance guard.
+- (2026-11-09) There was no single-instance guard on macOS. Added: see
+  "Background mode".
 - `run_server` and the desktop app use the same folder by default on macOS
   (`app.splitkick.desktop`, `DATA_DIR_NAME`) and the same MCP socket name.
 - Agent runs reach Splitkick's MCP tools through the socket of the running instance.
@@ -205,10 +207,10 @@ Sources not linked above:
 
 ## Built (option A with #127)
 
-- `RunEvent::ExitRequested` (`exit_action` in `src-tauri/src/lib.rs`): when the last
-  window closes (`code` is `None`) and an enabled schedule exists, the app stays
-  running with no window. Cmd+Q does not pass through `ExitRequested`, so it still
-  quits. On Windows the app stays only if the tray icon is on. Linux is unchanged.
+- `RunEvent::ExitRequested` (`exit_action`, now in `src-tauri/src/quit_policy.rs`):
+  when the last window closes (`code` is `None`) and an enabled schedule exists,
+  the app stays running with no window. On Windows the app stays only if the tray
+  icon is on. Linux is unchanged. Cmd+Q: see "Background mode".
 - Tray: `src-tauri/src/tray.rs`, macOS and Windows. A Rust loop reads the shared
   5-minute usage cache every 5 minutes, because the frontend query does not run with
   no window. It adds no requests. "Refresh now" skips the cache.
@@ -218,3 +220,86 @@ Sources not linked above:
   in the OS, off by default) under Settings > General > Scheduled prompts.
 - `limits` from the usage endpoint and RFC 3339 `resets_at` values are parsed. Before,
   every date-form reset time was lost. The dock and Preferences part of #126 is still open.
+
+## Background mode (2026-12-11)
+
+The app could already run with no window, but the user saw almost nothing and
+could not choose. This section is the current design.
+
+### Three states that look alike
+
+| State | Process | Schedules, web access, MCP | Dock |
+| --- | --- | --- | --- |
+| **A. Background** (window closed, app kept running) | Splitkick runs, no window | Run | Running dot |
+| **B. Hidden for sessions** (a non-survivable run was going) | Splitkick runs, window hidden | Run | Running dot |
+| **C. Quit with detached runs** | Gone; only agent runs live | Do not run | "Running in Background" (section 1) |
+
+### Rules (`src-tauri/src/quit_policy.rs`, unit-tested)
+
+- `close_window_action` preference ("Background mode" in Settings, two
+  choices): unset = stay while a schedule is enabled, `background` = always
+  stay, `quit` = always quit. The select shows the effective choice while it
+  is unset (`effectiveCloseWindowAction`, `src/lib/close-window-setting.ts`). No way back (Linux, or
+  Windows with the tray off) always quits.
+- `exit_action(code, quit_authorised, background_requested, nonsurvivable,
+  keep_running)`. `QUIT_AUTHORISED` (`background.rs`) replaces the tray's
+  `QUIT_REQUESTED`. A checked Quit and `relaunch_app` set it. Before this, a
+  restart to update while a non-survivable session ran hid the window and never
+  exited.
+- `quit_decision` for the app menu and the tray:
+  - **Cmd+Q:** `PredefinedMenuItem::quit` calls `terminate:`. tao handles only
+    `applicationWillTerminate`, so nothing could stop it. The menu now has its own
+    item, `app-quit` (`app_menu.rs`).
+    - No enabled schedule: the existing sessions dialog, or quit.
+    - Schedules: one native `NSAlert` with "Schedules will not run until you open
+      Splitkick again" and the sessions sentence when needed. Buttons [Quit],
+      [Keep running in background], [Cancel], and the "Don't ask again" checkbox
+      (suppression button). The answer goes to `quit_with_schedules`. A
+      remembered "background" closes every window with no dialog (the process
+      keeps the sessions alive).
+  - **Tray Quit** always quits. It ignores the remembered answer, but warns once
+    when schedules are enabled or sessions run (one dialog for both).
+  - **Restart to update** (`relaunch_app`, also the tray's "Restart to update")
+    and **logout/shutdown** never ask. The system sends `terminate:` and does not
+    use the menu item.
+- "Keep running in background" destroys the windows (not `close`), so the
+  window's own close check does not ask again. The flag `BACKGROUND_REQUESTED`
+  makes `ExitRequested` stay.
+
+### Messages (`src-tauri/src/background.rs`)
+
+- `enter()` on every way into state A. It shows a native notification the
+  first time ("Splitkick runs in the background · 2 schedules active · remote
+  access on. Quit from the menu bar."). `background_notice`: unset = once (then
+  `false`), `true` = every time.
+- Tray: status lines at the top, "Running in background · next: <name>, in 2h 5m
+  (11 Dec 14:00)" and "Remote access: on/off" (web access server running).
+  While in the background the menu is rebuilt every 60 s (usage from the cache,
+  no requests).
+- `install_schedule_notifier` records every scheduled run that ends while in the
+  background (one-offs too, which leave no schedule history). A main window
+  calls `take_background_resume` when it loads. That leaves state A and returns
+  the runs for the note "Resumed from background: N scheduled runs finished
+  while the window was closed", with links (`src/lib/background-notes.tsx`).
+- State C: the first `recover_incomplete_runs` in a process records the runs
+  whose process was still alive or that ended with a result
+  (`run_log::take_closed_runs`, command `take_closed_run_recovery`). `App.tsx`
+  asks for them after `check_resumable_sessions` and shows "N runs continued
+  while Splitkick was closed".
+
+### Answers checked on the dev bundle
+
+- **Dock in state A:** the activation policy stays Regular (no
+  `set_activation_policy` call), so the running dot stays.
+- **Launch again while in A:** Dock click, Finder and `open` reach the running
+  process. tao's `applicationShouldHandleReopen:` sends `RunEvent::Reopen`, which
+  recreates the main window.
+- **`open -n`:** started a second process on the same data folder, and every
+  schedule fired twice. Now `tauri-plugin-single-instance` also runs on macOS.
+  Its Unix socket is keyed by the bundle identifier, which maps 1:1 to the data
+  folder. The second process hands over and exits, and the first shows its
+  window. It is skipped when `SPLITKICK_DATA_DIR` / `JEAN_DATA_DIR` is set (an
+  isolated profile on the same identifier). Tauri's `restart()` releases the
+  socket in `cleanup_before_exit` before it starts the new process.
+- **Web access and remote connections in A:** the core runtime owns them
+  (`initialize_runtime`), not a window, so they stay reachable.

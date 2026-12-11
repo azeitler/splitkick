@@ -3,9 +3,7 @@
 
 use tauri::AppHandle;
 
-pub(crate) fn quit_requested() -> bool {
-    false
-}
+pub(crate) fn refresh_soon(_app: &AppHandle) {}
 
 pub(crate) fn has_way_back() -> bool {
     false

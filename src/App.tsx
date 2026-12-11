@@ -1,3 +1,4 @@
+import { showClosedRunsNote, type ClosedRun } from '@/lib/background-notes'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -1610,6 +1611,18 @@ function App() {
                 removeSendingSession(sessionId)
               }
             }
+          }
+
+          // Once per process: runs that kept going while the app was closed.
+          // After the recovery above, which records them.
+          if (isNativeApp() && !isConnectionWindow()) {
+            void invoke<ClosedRun[]>('take_closed_run_recovery')
+              .then(showClosedRunsNote)
+              .catch(error => {
+                logger.warn('Failed to read the runs that continued', {
+                  error,
+                })
+              })
           }
 
           if (resumable.length === 0) return

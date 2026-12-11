@@ -158,6 +158,7 @@ pub(crate) fn set_open_at_login(app: AppHandle, enabled: bool) -> Result<(), Str
 
 pub(crate) fn install_schedule_notifier(app: AppHandle) {
     jean_core::set_run_notifier(move |notice: jean_core::ScheduledRunNotice| {
+        crate::background::record_finished(&notice);
         if !app.windows().is_empty() {
             return;
         }
@@ -627,6 +628,8 @@ fn macos_bundle_root(exe: &std::path::Path) -> Option<std::path::PathBuf> {
 /// Dev builds and other platforms use Tauri's own relaunch.
 #[tauri::command]
 pub fn relaunch_app(app: AppHandle) -> Result<(), String> {
+    // A restart (to update) never asks and never stays in the background.
+    crate::background::authorise_relaunch();
     #[cfg(target_os = "macos")]
     {
         let exe = std::env::current_exe().map_err(|error| error.to_string())?;

@@ -2893,6 +2893,36 @@ pub struct RecoveredRun {
     pub started_at: u64,
 }
 
+/// A run that kept going while the app was closed: still alive at the next
+/// start, or ended on its own with a result.
+#[derive(Debug, Clone, serde::Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ClosedRun {
+    pub session_id: String,
+    /// The session's name, for the note.
+    pub session_name: String,
+    pub worktree_id: String,
+    /// True = ended while the app was closed; false = still running.
+    pub finished: bool,
+}
+
+/// Whether `recover_incomplete_runs` already ran in this process. Only its
+/// first call sees the runs that outlived the previous process; a later one
+/// (a reload, a web client) would count them again.
+static FIRST_RECOVERY_DONE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static CLOSED_RUNS: std::sync::Mutex<Option<Vec<ClosedRun>>> = std::sync::Mutex::new(None);
+
+/// The runs that continued while the app was closed, once per process: the
+/// first call returns them, every later call an empty list.
+pub fn take_closed_runs() -> Vec<ClosedRun> {
+    CLOSED_RUNS
+        .lock()
+        .ok()
+        .and_then(|mut runs| runs.take())
+        .unwrap_or_default()
+}
+
 /// Check for and recover incomplete runs across all sessions
 /// Called on app startup to handle crashed runs from previous session
 pub fn recover_incomplete_runs(app: &tauri::AppHandle) -> Result<Vec<RecoveredRun>, String> {
@@ -2900,6 +2930,8 @@ pub fn recover_incomplete_runs(app: &tauri::AppHandle) -> Result<Vec<RecoveredRu
 
     let session_ids = list_all_session_ids(app)?;
     let mut recovered = Vec::new();
+    let first_recovery = !FIRST_RECOVERY_DONE.swap(true, std::sync::atomic::Ordering::SeqCst);
+    let mut closed_runs = Vec::new();
 
     // Sessions with active process/cancel-flag registrations are currently
     // being managed by send_chat_message — skip them entirely. Without this
@@ -2931,6 +2963,12 @@ pub fn recover_incomplete_runs(app: &tauri::AppHandle) -> Result<Vec<RecoveredRu
                     if process_alive {
                         run.status = RunStatus::Resumable;
                         modified = true;
+                        closed_runs.push(ClosedRun {
+                            session_id: session_id.clone(),
+                            session_name: metadata.name.clone(),
+                            worktree_id: metadata.worktree_id.clone(),
+                            finished: false,
+                        });
 
                         recovered.push(RecoveredRun {
                             session_id: session_id.clone(),
@@ -2970,6 +3008,12 @@ pub fn recover_incomplete_runs(app: &tauri::AppHandle) -> Result<Vec<RecoveredRu
 
                         if completed || paused_on.is_some() {
                             run.status = RunStatus::Completed;
+                            closed_runs.push(ClosedRun {
+                                session_id: session_id.clone(),
+                                session_name: metadata.name.clone(),
+                                worktree_id: metadata.worktree_id.clone(),
+                                finished: true,
+                            });
                             if run.backend.as_ref().unwrap_or(&metadata_backend) == &Backend::Claude
                             {
                                 (run.limit_hit, run.run_error) =
@@ -3055,6 +3099,12 @@ pub fn recover_incomplete_runs(app: &tauri::AppHandle) -> Result<Vec<RecoveredRu
 
             modified
         })?;
+    }
+
+    if first_recovery {
+        if let Ok(mut slot) = CLOSED_RUNS.lock() {
+            *slot = Some(closed_runs);
+        }
     }
 
     if !recovered.is_empty() {

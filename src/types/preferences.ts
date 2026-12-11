@@ -24,6 +24,9 @@ export interface MagicCodeReviewConfig {
 /** What a schedule does when it came due while the app was off. */
 export type ScheduleMissedRuns = 'catch_up' | 'skip'
 
+/** Closing the last window (null = keep running while a schedule is enabled). */
+export type CloseWindowAction = 'background' | 'quit'
+
 export type NotificationSound = 'none' | 'workwork' | 'jobsdone'
 export type TerminalRenderer = 'xterm' | 'ghostty-web'
 export type TerminalFont =
@@ -1240,6 +1243,9 @@ export interface AppPreferences {
   allow_web_tools_in_plan_mode: boolean // Allow WebFetch/WebSearch in plan mode without prompts
   schedule_missed_runs: ScheduleMissedRuns // Schedule due while the app was off: run once at next start, or skip
   show_in_menu_bar: boolean // Menu bar (tray) icon with usage (macOS, Windows)
+  close_window_action: CloseWindowAction | null // Closing the last window; null = keep running while a schedule is enabled
+  quit_with_schedules: CloseWindowAction | null // Remembered Cmd+Q answer with schedules; null = ask
+  background_notice: boolean | null // Notify on going to the background; null = once, then false
   waiting_sound: NotificationSound // Sound when session is waiting for input
   review_sound: NotificationSound // Sound when session finishes reviewing
   web_access_sounds_enabled: boolean // Play notification sounds in browser/web access views
@@ -2494,6 +2500,9 @@ export const defaultPreferences: AppPreferences = {
   allow_web_tools_in_plan_mode: true, // Default: enabled
   schedule_missed_runs: 'catch_up',
   show_in_menu_bar: true,
+  close_window_action: null,
+  quit_with_schedules: null,
+  background_notice: null,
   waiting_sound: 'none',
   review_sound: 'none',
   web_access_sounds_enabled: true,

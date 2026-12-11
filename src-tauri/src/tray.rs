@@ -14,7 +14,6 @@ use jean_core::{ClaudeAccountUsage, ClaudeUsageSnapshot};
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Wry};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
 
 use crate::connection_window::{recreate_main_window, MAIN_WINDOW};
 use crate::CoreRuntime;
@@ -22,19 +21,16 @@ use crate::CoreRuntime;
 const TRAY_ID: &str = "main";
 const USE_ACCOUNT_PREFIX: &str = "tray-use-account:";
 const REFRESH_SECS: u64 = 300;
+/// While in the background the status line says "next: … in 5m": rebuild
+/// often enough to keep that true. Reads only the usage cache.
+const BACKGROUND_REFRESH_SECS: u64 = 60;
 const RESTART_TO_UPDATE_ID: &str = "tray-restart-update";
 
 /// False when the user turned the icon off. Windows has no Dock, so the app
 /// must not stay running there without an icon.
 static TRAY_VISIBLE: AtomicBool = AtomicBool::new(true);
-/// The user chose Quit in the tray, so nothing may keep the app running.
-static QUIT_REQUESTED: AtomicBool = AtomicBool::new(false);
 /// The app update the main window has downloaded and waits to install (#135).
 static UPDATE_READY: Mutex<Option<String>> = Mutex::new(None);
-
-pub(crate) fn quit_requested() -> bool {
-    QUIT_REQUESTED.load(Ordering::SeqCst)
-}
 
 /// Whether a way back exists once the last window is gone.
 pub(crate) fn has_way_back() -> bool {
@@ -228,13 +224,79 @@ fn now_unix() -> u64 {
         .unwrap_or(0)
 }
 
+/// Status lines at the top of the menu: whether the app runs with no window,
+/// the next schedule, and whether remote access (web access) is on.
+fn status_lines(
+    in_background: bool,
+    next: Option<&(String, u64)>,
+    remote_access: bool,
+    now: u64,
+) -> Vec<String> {
+    let mut first = Vec::new();
+    if in_background {
+        first.push("Running in background".to_string());
+    }
+    if let Some((name, at)) = next {
+        first.push(format!(
+            "next: {}, {}",
+            short_name(name),
+            when_text(now, *at)
+        ));
+    }
+    let mut lines = Vec::new();
+    if !first.is_empty() {
+        lines.push(capitalized(&first.join(" · ")));
+    }
+    lines.push(format!(
+        "Remote access: {}",
+        if remote_access { "on" } else { "off" }
+    ));
+    lines
+}
+
+fn short_name(name: &str) -> String {
+    const MAX: usize = 40;
+    if name.chars().count() <= MAX {
+        return name.to_string();
+    }
+    let cut: String = name.chars().take(MAX - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+/// "in 2h 5m (14:00)", or "due now" for a schedule that is late.
+fn when_text(now: u64, at: u64) -> String {
+    if at <= now {
+        return "due now".to_string();
+    }
+    let full = chrono::Local
+        .timestamp_opt(at as i64, 0)
+        .single()
+        .map(|date| format!(" ({})", date.format("%-d %b %H:%M")))
+        .unwrap_or_default();
+    format!("in {}{full}", time_until(now, at))
+}
+
 fn restart_to_update_label(version: &str) -> String {
     format!("Restart to update to {version}")
 }
 
-fn build_menu(app: &AppHandle, accounts: &[ClaudeAccountUsage]) -> tauri::Result<Menu<Wry>> {
+fn build_menu(
+    app: &AppHandle,
+    accounts: &[ClaudeAccountUsage],
+    remote_access: bool,
+) -> tauri::Result<Menu<Wry>> {
     let now = now_unix();
     let menu = Menu::new(app)?;
+    let next = jean_core::enabled_schedules().into_iter().next();
+    for line in status_lines(
+        crate::background::in_background(),
+        next.as_ref(),
+        remote_access,
+        now,
+    ) {
+        menu.append(&MenuItem::new(app, line, false, None::<&str>)?)?;
+    }
+    menu.append(&PredefinedMenuItem::separator(app)?)?;
     let update_ready = UPDATE_READY.lock().ok().and_then(|ready| ready.clone());
     if let Some(version) = update_ready {
         menu.append(&MenuItem::with_id(
@@ -332,7 +394,8 @@ pub(crate) async fn refresh(app: &AppHandle, skip_cache: bool) -> Result<(), Str
     } else {
         jean_core::get_claude_accounts_usage(core).await?
     };
-    let menu = build_menu(app, &accounts).map_err(|e| e.to_string())?;
+    let remote_access = crate::background::remote_access_on(app).await;
+    let menu = build_menu(app, &accounts, remote_access).map_err(|e| e.to_string())?;
     tray.set_menu(Some(menu)).map_err(|e| e.to_string())?;
     let model = preferences
         .get("selected_model")
@@ -340,6 +403,11 @@ pub(crate) async fn refresh(app: &AppHandle, skip_cache: bool) -> Result<(), Str
         .unwrap_or_default();
     tray.set_title(title(&accounts, model))
         .map_err(|e| e.to_string())
+}
+
+/// Rebuild the menu now, from the cache: the background state changed.
+pub(crate) fn refresh_soon(app: &AppHandle) {
+    refresh_in_background(app, false);
 }
 
 fn refresh_in_background(app: &AppHandle, skip_cache: bool) {
@@ -406,33 +474,17 @@ pub(crate) async fn set_tray_update_ready(
     refresh(&app, false).await
 }
 
+/// The tray's Quit always quits, after one warning about enabled schedules
+/// or running sessions (`quit_policy::QuitSource::Tray`).
 fn quit(app: &AppHandle) {
-    if !jean_core::has_nonsurvivable_running_sessions() {
-        QUIT_REQUESTED.store(true, Ordering::SeqCst);
-        app.exit(0);
-        return;
-    }
-    let confirmed = app.clone();
-    app.dialog()
-        .message("One or more sessions are actively processing. Quitting now will interrupt them.")
-        .title("Sessions are still running")
-        .buttons(MessageDialogButtons::OkCancelCustom(
-            "Quit Anyway".to_string(),
-            "Cancel".to_string(),
-        ))
-        .show(move |quit_anyway| {
-            if quit_anyway {
-                QUIT_REQUESTED.store(true, Ordering::SeqCst);
-                confirmed.exit(0);
-            }
-        });
+    crate::background::request_quit(app, crate::quit_policy::QuitSource::Tray);
 }
 
 /// Adds the icon and keeps it up to date. The icon starts with Open and Quit,
 /// so it works before the first usage data arrives.
 pub(crate) fn install(app: &AppHandle) -> tauri::Result<()> {
     let builder = TrayIconBuilder::with_id(TRAY_ID)
-        .menu(&build_menu(app, &[])?)
+        .menu(&build_menu(app, &[], false)?)
         // On Windows a left click opens the window and a right click the menu.
         .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -475,7 +527,16 @@ pub(crate) fn install(app: &AppHandle) -> tauri::Result<()> {
             if let Err(error) = refresh(&app, false).await {
                 log::warn!("Failed to update the menu bar icon: {error}");
             }
-            tokio::time::sleep(std::time::Duration::from_secs(REFRESH_SECS)).await;
+            // In the background, short steps keep the status line current; a
+            // full interval still passes between rebuilds otherwise.
+            let mut waited = 0;
+            while waited < REFRESH_SECS {
+                tokio::time::sleep(std::time::Duration::from_secs(BACKGROUND_REFRESH_SECS)).await;
+                waited += BACKGROUND_REFRESH_SECS;
+                if crate::background::in_background() {
+                    break;
+                }
+            }
         }
     });
     Ok(())
@@ -495,6 +556,30 @@ pub(crate) async fn refresh_tray(app: AppHandle) -> Result<(), String> {
 mod tests {
     use super::*;
     use jean_core::{ClaudeUsageLimitSnapshot, ClaudeUsageWindowSnapshot};
+
+    #[test]
+    fn status_names_the_background_state_and_the_next_schedule() {
+        let next = ("Morning report".to_string(), 3 * 3_600 + 300);
+        let lines = status_lines(true, Some(&next), true, 0);
+        assert!(lines[0].starts_with("Running in background · next: Morning report, in 3h 5m ("));
+        assert_eq!(lines[1], "Remote access: on");
+    }
+
+    #[test]
+    fn status_without_background_or_schedules_shows_remote_access_only() {
+        assert_eq!(status_lines(false, None, false, 0), ["Remote access: off"]);
+        let next = ("Report".to_string(), 50);
+        assert_eq!(
+            status_lines(false, Some(&next), false, 100)[0],
+            "Next: Report, due now"
+        );
+    }
+
+    #[test]
+    fn long_schedule_names_are_cut() {
+        let name = "a".repeat(60);
+        assert_eq!(short_name(&name).chars().count(), 40);
+    }
 
     #[test]
     fn restart_to_update_names_the_version() {

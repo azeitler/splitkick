@@ -275,6 +275,18 @@ pub struct AppPreferences {
     pub schedule_missed_runs: String, // Schedule due while app was off: catch_up (run once), skip
     #[serde(default = "default_show_in_menu_bar")]
     pub show_in_menu_bar: bool, // Menu bar (tray) icon with usage (#127)
+    /// Closing the last window: None = keep running while a schedule is
+    /// enabled, "background" = always keep running, "quit" = always quit.
+    #[serde(default)]
+    pub close_window_action: Option<String>,
+    /// Remembered Cmd+Q answer while schedules are enabled: None = ask,
+    /// "quit" or "background".
+    #[serde(default)]
+    pub quit_with_schedules: Option<String>,
+    /// Notification when the app goes to the background: None = once,
+    /// true = every time, false = never.
+    #[serde(default)]
+    pub background_notice: Option<bool>,
     #[serde(default = "default_waiting_sound")]
     pub waiting_sound: String, // Sound when session is waiting for input: none, workwork
     #[serde(default = "default_review_sound")]
@@ -2990,6 +3002,9 @@ impl Default for AppPreferences {
             allow_web_tools_in_plan_mode: default_allow_web_tools_in_plan_mode(),
             schedule_missed_runs: default_schedule_missed_runs(),
             show_in_menu_bar: true,
+            close_window_action: None,
+            quit_with_schedules: None,
+            background_notice: None,
             waiting_sound: default_waiting_sound(),
             review_sound: default_review_sound(),
             web_access_sounds_enabled: default_web_access_sounds_enabled(),
@@ -4944,6 +4959,23 @@ pub fn has_enabled_schedules() -> bool {
     chat::schedules::list()
         .iter()
         .any(|schedule| schedule.enabled)
+}
+
+/// Enabled schedules, soonest first: name (or the prompt's first line) and
+/// next fire time. For the menu bar status line and the background notice.
+pub fn enabled_schedules() -> Vec<(String, u64)> {
+    chat::schedules::list()
+        .into_iter()
+        .filter(|schedule| schedule.enabled)
+        .map(|schedule| {
+            let name = if schedule.name.trim().is_empty() {
+                schedule.prompt.lines().next().unwrap_or_default().trim()
+            } else {
+                schedule.name.trim()
+            };
+            (name.to_string(), schedule.fire_at_unix)
+        })
+        .collect()
 }
 
 pub fn shutdown_runtime() {

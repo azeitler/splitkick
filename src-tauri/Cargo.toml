@@ -45,7 +45,7 @@ arboard = { version = "3", features = ["wayland-data-control"] }
 # kill(2) for a hung WebKit content process (src/webview_watchdog.rs).
 libc = "0.2"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSColor", "NSResponder", "NSApplication", "NSMenu", "NSMenuItem", "NSWorkspace"] }
+objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSColor", "NSResponder", "NSApplication", "NSMenu", "NSMenuItem", "NSWorkspace", "NSAlert", "NSButton", "NSControl", "NSView"] }
 objc2-foundation = { version = "0.3", features = ["NSString", "NSURL"] }
 # Pause media in the in-app browser when its pane closes. Versions match wry's.
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "objc2-app-kit", "WKWebView", "block2"] }
@@ -69,8 +69,8 @@ tauri-plugin-autostart = "2"
 tauri-plugin-deep-link = "2"
 
 # On Windows and Linux the OS starts a second process for a splitkick:// link;
-# this hands the link to the running app instead (src/deep_link.rs).
-[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+# this hands the link to the running app instead (src/deep_link.rs). On macOS
+# it stops `open -n` from running two instances on one data folder.
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
 # Optimize for smaller binary size in release builds
