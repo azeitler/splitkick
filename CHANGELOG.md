@@ -16,6 +16,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   "Loading session…". Menu items that open a dialog keep their "…". With
   reduced motion the spinner stands still.
 
+- **Save to 1Password works for an account without a default vault.** A
+  guest account has no Private vault, so "Add to 1Password" failed. Before it
+  creates a new item, Splitkick now asks `op vault list`. When the account can
+  reach exactly one vault, the item goes into that vault (`--vault <id>`).
+  With several vaults the default vault stays in use; when the create fails,
+  the error names the vaults and says that a default vault may be missing.
+  An existing item with the same title is still updated where it is. (#172)
+
 ### Fixed
 
 - **get_usage and list_instances report an expired Claude login before a run

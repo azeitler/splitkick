@@ -193,12 +193,71 @@ pub fn is_valid_item_id(id: &str) -> bool {
 }
 
 /// `op item create … -`: `-` makes `op` read the template from stdin.
-pub fn create_args() -> Vec<String> {
-    [
-        "item", "create", "--tags", ITEM_TAG, "--format", "json", "-",
-    ]
-    .map(String::from)
-    .to_vec()
+/// `vault_id` adds `--vault <id>` (an id, not a secret); without it `op`
+/// uses the account's default vault.
+pub fn create_args(vault_id: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = ["item", "create", "--tags", ITEM_TAG, "--format", "json"]
+        .map(String::from)
+        .to_vec();
+    if let Some(id) = vault_id {
+        args.extend(["--vault".to_string(), id.to_string()]);
+    }
+    args.push("-".to_string());
+    args
+}
+
+pub fn vault_list_args() -> Vec<String> {
+    ["vault", "list", "--format", "json"]
+        .map(String::from)
+        .to_vec()
+}
+
+/// A vault in `op vault list --format json`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Vault {
+    pub id: String,
+    pub name: String,
+}
+
+/// The vaults in `op vault list` output. Ids that could be read as a flag
+/// are skipped.
+pub fn parse_vault_list(list_json: &str) -> Vec<Vault> {
+    let vaults: Vec<Value> = serde_json::from_str(list_json).unwrap_or_default();
+    vaults
+        .iter()
+        .filter_map(|vault| {
+            let id = vault.get("id").and_then(Value::as_str)?;
+            let name = vault.get("name").and_then(Value::as_str).unwrap_or(id);
+            Some(Vault {
+                id: id.to_string(),
+                name: name.to_string(),
+            })
+        })
+        .filter(|vault| is_valid_item_id(&vault.id))
+        .collect()
+}
+
+/// The vault for a new item: the only vault the account can reach, else
+/// `None` (the default vault). A guest account has no default vault, so
+/// `op item create` fails without `--vault`.
+pub fn create_vault(vaults: &[Vault]) -> Option<&str> {
+    match vaults {
+        [only] => Some(only.id.as_str()),
+        _ => None,
+    }
+}
+
+/// A failed create with several vaults: name them, because the usual cause
+/// is an account without a default vault (a guest account).
+pub fn create_error_with_vaults(error: String, vaults: &[Vault]) -> String {
+    if vaults.len() < 2 {
+        return error;
+    }
+    let names: Vec<&str> = vaults.iter().map(|vault| vault.name.as_str()).collect();
+    format!(
+        "{error} The 1Password account may have no default vault (a guest account has none). It can reach these vaults: {}. Ask the account owner for a default vault, or save the item by hand in one of them.",
+        names.join(", ")
+    )
 }
 
 /// `op item edit <id>` replaces the item with the template piped on stdin.
@@ -461,7 +520,9 @@ pub fn save_item(
             })
         }
         None => {
-            run_op(op, &create_args(), Some(&bytes))?;
+            let vaults = parse_vault_list(&run_op(op, &vault_list_args(), None)?);
+            run_op(op, &create_args(create_vault(&vaults)), Some(&bytes))
+                .map_err(|error| create_error_with_vaults(error, &vaults))?;
             Ok(OnePasswordSaveResult {
                 title: title.to_string(),
                 updated: false,
@@ -585,10 +646,20 @@ mod tests {
 
     #[test]
     fn argv_never_holds_the_token() {
-        for args in [list_args(), create_args(), edit_args("abc123")] {
+        for args in [
+            list_args(),
+            vault_list_args(),
+            create_args(None),
+            create_args(Some("v1")),
+            edit_args("abc123"),
+        ] {
             assert!(args.iter().all(|arg| !arg.contains(TOKEN)), "{args:?}");
         }
-        assert_eq!(create_args().last().map(String::as_str), Some("-"));
+        assert_eq!(create_args(None).last().map(String::as_str), Some("-"));
+        assert_eq!(
+            create_args(Some("v1")).last().map(String::as_str),
+            Some("-")
+        );
     }
 
     #[test]
@@ -640,11 +711,31 @@ mod tests {
     /// A fake `op` records its argv and stdin; the token must reach stdin only.
     #[cfg(unix)]
     fn fake_op(dir: &Path, list_output: &str) -> PathBuf {
+        fake_op_with_vaults(dir, list_output, PRIVATE_AND_SHARED, false)
+    }
+
+    const PRIVATE_AND_SHARED: &str =
+        r#"[{"id":"vp1","name":"Private"},{"id":"vs2","name":"Shared A"}]"#;
+
+    /// `vaults_output` answers `op vault list`; with `create_fails` the
+    /// create exits 1 like `op` without a usable vault.
+    #[cfg(unix)]
+    fn fake_op_with_vaults(
+        dir: &Path,
+        list_output: &str,
+        vaults_output: &str,
+        create_fails: bool,
+    ) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let op = dir.join("op");
         let log = dir.join("calls.log");
+        let fail = if create_fails {
+            "echo '[ERROR] 2026/12/11 10:00:00 vault not found' >&2; exit 1"
+        } else {
+            "echo '{\"id\":\"new1\"}'"
+        };
         let script = format!(
-            "#!/bin/sh\necho \"ARGS $*\" >> '{log}'\nif [ \"$2\" = list ]; then echo '{list_output}'; exit 0; fi\necho \"STDIN $(cat)\" >> '{log}'\necho '{{\"id\":\"new1\"}}'\n",
+            "#!/bin/sh\necho \"ARGS $*\" >> '{log}'\nif [ \"$1\" = vault ]; then echo '{vaults_output}'; exit 0; fi\nif [ \"$2\" = list ]; then echo '{list_output}'; exit 0; fi\necho \"STDIN $(cat)\" >> '{log}'\n{fail}\n",
             log = log.display()
         );
         std::fs::write(&op, script).unwrap();
@@ -667,12 +758,87 @@ mod tests {
             args,
             [
                 "ARGS item list --tags splitkick --format json",
+                "ARGS vault list --format json",
                 "ARGS item create --tags splitkick --format json -"
             ]
         );
         assert!(args.iter().all(|line| !line.contains(TOKEN)));
         let stdin = log.lines().find(|l| l.starts_with("STDIN")).unwrap();
         assert!(stdin.contains(TOKEN), "{stdin}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn creates_item_in_the_only_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let op = fake_op_with_vaults(
+            dir.path(),
+            "[]",
+            r#"[{"id":"vs2","name":"Shared A"}]"#,
+            false,
+        );
+        let title = "Splitkick – Mac 1";
+        let template = build_item_template(title, "Mac 1", &urls(), Some(TOKEN));
+        assert!(!save_item(&op, title, &template).unwrap().updated);
+        let log = std::fs::read_to_string(dir.path().join("calls.log")).unwrap();
+        assert!(
+            log.contains("ARGS item create --tags splitkick --format json --vault vs2 -\n"),
+            "{log}"
+        );
+        let stdin = log.lines().find(|l| l.starts_with("STDIN")).unwrap();
+        assert!(stdin.contains(TOKEN), "{stdin}");
+        assert!(
+            log.lines()
+                .filter(|l| l.starts_with("ARGS"))
+                .all(|l| !l.contains(TOKEN)),
+            "{log}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn several_vaults_without_default_name_the_vaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let op = fake_op_with_vaults(
+            dir.path(),
+            "[]",
+            r#"[{"id":"vs2","name":"Shared A"},{"id":"vs3","name":"Shared B"}]"#,
+            true,
+        );
+        let template = build_item_template("t", "Mac 1", &urls(), Some(TOKEN));
+        let error = save_item(&op, "t", &template).unwrap_err();
+        assert!(error.starts_with("vault not found"), "{error}");
+        assert!(error.contains("no default vault"), "{error}");
+        assert!(error.contains("Shared A, Shared B"), "{error}");
+        assert!(!error.contains(TOKEN), "{error}");
+        let log = std::fs::read_to_string(dir.path().join("calls.log")).unwrap();
+        assert!(
+            log.contains("ARGS item create --tags splitkick --format json -\n"),
+            "{log}"
+        );
+        assert!(!log.contains("--vault"), "{log}");
+    }
+
+    #[test]
+    fn vault_list_is_parsed_and_one_vault_is_picked() {
+        let vaults = parse_vault_list(
+            r#"[{"id":"vs2","name":"Shared A","content_version":4},{"id":"--x","name":"Bad"},{"name":"No id"}]"#,
+        );
+        assert_eq!(
+            vaults,
+            vec![Vault {
+                id: "vs2".into(),
+                name: "Shared A".into()
+            }]
+        );
+        assert_eq!(create_vault(&vaults), Some("vs2"));
+        assert_eq!(create_vault(&parse_vault_list(PRIVATE_AND_SHARED)), None);
+        assert_eq!(create_vault(&parse_vault_list("not json")), None);
+        assert_eq!(
+            create_error_with_vaults("boom".into(), &vaults),
+            "boom",
+            "one vault: the error stays as it is"
+        );
     }
 
     #[cfg(unix)]
