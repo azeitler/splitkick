@@ -81,6 +81,14 @@ vi.mock('@/lib/remote-version', () => ({
   warnRemoteVersionMismatch,
 }))
 
+const clientPlatform = vi.hoisted(() => ({ mac: true }))
+vi.mock('@/lib/platform', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  get isClientMacOS() {
+    return clientPlatform.mac
+  },
+}))
+
 vi.mock('@/lib/environment', () => ({
   isNativeApp: () => isNativeApp(),
   isLocalBackend: () => isLocalBackend(),
@@ -97,6 +105,7 @@ describe('RemoteSetupStep', () => {
     vi.clearAllMocks()
     isNativeApp.mockReturnValue(true)
     isLocalBackend.mockReturnValue(false)
+    clientPlatform.mac = true
     fetchRemoteServerInfo.mockResolvedValue({
       ok: true,
       appVersion: '0.1.69',
@@ -281,5 +290,39 @@ describe('RemoteSetupStep', () => {
     render(<RemoteSetupStep reloadApp={vi.fn()} />)
     expect(screen.queryByRole('tab', { name: /From 1Password/i })).toBeNull()
     expect(invoke).not.toHaveBeenCalledWith('get_onepassword_status')
+  })
+
+  describe('plain HTTP to a domain name on macOS (issue #166)', () => {
+    const ATS = /macOS blocks unencrypted HTTP to domain names/
+
+    const typeUrl = (url: string) => {
+      remoteInstall.enabled = false
+      render(<RemoteSetupStep reloadApp={vi.fn()} />)
+      fireEvent.change(screen.getByLabelText('Web Access URL'), {
+        target: { value: url },
+      })
+    }
+
+    it('warns in the native macOS app and keeps Save enabled', () => {
+      typeUrl('http://box.tail1234.ts.net:3460')
+      expect(screen.getByText(ATS)).toBeInTheDocument()
+      expect(
+        screen.getByRole('button', { name: /Save & Connect|Connect/ })
+      ).toBeEnabled()
+    })
+
+    it.each(['https://box.tail1234.ts.net', 'http://box:3460'])(
+      'does not warn for %s',
+      url => {
+        typeUrl(url)
+        expect(screen.queryByText(ATS)).not.toBeInTheDocument()
+      }
+    )
+
+    it('does not warn on Windows or Linux', () => {
+      clientPlatform.mac = false
+      typeUrl('http://box.tail1234.ts.net:3460')
+      expect(screen.queryByText(ATS)).not.toBeInTheDocument()
+    })
   })
 })

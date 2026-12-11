@@ -40,6 +40,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip'
 import { isNativeApp } from '@/lib/environment'
+import { AtsHttpWarning } from '@/components/remote/AtsHttpWarning'
 import { reloadApp as reloadWebApp } from '@/lib/web-reload-log'
 import { cn } from '@/lib/utils'
 import {
@@ -771,7 +772,12 @@ export function RemoteConnectionsDialog({
                 Requires SSH key auth to the host (no password prompt).{' '}
                 {PRODUCT_NAME} installs its server (the same version as this
                 app) from the {PRODUCT_NAME} release, checks health/ready/auth,
-                then adds the connection when everything is green.
+                then adds the connection when everything is green. The server
+                listens on plain HTTP on all interfaces. On a tailnet, connect
+                by IP address, or run{' '}
+                <code>tailscale serve --bg {installForm.jeanPort || 3460}</code>{' '}
+                on the host and use its HTTPS address: plain HTTP sends the
+                token unencrypted, and macOS blocks it to domain names.
               </p>
               {progress && (
                 <div className="flex items-start gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm">
@@ -869,6 +875,7 @@ export function RemoteConnectionsDialog({
                   required
                   disabled={connectingId !== null}
                 />
+                <AtsHttpWarning url={form.url} />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="remote-token">Access token</Label>

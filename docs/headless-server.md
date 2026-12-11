@@ -357,17 +357,35 @@ server {
 
 ## Tailscale binding
 
-Bind directly to the Tailscale IP and keep token auth enabled:
+**Recommended: `tailscale serve` (HTTPS).** Keep the server on `127.0.0.1` and
+let Tailscale put HTTPS in front of it:
+
+```bash
+splitkick-server --host 127.0.0.1 --port 3460 --token "$JEAN_TOKEN"
+tailscale serve --bg 3460
+```
+
+Then connect to `https://box.tail1234.ts.net` (your host and tailnet name).
+Prefer this over binding `0.0.0.0` or the Tailscale IP with plain HTTP:
+
+- **macOS blocks it.** App Transport Security in the macOS desktop app blocks
+  unencrypted HTTP to full domain names, so `http://box.tail1234.ts.net:3460`
+  fails with "could not connect" while `curl` works. Only IP addresses
+  (`http://100.x.y.z:3460`), unqualified names (`http://box:3460`) and `.local`
+  names pass. Splitkick warns about this URL in **Add remote** (#166).
+- **The token travels in cleartext.** Plain HTTP sends the access token
+  unencrypted over every network between client and server.
+- **Browsers limit it.** Browsers block the clipboard API and other
+  secure-context features on non-localhost HTTP, including the app cache
+  (service worker) that lets the phone app start without the server. See
+  `docs/userguide/phone-home-screen-app.md`.
+
+If you must use plain HTTP, bind to the Tailscale IP, keep token auth enabled,
+and connect by IP address:
 
 ```bash
 splitkick-server --host 100.x.y.z --port 3460 --token "$JEAN_TOKEN"
 ```
-
-For Tailscale access from a browser, prefer `tailscale serve` (HTTPS) in front
-of `127.0.0.1` rather than plain `http://100.x.y.z` — browsers block the
-clipboard API and other secure-context features on non-localhost HTTP,
-including the app cache (service worker) that lets the phone app start
-without the server. See `docs/userguide/phone-home-screen-app.md`.
 
 ## Server updates (bare-metal Linux)
 
@@ -437,7 +455,11 @@ same dialog to return to the desktop app's local backend.
 - Key-based SSH access to `user@host` (password auth is not supported)
 - Remote host is Linux (amd64/arm64) with `curl` and `tar`
 - Port `3460` (or the server port you chose) reachable from this client; the
-  installer binds `0.0.0.0` so LAN/Tailscale IPs work
+  installer binds `0.0.0.0` so LAN/Tailscale IPs work. On a tailnet, run
+  `tailscale serve --bg 3460` on the host afterwards and connect to its
+  `https://` address instead: the macOS app cannot reach a plain `http://`
+  domain name, and plain HTTP sends the token unencrypted (see
+  [Tailscale binding](#tailscale-binding))
 - Passwordless sudo for a system install, or a working user systemd session for
   `--user-install`
 

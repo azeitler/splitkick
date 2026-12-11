@@ -7,6 +7,18 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Fixed
+
+- **Add remote warns when macOS will block a plain HTTP address.** The macOS
+  app cannot open plain `http://` addresses with a full domain name, such as
+  `http://box.tail1234.ts.net:3460`: App Transport Security blocks them, while
+  IP addresses, short host names and `.local` names work. Add remote and the
+  onboarding remote step now show a warning at the URL field for such an
+  address and recommend HTTPS, for example `tailscale serve --bg 3460` on the
+  host. Save stays possible. When such a connection fails, the error names
+  this cause first instead of CORS or a login proxy. The SSH install text and
+  the headless server guide recommend `tailscale serve` over plain HTTP. (#166)
+
 ## [1.6.6] - 2026-12-10
 
 Built on Jean 0.1.73.

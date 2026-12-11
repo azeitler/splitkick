@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest'
 import { renderHook, waitFor } from '@testing-library/react'
 import { FALLBACK_APP_VERSION } from './app-version'
 
@@ -308,6 +316,42 @@ describe('transport bootstrap', () => {
     )
     expect(result.current).not.toContain('secret')
   })
+
+  it.each([
+    ['http://box.tail1234.ts.net:3460', true],
+    ['http://box:3460', false],
+  ])(
+    'names macOS ATS first when %s fails on a Mac (issue #166): %s',
+    async (url, ats) => {
+      vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Load failed'))
+      vi.doMock('./platform', async importOriginal => ({
+        ...(await importOriginal<object>()),
+        isClientMacOS: true,
+      }))
+      onTestFinished(() => {
+        vi.doUnmock('./platform')
+      })
+      const transport = await loadRemoteNativeTransportModule({
+        id: 'remote-1',
+        name: 'Server',
+        url,
+        token: 'secret',
+      })
+      const { result } = renderHook(() => transport.useWsAuthError())
+
+      transport.connectTransport()
+
+      await waitFor(() => expect(result.current).toBeTruthy())
+      if (ats) {
+        expect(result.current).toBe(
+          `Splitkick could not connect to ${url}. macOS blocks unencrypted HTTP to domain names, so this connection will fail in the app. Use HTTPS instead: for example, run "tailscale serve --bg 3460" on the host and connect to https://<host>.<tailnet>.ts.net.`
+        )
+      } else {
+        expect(result.current).toContain('(CORS)')
+        expect(result.current).not.toContain('macOS')
+      }
+    }
+  )
 
   it('reports an SSO login proxy instead of looping on the socket (issue #15)', async () => {
     // Cloudflare Access answers /api/auth with its sign-in page: a redirect to

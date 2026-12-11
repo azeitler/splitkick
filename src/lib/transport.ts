@@ -14,6 +14,7 @@ import {
   setWebAccessEnabled,
   setWsConnected,
 } from './environment'
+import { ATS_HTTP_WARNING, atsBlocksUrl } from './ats'
 import { generateId } from './uuid'
 import { logNativeError } from './native-log'
 import { isServerWindows } from './platform'
@@ -855,6 +856,13 @@ class WsTransport {
       }
     } catch {
       if (remote) {
+        // macOS ATS blocks this fetch before it leaves the WebView (#166).
+        if (atsBlocksUrl(remote.url)) {
+          this.setAuthError(
+            `${PRODUCT_NAME} could not connect to ${remote.url}. ${ATS_HTTP_WARNING}`
+          )
+          return
+        }
         this.setAuthError(
           `${PRODUCT_NAME} could not reach the server's authentication endpoint. Check that the server is running and the URL and port are correct. If the address opens in a browser but not here, the server either needs an update and a restart so it allows desktop connections (CORS), or it sits behind an SSO login proxy such as Cloudflare Access, which the desktop app cannot sign in to.`
         )

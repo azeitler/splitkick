@@ -145,6 +145,14 @@ vi.mock('@/lib/remote-version', () => ({
   warnRemoteVersionMismatch,
 }))
 
+const clientPlatform = vi.hoisted(() => ({ mac: true }))
+vi.mock('@/lib/platform', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  get isClientMacOS() {
+    return clientPlatform.mac
+  },
+}))
+
 vi.mock('@/lib/environment', () => ({
   isNativeApp: () => isNativeApp(),
   isLocalBackend: () => isLocalBackend(),
@@ -177,6 +185,7 @@ describe('RemoteConnectionsDialog', () => {
     connections.list = []
     windowState.activeId = 'local'
     windowState.connectionWindow = false
+    clientPlatform.mac = true
   })
 
   it('fills the token field from a pasted link with token=', () => {
@@ -623,6 +632,62 @@ describe('RemoteConnectionsDialog', () => {
     expect(
       screen.getByRole('button', { name: 'Save & Connect' })
     ).toBeInTheDocument()
+  })
+
+  describe('plain HTTP to a domain name on macOS (issue #166)', () => {
+    const ATS = /macOS blocks unencrypted HTTP to domain names/
+
+    const openUrlForm = async (url: string) => {
+      remoteInstall.enabled = false
+      invoke.mockResolvedValue([])
+      render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Server connections' })
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+      fireEvent.change(screen.getByLabelText('Web Access URL'), {
+        target: { value: url },
+      })
+    }
+
+    it('warns in the native macOS app and still lets the user save', async () => {
+      isNativeApp.mockReturnValue(true)
+      await openUrlForm('http://box.tail1234.ts.net:3460/?token=secret')
+
+      expect(screen.getByRole('alert')).toHaveTextContent(ATS)
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'tailscale serve --bg 3460'
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Save & Connect' }))
+      await waitFor(() =>
+        expect(addRemoteConnection).toHaveBeenCalledWith(
+          expect.objectContaining({ url: 'http://box.tail1234.ts.net:3460/' })
+        )
+      )
+    })
+
+    it.each([
+      'https://box.tail1234.ts.net',
+      'http://100.64.1.2:3460',
+      'http://box:3460',
+      'http://box.local:3460',
+    ])('does not warn for %s', async url => {
+      isNativeApp.mockReturnValue(true)
+      await openUrlForm(url)
+      expect(screen.queryByText(ATS)).not.toBeInTheDocument()
+    })
+
+    it('does not warn on Windows or Linux', async () => {
+      isNativeApp.mockReturnValue(true)
+      clientPlatform.mac = false
+      await openUrlForm('http://box.tail1234.ts.net:3460')
+      expect(screen.queryByText(ATS)).not.toBeInTheDocument()
+    })
+
+    it('does not warn in web access', async () => {
+      await openUrlForm('http://box.tail1234.ts.net:3460')
+      expect(screen.queryByText(ATS)).not.toBeInTheDocument()
+    })
   })
 
   it('offers only an existing URL while remote install is off', async () => {
