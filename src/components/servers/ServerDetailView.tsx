@@ -25,7 +25,9 @@ import { isNativeApp } from '@/lib/environment'
 import {
   instanceInfoKey,
   isOutdatedServerError,
+  rememberedInstanceStyle,
   serverProbeKey,
+  serverWarnings,
   useInstanceInfo,
   useServerEntries,
   useServerProbe,
@@ -38,7 +40,6 @@ import {
   removeRemoteConnection,
 } from '@/lib/remote-connections'
 import {
-  checkRemoteVersionCompatibility,
   formatJeanVersionLabel,
   getLocalJeanVersion,
 } from '@/lib/remote-version'
@@ -204,9 +205,9 @@ function ServerInfoView({ serverId }: { serverId: string }) {
   const remoteAppVersion = remote
     ? (probe.data?.appVersion ?? info?.identity.appVersion ?? null)
     : null
-  const compatibility = remote
-    ? checkRemoteVersionCompatibility(remoteAppVersion)
-    : null
+  const style = probe.data
+    ? probe.data.instance
+    : rememberedInstanceStyle(entry.id)
   const isActive = native && getActiveConnectionId() === entry.id
 
   if (editing && entry.connection) {
@@ -280,8 +281,8 @@ function ServerInfoView({ serverId }: { serverId: string }) {
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <ServerTile
                 name={entry.name}
-                color={probe.data?.instance?.color}
-                icon={probe.data?.instance?.icon}
+                color={style?.color}
+                icon={style?.icon}
                 glyph={remote ? undefined : <Monitor className="size-4" />}
                 status={
                   unreachable
@@ -355,16 +356,11 @@ function ServerInfoView({ serverId }: { serverId: string }) {
           </div>
         </section>
 
-        {unreachable && (
-          <Notice testId="server-detail-unreachable">
-            {errorText(probe.error)}
+        {serverWarnings(entry, probe).map(warning => (
+          <Notice key={warning.kind} testId={`server-detail-${warning.kind}`}>
+            {warning.message}
           </Notice>
-        )}
-        {compatibility && !compatibility.compatible && (
-          <Notice testId="server-detail-version-mismatch">
-            {compatibility.message}
-          </Notice>
-        )}
+        ))}
 
         <Section title="Identity">
           <Row label="Instance name" value={info?.identity.instanceName} />

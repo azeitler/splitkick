@@ -22,6 +22,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   servers with Local. Reports counts all reports, and the count is blue while
   one is unread; before, only unread reports were counted.
 
+- **The server list is compact and shows warnings.** Each server has two
+  lines: the name and the address. A problem takes the place of the address:
+  unreachable, access token rejected or missing, login proxy, HTTP blocked by
+  macOS, or another app version. The tooltip has the version and the full
+  text. "Open" marks a server that another window shows, and Connect
+  and Show now look like buttons.
+
 - **Report versions are in a popover.** The version button above the content
   opens the list, and the content uses the full width. The source sessions
   moved to the line below the title. (#176)
@@ -30,6 +37,9 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 - **PDF reports show in the desktop app.** The app's content policy blocked
   the PDF frame. PDF reports now also show in Web Access. (#176)
+
+- **An offline server stays in its group.** The list lost a server's group,
+  color and icon while the server was offline or still being checked.
 
 - **A wrong access token says so in Web Access.** With a wrong token in the
   link, the page could say that no token was provided: the app removed the

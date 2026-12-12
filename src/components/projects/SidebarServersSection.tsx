@@ -1,8 +1,10 @@
 import { useCallback } from 'react'
-import { KeyRound, Laptop, Monitor, Plus, Server } from 'lucide-react'
+import { Monitor, Plus, TriangleAlert } from 'lucide-react'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { isNativeApp } from '@/lib/environment'
 import {
+  rememberedInstanceStyle,
+  serverWarnings,
   useServerEntries,
   useServerProbes,
   type ServerEntry,
@@ -11,6 +13,7 @@ import { getActiveConnectionId } from '@/lib/remote-connections'
 import {
   formatJeanVersionLabel,
   getLocalJeanVersion,
+  type RemoteInstanceStyle,
   type RemoteServerInfo,
 } from '@/lib/remote-version'
 import {
@@ -20,7 +23,12 @@ import {
 } from '@/lib/servers-view'
 import { cn } from '@/lib/utils'
 import { useUIStore } from '@/store/ui-store'
-import { ServerConnectButton } from '@/components/servers/ServerConnectButton'
+import {
+  ServerConnectButton,
+  connectActionFor,
+  useOpenConnectionWindows,
+  type ConnectAction,
+} from '@/components/servers/ServerConnectButton'
 import { ServerTile, type ServerStatus } from '@/components/servers/ServerTile'
 import {
   SIDEBAR_PROJECT_ROW_PADDING,
@@ -37,6 +45,9 @@ const ROW_IDLE =
  * services and accounts in the main area (`ServerDetailView`); Connect or
  * Show opens or focuses the server's window. "Add server" opens the add form
  * in the main area.
+ *
+ * A row has two lines: the name, and the address. A warning takes the place
+ * of the address; the tooltip has the address, the version and every warning.
  */
 export function SidebarServersSection() {
   const entries = useServerEntries()
@@ -44,6 +55,7 @@ export function SidebarServersSection() {
   const activeServerId = useUIStore(state => state.activeServerId)
   const isMobile = useIsMobile()
   const activeConnectionId = getActiveConnectionId()
+  const openIds = useOpenConnectionWindows()
 
   const closeOnPhone = useCallback(() => {
     if (isMobile) useUIStore.getState().setLeftSidebarVisible(false)
@@ -63,10 +75,18 @@ export function SidebarServersSection() {
   const sections = groupServerEntries(
     entries.map((entry, index) => {
       const probe = probes[index]
+      const style = probe?.data
+        ? (probe.data.instance ?? null)
+        : rememberedInstanceStyle(entry.id)
       return {
         entry,
-        probe: { data: probe?.data, isError: probe?.isError ?? false },
-        group: probe?.data?.instance?.group ?? null,
+        probe: {
+          data: probe?.data,
+          isError: probe?.isError ?? false,
+          error: probe?.error,
+        },
+        style,
+        group: style?.group ?? null,
       }
     })
   )
@@ -80,12 +100,17 @@ export function SidebarServersSection() {
               {section.group}
             </div>
           )}
-          {section.items.map(({ entry, probe }) => (
+          {section.items.map(({ entry, probe, style }) => (
             <SidebarServerRow
               key={entry.id}
               entry={entry}
               probe={probe}
-              active={isNativeApp() && entry.id === activeConnectionId}
+              style={style}
+              windowState={
+                isNativeApp()
+                  ? connectActionFor(entry.id, activeConnectionId, openIds)
+                  : null
+              }
               selected={entry.id === activeServerId}
               onOpen={handleOpen}
             />
@@ -119,6 +144,7 @@ export function SidebarServersSection() {
 interface ServerProbe {
   data: RemoteServerInfo | undefined
   isError: boolean
+  error?: unknown
 }
 
 /** "Splitkick app · 1.6.6" or "Splitkick server · 1.0.3", as in Splitkick Go. */
@@ -153,18 +179,20 @@ export function groupServerEntries<T extends { group: string | null }>(
 function SidebarServerRow({
   entry,
   probe,
-  active,
+  style,
+  windowState,
   selected,
   onOpen,
 }: {
   entry: ServerEntry
   probe: ServerProbe
-  active: boolean
+  style: RemoteInstanceStyle | null
+  /** Which window shows this server; null in Web Access (no windows). */
+  windowState: ConnectAction | null
   selected: boolean
   onOpen: (id: string) => void
 }) {
   const remote = entry.connection !== null
-  const style = probe.data?.instance ?? null
   const status: ServerStatus = !remote
     ? 'ok'
     : probe.isError
@@ -172,26 +200,23 @@ function SidebarServerRow({
       : probe.data
         ? 'ok'
         : 'loading'
-  const native = isNativeApp()
   const host = !remote
-    ? native
+    ? isNativeApp()
       ? hostLabel({ appVersion: getLocalJeanVersion() })
       : formatJeanVersionLabel(getLocalJeanVersion())
     : probe.data
       ? hostLabel(probe.data)
-      : probe.isError
-        ? 'Unreachable'
-        : 'Checking…'
-  const HostIcon =
-    probe.data?.serverVersion || (!remote && !native) ? Server : Laptop
-  const noToken = remote && !entry.connection?.token
+      : null
+  const warnings = serverWarnings(entry, probe)
+  const warning = warnings[0]
+  const address = entry.url ? displayUrl(entry.url) : null
 
   return (
     <div
       data-testid={`sidebar-server-row-${entry.id}`}
       data-state={status}
       className={cn(
-        'group relative flex items-start gap-1 transition-colors duration-150',
+        'group relative flex items-center gap-1 transition-colors duration-150',
         SIDEBAR_ROW_SHAPE,
         selected ? SIDEBAR_ROW_SELECTED : ROW_IDLE
       )}
@@ -200,8 +225,11 @@ function SidebarServerRow({
         type="button"
         onClick={() => onOpen(entry.id)}
         aria-current={selected ? 'page' : undefined}
+        title={[entry.url, host, ...warnings.map(item => item.message)]
+          .filter(Boolean)
+          .join('\n')}
         className={cn(
-          'flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-2 text-left',
+          'flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-1.5 text-left',
           SIDEBAR_PROJECT_ROW_PADDING
         )}
       >
@@ -222,33 +250,35 @@ function SidebarServerRow({
             >
               {entry.name}
             </span>
-            {active && (
-              <span className="shrink-0 text-[11px] text-muted-foreground">
-                This window
+            {(windowState === 'this-window' || windowState === 'show') && (
+              <span
+                className="shrink-0 text-[11px] text-muted-foreground"
+                data-testid={`sidebar-server-window-${entry.id}`}
+              >
+                {windowState === 'show' ? 'Open' : 'This window'}
               </span>
             )}
           </span>
-          {entry.url && (
+          {warning ? (
             <span
-              className="truncate text-xs text-muted-foreground"
-              title={entry.url}
+              data-testid={`sidebar-server-warning-${entry.id}`}
+              data-kind={warning.kind}
+              className={cn(
+                'flex min-w-0 items-center gap-1 text-xs',
+                warning.kind === 'unreachable'
+                  ? 'text-destructive'
+                  : 'text-amber-600 dark:text-amber-400'
+              )}
             >
-              {displayUrl(entry.url)}
+              <TriangleAlert className="size-3 shrink-0" aria-hidden="true" />
+              <span className="truncate">{warning.label}</span>
+              {warnings.length > 1 && (
+                <span className="shrink-0">+{warnings.length - 1}</span>
+              )}
             </span>
-          )}
-          <span
-            className={cn(
-              'flex min-w-0 items-center gap-1 text-[11px]',
-              status === 'error' ? 'text-destructive' : 'text-muted-foreground'
-            )}
-          >
-            <HostIcon className="size-3 shrink-0" aria-hidden="true" />
-            <span className="truncate">{host}</span>
-          </span>
-          {noToken && (
-            <span className="flex items-center gap-1 text-[11px] text-primary">
-              <KeyRound className="size-3 shrink-0" aria-hidden="true" />
-              No access token
+          ) : (
+            <span className="truncate text-xs text-muted-foreground">
+              {address ?? host}
             </span>
           )}
         </span>
@@ -257,7 +287,7 @@ function SidebarServerRow({
         serverId={entry.id}
         name={entry.name}
         compact
-        className="mr-1 mt-2 shrink-0"
+        className="mr-1 shrink-0"
       />
     </div>
   )

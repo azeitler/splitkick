@@ -18,6 +18,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
+import { ATS_HTTP_WARNING, atsBlocksUrl } from '@/lib/ats'
 import { isNativeApp } from '@/lib/environment'
 import {
   LOCAL_CONNECTION_ID,
@@ -26,10 +27,16 @@ import {
 } from '@/lib/remote-connections'
 import { remoteInvoke } from '@/lib/remote-invoke'
 import {
+  checkRemoteVersionCompatibility,
   fetchRemoteServerInfo,
+  formatJeanVersionLabel,
+  getLocalJeanVersion,
+  isSsoProxyMessage,
+  type RemoteInstanceStyle,
   type RemoteServerInfo,
 } from '@/lib/remote-version'
 import { invoke, invokeLocalCore } from '@/lib/transport'
+import { compareVersions } from '@/lib/version-utils'
 
 export interface InstanceInfo {
   collectedAt: number
@@ -197,6 +204,100 @@ export function useInstanceInfo(entry: ServerEntry | undefined) {
   return { query, refresh }
 }
 
+const INSTANCE_STYLES_KEY = 'splitkick-server-instance-styles'
+
+function readInstanceStyles(): Record<string, RemoteInstanceStyle> {
+  try {
+    return JSON.parse(localStorage.getItem(INSTANCE_STYLES_KEY) ?? '{}') ?? {}
+  } catch {
+    return {}
+  }
+}
+
+function rememberInstanceStyle(
+  id: string,
+  style: RemoteInstanceStyle | null
+): void {
+  const { [id]: _previous, ...others } = readInstanceStyles()
+  try {
+    localStorage.setItem(
+      INSTANCE_STYLES_KEY,
+      JSON.stringify(style ? { ...others, [id]: style } : others)
+    )
+  } catch {
+    // Only a display cache: without storage the style comes from the probe.
+  }
+}
+
+/**
+ * The color, group and icon a server reported last. A server that is offline
+ * or still being checked keeps its place and look in the list.
+ */
+export function rememberedInstanceStyle(
+  id: string
+): RemoteInstanceStyle | null {
+  return readInstanceStyles()[id] ?? null
+}
+
+export interface ServerWarning {
+  kind: 'unreachable' | 'no-token' | 'version-mismatch'
+  /** Fits one line of the sidebar row. */
+  label: string
+  /** The full text: the row's tooltip and the notice in the detail view. */
+  message: string
+}
+
+/** What is wrong with a remote, worst first. Local has no warnings. */
+export function serverWarnings(
+  { connection }: ServerEntry,
+  probe: { data?: RemoteServerInfo; isError: boolean; error?: unknown }
+): ServerWarning[] {
+  if (!connection) return []
+  const warnings: ServerWarning[] = []
+  if (probe.isError) {
+    const message =
+      probe.error instanceof Error
+        ? probe.error.message
+        : String(probe.error ?? 'The server does not answer.')
+    warnings.push(
+      atsBlocksUrl(connection.url)
+        ? {
+            kind: 'unreachable',
+            label: 'HTTP blocked by macOS',
+            message: ATS_HTTP_WARNING,
+          }
+        : {
+            kind: 'unreachable',
+            label: isSsoProxyMessage(message)
+              ? 'Behind a login proxy'
+              : connection.token && message.includes('Invalid access token')
+                ? 'Access token rejected'
+                : 'Unreachable',
+            message,
+          }
+    )
+  }
+  if (!connection.token) {
+    warnings.push({
+      kind: 'no-token',
+      label: 'No access token',
+      message: 'No access token is saved for this server. Edit it to add one.',
+    })
+  }
+  const version = probe.isError ? null : probe.data?.appVersion
+  const check = checkRemoteVersionCompatibility(version)
+  if (version && !check.compatible) {
+    const age =
+      compareVersions(version, getLocalJeanVersion()) < 0 ? 'Older' : 'Newer'
+    warnings.push({
+      kind: 'version-mismatch',
+      label: `${age} app · ${formatJeanVersionLabel(version).slice(1)}`,
+      message: check.message,
+    })
+  }
+  return warnings
+}
+
 /**
  * Is a remote reachable, and which version does it run (`/api/auth`)?
  * Local needs no probe: it is the backend this app runs.
@@ -205,11 +306,12 @@ function serverProbeOptions(entry: ServerEntry | undefined) {
   const connection = entry?.connection ?? null
   return {
     queryKey: serverProbeKey(entry?.id ?? ''),
-    queryFn: () =>
-      fetchRemoteServerInfo(
-        (connection as RemoteConnection).url,
-        (connection as RemoteConnection).token
-      ),
+    queryFn: async () => {
+      const { id, url, token } = connection as RemoteConnection
+      const info = await fetchRemoteServerInfo(url, token)
+      rememberInstanceStyle(id, info.instance ?? null)
+      return info
+    },
     enabled: !!connection,
     staleTime: 60_000,
     retry: false,

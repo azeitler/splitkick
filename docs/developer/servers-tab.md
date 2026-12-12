@@ -54,8 +54,20 @@ The rows match the connection list of Splitkick Go (iOS). Color, icon and
 group come from `/api/auth` `instance` (#167, parsed by
 `parseInstanceStyle` in `src/lib/remote-version.ts`); a host without them
 gets a neutral tile with the first letter. Rows without a group come first
-(Local is always first), then one section per group. The icon is looked up
+(Local is always first), then one section per group. The last reported color,
+icon and group of each remote are kept in `localStorage`
+(`rememberedInstanceStyle`), so an offline server stays in its group. The icon is looked up
 by name in a lazy chunk, so the full Lucide set stays out of the main bundle.
+
+A row has two lines: the name, and the address (Local: the app version). When
+the server has a warning, the worst one takes the second line, with "+N" for
+more; the tooltip has the address, the version and the full text of every
+warning. `serverWarnings` (`src/lib/instance-info.ts`) is the one source for
+the list and for the notices in the detail view: unreachable (also token
+rejected, login proxy, HTTP blocked by macOS), no access token, and another
+app version. It uses only the `/api/auth` probe, never the full details.
+
+The nav shows the number of servers, Local included.
 
 ## Create, read, update, delete
 
@@ -71,11 +83,13 @@ The tab replaces the connection dialog on the desktop:
 
 ## Connect / Show
 
-Each sidebar row (icon) and the title bar (`ToolbarContent actions`) show:
+Each sidebar row (a bordered icon button) and the title bar (`ToolbarContent actions`) show:
 
 - nothing when this window shows the server;
 - **Show** when another window shows it (Local is the main window);
 - **Connect** when no window shows it: it opens the connection window.
+
+The row also says it next to the name: "This window" or "Open".
 
 The shell sends no event when a window closes, so the list of open windows
 (`list_connection_windows`) is read again on focus and every 3 s.

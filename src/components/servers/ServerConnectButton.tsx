@@ -105,7 +105,7 @@ export function ServerConnectButton({
       <TooltipTrigger asChild>
         <Button
           type="button"
-          variant={compact ? 'ghost' : 'outline'}
+          variant="outline"
           size={compact ? 'icon' : 'sm'}
           aria-label={compact ? `${label} ${name}` : undefined}
           disabled={busy}
@@ -113,7 +113,7 @@ export function ServerConnectButton({
             event.stopPropagation()
             void handleClick()
           }}
-          className={cn(compact && 'size-6', className)}
+          className={cn(compact && 'size-7', className)}
           data-testid={`server-connect-${serverId}`}
           data-action={action}
         >

@@ -5,6 +5,10 @@ import type * as InstanceInfoModule from '@/lib/instance-info'
 import type * as RemoteConnectionsModule from '@/lib/remote-connections'
 import { SidebarServersSection } from './SidebarServersSection'
 
+const LOCAL_VERSION = '1.7.0'
+
+vi.mock('@/lib/app-version', () => ({ FALLBACK_APP_VERSION: '1.7.0' }))
+
 const mocks = vi.hoisted(() => ({
   native: true,
   connections: [] as { id: string; name: string; url: string; token: string }[],
@@ -60,6 +64,7 @@ vi.mock('@/lib/servers-view', () => ({
 describe('SidebarServersSection', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(localStorage.getItem).mockReturnValue(null)
     mocks.native = true
     mocks.probeError = false
     mocks.probeData = {}
@@ -96,6 +101,10 @@ describe('SidebarServersSection', () => {
         'show'
       )
     )
+    expect(screen.getByTestId('sidebar-server-window-r2')).toHaveTextContent(
+      'Open'
+    )
+    expect(screen.queryByTestId('sidebar-server-window-r1')).toBeNull()
     await userEvent.click(screen.getByTestId('server-connect-r1'))
     expect(mocks.activateConnection).toHaveBeenCalledWith('r1')
     // The button does not also open the detail.
@@ -108,6 +117,9 @@ describe('SidebarServersSection', () => {
     expect(screen.getByTestId('sidebar-server-row-r1')).toHaveAttribute(
       'data-state',
       'error'
+    )
+    expect(screen.getByTestId('sidebar-server-warning-r1')).toHaveTextContent(
+      'Unreachable'
     )
   })
 
@@ -128,22 +140,55 @@ describe('SidebarServersSection', () => {
     expect(mocks.openAddServer).toHaveBeenCalled()
   })
 
-  it('shows the host kind and version, and a missing token', () => {
+  it('shows two lines: the name and the address, version in the tooltip', () => {
+    mocks.probeData = {
+      r1: { ok: true, appVersion: LOCAL_VERSION, serverVersion: '1.0.3' },
+    }
+    render(<SidebarServersSection />)
+    const row = screen.getByTestId('sidebar-server-row-r1')
+    expect(row.textContent).toBe('AAcme boxbox.example')
+    expect(within(row).getByText('Acme box').closest('button')).toHaveAttribute(
+      'title',
+      'https://box.example\nSplitkick server · 1.0.3'
+    )
+    expect(screen.queryByTestId('sidebar-server-warning-r1')).toBeNull()
+    expect(screen.getByTestId('sidebar-server-row-local')).toHaveTextContent(
+      `Splitkick app · ${LOCAL_VERSION}`
+    )
+  })
+
+  it('shows the worst warning in place of the address and counts the rest', () => {
     mocks.connections = [
       { id: 'r1', name: 'Acme box', url: 'https://box.example', token: 't' },
       { id: 'r2', name: 'Build box', url: 'https://build.example', token: '' },
     ]
     mocks.probeData = {
-      r1: { ok: true, appVersion: '1.6.6', serverVersion: '1.0.3' },
+      r1: { ok: true, appVersion: '1.0.0', serverVersion: null },
+      r2: { ok: true, appVersion: '99.0.0', serverVersion: null },
     }
     render(<SidebarServersSection />)
-    const server = screen.getByTestId('sidebar-server-row-r1')
-    expect(server).toHaveTextContent('box.example')
-    expect(server).toHaveTextContent('Splitkick server · 1.0.3')
-    const app = screen.getByTestId('sidebar-server-row-r2')
-    expect(app).toHaveTextContent('Splitkick app · 1.6.6')
-    expect(app).toHaveTextContent('No access token')
-    expect(server).not.toHaveTextContent('No access token')
+    const older = screen.getByTestId('sidebar-server-warning-r1')
+    expect(older).toHaveTextContent('Older app · 1.0.0')
+    const token = screen.getByTestId('sidebar-server-warning-r2')
+    expect(token).toHaveTextContent('No access token')
+    expect(token).toHaveTextContent('+1')
+    expect(token.closest('button')?.title).toContain('v99.0.0')
+    expect(screen.getByTestId('sidebar-server-row-r2')).not.toHaveTextContent(
+      'build.example'
+    )
+  })
+
+  it('keeps an offline server in its last known group', () => {
+    vi.mocked(localStorage.getItem).mockReturnValue(
+      JSON.stringify({ r1: { color: '#3B82F6', group: 'Office', icon: null } })
+    )
+    mocks.probeError = true
+    render(<SidebarServersSection />)
+    const groups = screen.getAllByTestId('sidebar-servers-group')
+    expect(groups).toHaveLength(2)
+    expect(groups[1]).toHaveTextContent('Office')
+    expect(groups[1]).toHaveTextContent('Acme box')
+    expect(groups[1]).toHaveTextContent('Unreachable')
   })
 
   it('groups servers by the instance group, ungrouped first', () => {
