@@ -7,6 +7,10 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-12
+
+Built on Jean 0.1.73.
+
 ### Added
 
 - **Video reports.** A report can be a video (mp4, m4v, mov or webm) and plays
@@ -4260,7 +4264,8 @@ Built on Jean 0.1.73.
     status now wins over a waiting status. It still does not hide a run that is
     in flight, scheduled, or crashed.
 
-[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.0...HEAD
+[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.1...HEAD
+[1.7.1]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.0...splitkick-v1.7.1
 [1.7.0]: https://github.com/azeitler/splitkick/compare/splitkick-v1.6.6...splitkick-v1.7.0
 [1.6.6]: https://github.com/azeitler/splitkick/compare/splitkick-v1.6.5...splitkick-v1.6.6
 [1.6.5]: https://github.com/azeitler/splitkick/compare/splitkick-v1.6.4...splitkick-v1.6.5
