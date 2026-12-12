@@ -24,6 +24,9 @@ on:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # The macOS runner has 7 GB, so Node stops at about 2 GB by default. The
+  # frontend build reached that in 1.7.1 and ran out of memory.
+  NODE_OPTIONS: --max-old-space-size=4096
   # The constant names keep the "latest release" download URLs stable, even
   # though every release has its own tag. The versioned DMG is uploaded too.
   DMG_NAME: Splitkick-aarch64.dmg
