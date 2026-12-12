@@ -61,6 +61,10 @@ impl Sandbox {
             // Debug builds overflow the default stack on some commands.
             .env("RUST_MIN_STACK", "33554432")
             .current_dir(self.home());
+        // Windows sockets do not start without it (os error 10106, #179).
+        if let Some(root) = std::env::var_os("SystemRoot") {
+            cmd.env("SystemRoot", root);
+        }
         cmd
     }
 
@@ -133,7 +137,10 @@ impl Server {
         let deadline = Instant::now() + Duration::from_secs(30);
         while Instant::now() < deadline {
             if let Some(status) = self.child.try_wait().unwrap() {
-                panic!("server exited with {status}; logs in {}", root.display());
+                // The folder is deleted with the sandbox, so show the log here.
+                let log = root.join(format!("server-{}.log", self.port));
+                let log = std::fs::read_to_string(log).unwrap_or_default();
+                panic!("server exited with {status}:\n{log}");
             }
             if let Ok(res) = reqwest::get(self.url("/readyz")).await {
                 if res.status().is_success() {
