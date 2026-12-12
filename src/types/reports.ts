@@ -6,6 +6,7 @@ export type ReportKind =
   | 'html'
   | 'pdf'
   | 'image'
+  | 'video'
   | 'folder'
   | 'url'
 

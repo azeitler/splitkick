@@ -25,6 +25,7 @@ pub enum ReportKind {
     Html,
     Pdf,
     Image,
+    Video,
     Folder,
     Url,
 }
@@ -33,14 +34,17 @@ impl ReportKind {
     pub fn parse(value: &str) -> Result<Self, String> {
         serde_json::from_value(serde_json::json!(value.trim().to_lowercase())).map_err(|_| {
             format!(
-                "Unknown report kind \"{value}\". Use one of: markdown, html, pdf, image, folder, url."
+                "Unknown report kind \"{value}\". Use one of: markdown, html, pdf, image, video, folder, url."
             )
         })
     }
 
     /// Kinds that hold exactly one file per version.
     pub fn is_single_file(self) -> bool {
-        matches!(self, Self::Markdown | Self::Html | Self::Pdf | Self::Image)
+        matches!(
+            self,
+            Self::Markdown | Self::Html | Self::Pdf | Self::Image | Self::Video
+        )
     }
 }
 

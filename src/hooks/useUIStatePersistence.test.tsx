@@ -278,6 +278,36 @@ describe('useUIStatePersistence — terminal restore on web refresh', () => {
     })
   })
 
+  it('restores and persists the grouping and sort of the Reports tab', async () => {
+    mockUseUIState.mockReturnValue({
+      data: buildUiState({ reports_group: 'folder', reports_sort: 'name' }),
+      isSuccess: true,
+    })
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    renderHook(() => useUIStatePersistence(), {
+      wrapper: createWrapper(queryClient),
+    })
+
+    await waitFor(() => {
+      expect(useUIStore.getState().uiStateInitialized).toBe(true)
+    })
+    expect(useUIStore.getState().reportsGroup).toBe('folder')
+    expect(useUIStore.getState().reportsSort).toBe('name')
+
+    useUIStore.getState().setReportsGroup('none')
+
+    await waitFor(() => {
+      expect(mockSaveUIState).toHaveBeenCalledWith(
+        expect.objectContaining({ reports_group: 'none', reports_sort: 'name' })
+      )
+    })
+  })
+
   it('restores the expanded pinned rows after a reload', async () => {
     mockUseUIState.mockReturnValue({
       data: buildUiState({ expanded_pinned_project_ids: ['project-1'] }),

@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   sessions: [] as Partial<Session>[],
   graphs: [] as { id: string; openRequests: number }[],
   reports: [] as { id: string; unread: boolean }[],
+  servers: [] as { id: string }[],
 }))
 
 vi.mock('./tab-meta', async importOriginal => ({
@@ -44,6 +45,9 @@ vi.mock('@/services/chat', () => ({
 }))
 vi.mock('@/services/graphs', () => ({
   useGraphs: () => ({ data: mocks.graphs }),
+}))
+vi.mock('@/lib/instance-info', () => ({
+  useServerEntries: () => mocks.servers,
 }))
 vi.mock('@/services/reports', () => ({
   useReports: () => ({ data: mocks.reports }),
@@ -79,6 +83,7 @@ describe('VerticalNav', () => {
     mocks.sessions = []
     mocks.graphs = []
     mocks.reports = []
+    mocks.servers = []
     useUIStore.setState({
       sidebarTab: 'projects',
       verticalNavCollapsed: false,
@@ -128,7 +133,7 @@ describe('VerticalNav', () => {
     ])
   })
 
-  it('counts unread reports in blue', () => {
+  it('counts all reports, in blue while one is unread', () => {
     mocks.reports = [
       { id: 'r1', unread: true },
       { id: 'r2', unread: false },
@@ -136,16 +141,27 @@ describe('VerticalNav', () => {
     ]
     renderNav()
     const count = screen.getByTestId('vertical-nav-count-reports')
-    expect(count).toHaveTextContent('2')
-    expect(item('reports')).toHaveAccessibleName(/2 unread/)
+    expect(count).toHaveTextContent('3')
+    expect(count).toHaveClass('text-blue-600')
+    expect(item('reports')).toHaveAccessibleName('Reports, 3 reports, 2 unread')
   })
 
-  it('shows no report count when all are read', () => {
+  it('counts read reports in grey', () => {
     mocks.reports = [{ id: 'r1', unread: false }]
     renderNav()
-    expect(
-      screen.queryByTestId('vertical-nav-count-reports')
-    ).not.toBeInTheDocument()
+    const count = screen.getByTestId('vertical-nav-count-reports')
+    expect(count).toHaveTextContent('1')
+    expect(count).not.toHaveClass('text-blue-600')
+    expect(item('reports')).toHaveAccessibleName('Reports, 1 report')
+  })
+
+  it('counts the servers, Local included', () => {
+    mocks.servers = [{ id: 'local' }, { id: 'r1' }]
+    renderNav()
+    expect(screen.getByTestId('vertical-nav-count-servers')).toHaveTextContent(
+      '2'
+    )
+    expect(item('servers')).toHaveAccessibleName('Servers, 2 servers')
   })
 
   it('gives Projects an open-folder icon', () => {

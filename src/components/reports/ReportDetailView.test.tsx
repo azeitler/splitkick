@@ -122,7 +122,13 @@ describe('ReportDetailView (#176)', () => {
 
   it('switches to an older version', async () => {
     render(<ReportDetailView reportId="r1" />)
+    // The list is in a popover: not on the page until asked for.
+    expect(screen.queryByTestId('report-versions')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByTestId('report-versions-trigger'))
     await userEvent.click(screen.getByTestId('report-version-1'))
+    await waitFor(() =>
+      expect(screen.queryByTestId('report-versions')).not.toBeInTheDocument()
+    )
     expect(screen.getByTestId('report-content')).toHaveAttribute(
       'data-version',
       '1'
@@ -151,7 +157,7 @@ describe('ReportDetailView (#176)', () => {
       sessionId: 's1',
     })
     expect(screen.getByTestId('report-source-deleted')).toHaveTextContent(
-      'Session deleted'
+      'deleted session'
     )
   })
 
@@ -169,10 +175,13 @@ describe('ReportDetailView (#176)', () => {
     mocks.local.value = true
   })
 
-  it('has no Compare for a single version', () => {
+  it('has no Compare and no version popover for a single version', () => {
     mocks.report = makeReport({ versions: makeReport().versions.slice(0, 1) })
     render(<ReportDetailView reportId="r1" />)
     expect(screen.queryByTestId('report-compare')).not.toBeInTheDocument()
+    expect(
+      screen.queryByTestId('report-versions-trigger')
+    ).not.toBeInTheDocument()
   })
 
   it('deletes after a confirm and closes the view', async () => {

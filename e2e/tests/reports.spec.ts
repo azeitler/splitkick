@@ -7,7 +7,7 @@ import {
 } from '../fixtures/mock-data'
 
 /**
- * Reports tab (#176): the vertical nav counts unread reports, the panel
+ * Reports tab (#176): the vertical nav counts all reports, the panel
  * groups them by project, and a report opens in the main area with its
  * versions. Sample data only.
  */
@@ -115,7 +115,7 @@ test('the Reports tab lists, groups and opens a report', async ({
   const tab = mockPage.getByTestId('vertical-nav-reports').first()
   await expect(tab).toBeVisible()
   await expect(mockPage.getByTestId('vertical-nav-count-reports')).toHaveText(
-    '1'
+    '2'
   )
 
   await tab.click()
@@ -131,6 +131,19 @@ test('the Reports tab lists, groups and opens a report', async ({
   )
   await shot(mockPage, 'reports-tab')
 
+  // One flat list by name: no headers, "Dashboard link" first.
+  const view = section.getByTestId('sidebar-reports-view')
+  const rows = section.getByTestId(/^sidebar-report-row-/)
+  await expect(rows.first()).toContainText('Weekly audit')
+  await view.click()
+  await mockPage.getByRole('menuitemradio', { name: 'None' }).click()
+  await mockPage.getByRole('menuitemradio', { name: 'Name' }).click()
+  await expect(view).toHaveText('All reports · Name')
+  await expect(rows.first()).toContainText('Dashboard link')
+  await mockPage.getByRole('menuitemradio', { name: 'Project' }).click()
+  await mockPage.keyboard.press('Escape')
+  await expect(mockPage.getByRole('menu')).toHaveCount(0)
+
   await row.click()
   const detail = mockPage.getByTestId('report-detail')
   await expect(
@@ -144,7 +157,8 @@ test('the Reports tab lists, groups and opens a report', async ({
   await expect(detail.getByTestId('report-source-deleted')).toBeVisible()
   await shot(mockPage, 'report-detail')
 
-  await detail.getByTestId('report-version-1').click()
+  await detail.getByTestId('report-versions-trigger').click()
+  await mockPage.getByTestId('report-version-1').click()
   await expect(detail.getByTestId('report-content')).toHaveAttribute(
     'data-version',
     '1'

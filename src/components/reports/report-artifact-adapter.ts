@@ -73,31 +73,3 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
-
-/** Group reports by project for the sidebar, in the order given (newest
- *  first). A report without a project, or whose project is gone, lands in
- *  the "No project" group, which always comes last. */
-export function groupReportsByProject<T extends Pick<Report, 'project_id'>>(
-  reports: T[],
-  projectName: (projectId: string) => string | undefined
-): { key: string; name: string; reports: T[] }[] {
-  const groups = new Map<string, { key: string; name: string; reports: T[] }>()
-  const none: T[] = []
-  for (const report of reports) {
-    const name = report.project_id ? projectName(report.project_id) : undefined
-    if (!report.project_id || !name) {
-      none.push(report)
-      continue
-    }
-    const group = groups.get(report.project_id) ?? {
-      key: report.project_id,
-      name,
-      reports: [],
-    }
-    group.reports.push(report)
-    groups.set(report.project_id, group)
-  }
-  const out = [...groups.values()]
-  if (none.length) out.push({ key: 'none', name: 'No project', reports: none })
-  return out
-}

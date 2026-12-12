@@ -33,7 +33,11 @@ const base = {
 describe('SidebarReportsSection (#176)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    useUIStore.setState({ activeReportId: null })
+    useUIStore.setState({
+      activeReportId: null,
+      reportsGroup: 'project',
+      reportsSort: 'updated',
+    })
   })
 
   it('shows an empty state', () => {
@@ -60,5 +64,26 @@ describe('SidebarReportsSection (#176)', () => {
     ).not.toBeInTheDocument()
     await userEvent.click(row)
     expect(mocks.openReportView).toHaveBeenCalledWith('r1')
+  })
+
+  it('switches to a flat list by name from the menu', async () => {
+    mocks.reports = [
+      { ...base, id: 'r1', title: 'Zebra', project_id: 'p1' },
+      { ...base, id: 'r2', title: 'Alpha', updated_at: 1 },
+    ]
+    render(<SidebarReportsSection />)
+    const menu = screen.getByTestId('sidebar-reports-view')
+    expect(menu).toHaveTextContent('By project · Last updated')
+    await userEvent.click(menu)
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'None' }))
+    // The menu stays open for the second pick.
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Name' }))
+
+    expect(menu).toHaveTextContent('All reports · Name')
+    expect(screen.queryByText('No project')).not.toBeInTheDocument()
+    const rows = screen.getAllByTestId(/^sidebar-report-row-/)
+    expect(rows[0]).toHaveTextContent('Alpha')
+    // Without a project header, the row names its project.
+    expect(rows[1]).toHaveTextContent(/Zebra.*Acme/)
   })
 })

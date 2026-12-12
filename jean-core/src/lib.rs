@@ -3389,6 +3389,15 @@ pub struct UIState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived_sort: Option<String>,
 
+    /// The Reports tab's grouping (`none`, `folder`, `project`). Absent means
+    /// by project. Kept as a string so the frontend owns the set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reports_group: Option<String>,
+
+    /// The Reports tab's sort (`updated`, `name`). Absent means last updated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reports_sort: Option<String>,
+
     /// Favorited projects shown first in the GitHub Dashboard
     #[serde(default)]
     pub github_dashboard_favorite_project_ids: Vec<String>,
@@ -3567,6 +3576,8 @@ impl Default for UIState {
             mobile_active_tab: None,
             sidebar_tab: None,
             archived_sort: None,
+            reports_group: None,
+            reports_sort: None,
             github_dashboard_favorite_project_ids: Vec::new(),
             last_opened_per_project: std::collections::HashMap::new(),
             seen_failed_workflow_run_ids: Vec::new(),
@@ -5249,6 +5260,23 @@ mod starred_sessions_tests {
         assert!(old.archived_sort.is_none());
         let rewritten = serde_json::to_string(&old).unwrap();
         assert!(!rewritten.contains("archived_sort"));
+    }
+
+    #[test]
+    fn the_reports_view_round_trips_and_writes_no_key_by_default() {
+        let by_folder = UIState {
+            reports_group: Some("folder".to_string()),
+            reports_sort: Some("name".to_string()),
+            ..UIState::default()
+        };
+        let json = serde_json::to_string(&by_folder).unwrap();
+        let parsed: UIState = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.reports_group.as_deref(), Some("folder"));
+        assert_eq!(parsed.reports_sort.as_deref(), Some("name"));
+
+        let old: UIState = serde_json::from_str("{}").unwrap();
+        let rewritten = serde_json::to_string(&old).unwrap();
+        assert!(!rewritten.contains("reports_"));
     }
 
     #[test]

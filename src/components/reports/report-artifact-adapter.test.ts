@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import type { Report } from '@/types/reports'
 import {
   formatBytes,
-  groupReportsByProject,
   reportFileAsArtifact,
   reportFileNames,
   reportFilePath,
@@ -56,23 +55,6 @@ describe('report-artifact-adapter (#176)', () => {
     expect(artifact.versions?.[1]?.change).toBe('Added a chart')
     // A file that only exists in v2 has one version.
     expect(reportFileAsArtifact(report, 'img/a.png').versions).toHaveLength(1)
-  })
-
-  it('groups by project and puts reports without one last', () => {
-    const names: Record<string, string> = { p1: 'Acme' }
-    const groups = groupReportsByProject(
-      [
-        { id: 'a', project_id: undefined },
-        { id: 'b', project_id: 'p1' },
-        { id: 'c', project_id: 'gone' },
-        { id: 'd', project_id: 'p1' },
-      ],
-      id => names[id]
-    )
-    expect(groups.map(g => [g.name, g.reports.map(r => r.id)])).toEqual([
-      ['Acme', ['b', 'd']],
-      ['No project', ['a', 'c']],
-    ])
   })
 
   it('formats sizes', () => {

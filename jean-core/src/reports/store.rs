@@ -96,7 +96,7 @@ impl Payload {
                 let name = items.first().map(|i| i.name.as_str()).unwrap_or("");
                 kind_from_name(name).ok_or_else(|| {
                     format!(
-                        "Cannot tell the report kind from \"{name}\". Pass kind: markdown, html, pdf, image or folder."
+                        "Cannot tell the report kind from \"{name}\". Pass kind: markdown, html, pdf, image, video or folder."
                     )
                 })
             }
@@ -132,6 +132,7 @@ fn kind_name(kind: ReportKind) -> &'static str {
         ReportKind::Html => "html",
         ReportKind::Pdf => "pdf",
         ReportKind::Image => "image",
+        ReportKind::Video => "video",
         ReportKind::Folder => "folder",
         ReportKind::Url => "url",
     }
@@ -147,6 +148,7 @@ fn kind_from_name(name: &str) -> Option<ReportKind> {
         "html" | "htm" => Some(ReportKind::Html),
         "pdf" => Some(ReportKind::Pdf),
         "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "avif" | "bmp" => Some(ReportKind::Image),
+        "mp4" | "m4v" | "mov" | "webm" => Some(ReportKind::Video),
         _ => None,
     }
 }
@@ -917,6 +919,7 @@ mod tests {
         let work = tempfile::tempdir().unwrap();
         fs::write(work.path().join("r.html"), "<b>x</b>").unwrap();
         fs::write(work.path().join("r.pdf"), "%PDF").unwrap();
+        fs::write(work.path().join("demo.MP4"), "x").unwrap();
         fs::write(work.path().join("data.bin"), "x").unwrap();
         let root = tempfile::tempdir().unwrap();
         let r = create(
@@ -926,6 +929,13 @@ mod tests {
         )
         .unwrap();
         assert_eq!(r.kind, ReportKind::Html);
+        let video = create(
+            root.path(),
+            new_report("V"),
+            collect(&input_files(work.path(), &["demo.MP4"])).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(video.kind, ReportKind::Video);
         let err = create(
             root.path(),
             new_report("B"),

@@ -6,6 +6,8 @@ import type {
   MobileHomeSegment,
   MobileProjectSegment,
   MobileTab,
+  ReportsGroup,
+  ReportsSort,
   SidebarTab,
 } from '@/types/ui-state'
 import type { CliType } from '@/lib/cli-update'
@@ -312,6 +314,9 @@ interface UIState {
   verticalNavCollapsed: boolean
   /** The Archived page's sort. Persisted. */
   archivedSort: ArchivedSort
+  /** The Reports tab's grouping and sort. Persisted. */
+  reportsGroup: ReportsGroup
+  reportsSort: ReportsSort
   /** Which list the phone's Home tab shows below Continue. Not persisted:
    *  kept while switching tabs, which unmount, and reset on reload. */
   mobileHomeSegment: MobileHomeSegment
@@ -485,6 +490,8 @@ interface UIState {
   setSidebarTab: (tab: SidebarTab) => void
   setVerticalNavCollapsed: (collapsed: boolean) => void
   setArchivedSort: (sort: ArchivedSort) => void
+  setReportsGroup: (group: ReportsGroup) => void
+  setReportsSort: (sort: ReportsSort) => void
   setMobileHomeSegment: (segment: MobileHomeSegment) => void
   setMobileProjectSegment: (segment: MobileProjectSegment) => void
   setSessionPrimarySurface: (
@@ -621,6 +628,8 @@ export const useUIStore = create<UIState>()(
       sidebarTab: 'projects',
       verticalNavCollapsed: false,
       archivedSort: 'archived',
+      reportsGroup: 'project',
+      reportsSort: 'updated',
       mobileHomeSegment: 'sessions',
       mobileProjectSegment: 'worktrees',
       sessionChatModalWorktreeId: null,
@@ -1595,6 +1604,21 @@ export const useUIStore = create<UIState>()(
             state.archivedSort === sort ? state : { archivedSort: sort },
           undefined,
           'setArchivedSort'
+        ),
+
+      setReportsGroup: (group: ReportsGroup) =>
+        set(
+          state =>
+            state.reportsGroup === group ? state : { reportsGroup: group },
+          undefined,
+          'setReportsGroup'
+        ),
+
+      setReportsSort: (sort: ReportsSort) =>
+        set(
+          state => (state.reportsSort === sort ? state : { reportsSort: sort }),
+          undefined,
+          'setReportsSort'
         ),
 
       setMobileHomeSegment: (segment: MobileHomeSegment) =>

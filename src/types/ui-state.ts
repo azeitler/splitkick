@@ -70,6 +70,23 @@ export function isArchivedSort(value: unknown): value is ArchivedSort {
   return value === 'archived' || value === 'name' || value === 'project'
 }
 
+/** How the Reports tab groups its rows: not at all, by the sidebar folder of
+ *  the report's project, or by project. */
+export type ReportsGroup = 'none' | 'folder' | 'project'
+
+/** Narrow a persisted value, which may predate a group or be hand-edited. */
+export function isReportsGroup(value: unknown): value is ReportsGroup {
+  return value === 'none' || value === 'folder' || value === 'project'
+}
+
+/** How the Reports tab orders its rows and groups. */
+export type ReportsSort = 'updated' | 'name'
+
+/** Narrow a persisted value, which may predate a sort or be hand-edited. */
+export function isReportsSort(value: unknown): value is ReportsSort {
+  return value === 'updated' || value === 'name'
+}
+
 export interface StarredSessionEntry {
   project_id: string
   worktree_id: string
@@ -172,6 +189,10 @@ export interface UIState {
   sidebar_tab?: SidebarTab | null
   /** The Archived page's sort; absent means last archived */
   archived_sort?: ArchivedSort | null
+  /** The Reports tab's grouping; absent means by project */
+  reports_group?: ReportsGroup | null
+  /** The Reports tab's sort; absent means last updated */
+  reports_sort?: ReportsSort | null
   /** Left sidebar width in pixels, defaults to 250 */
   left_sidebar_size?: number
   /** Left sidebar visibility, defaults to false */
@@ -295,6 +316,8 @@ export const defaultUIState: UIState = {
   mobile_active_tab: null,
   sidebar_tab: null,
   archived_sort: null,
+  reports_group: null,
+  reports_sort: null,
   left_sidebar_size: 250,
   left_sidebar_visible: false,
   file_browser_size: 280,

@@ -7,7 +7,29 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- **Video reports.** A report can be a video (mp4, m4v, mov or webm) and plays
+  in the Reports tab. (#176)
+
+- **Group and sort the Reports tab.** A menu above the list groups reports by
+  project or by the folder of their project, or shows one flat list, sorted by
+  last update or by name. The choice is kept. (#176)
+
+### Changed
+
+- **Servers and Reports show a count in the navigation.** Servers counts all
+  servers with Local. Reports counts all reports, and the count is blue while
+  one is unread; before, only unread reports were counted.
+
+- **Report versions are in a popover.** The version button above the content
+  opens the list, and the content uses the full width. The source sessions
+  moved to the line below the title. (#176)
+
 ### Fixed
+
+- **PDF reports show in the desktop app.** The app's content policy blocked
+  the PDF frame. PDF reports now also show in Web Access. (#176)
 
 - **A wrong access token says so in Web Access.** With a wrong token in the
   link, the page could say that no token was provided: the app removed the

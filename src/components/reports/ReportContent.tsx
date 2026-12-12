@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Markdown } from '@/components/ui/markdown'
 import { SandboxedHtmlFrame } from '@/components/artifact-preview/ArtifactPreview'
 import { openArtifact } from '@/components/artifacts/open-artifact'
-import { isLocalBackend } from '@/lib/environment'
+import { useIsMobile } from '@/hooks/use-mobile'
 import { convertFileSrc, invoke } from '@/lib/transport'
 import { useUIStore } from '@/store/ui-store'
 import type { Report, ReportVersion } from '@/types/reports'
@@ -53,7 +53,7 @@ function useFileContent(path: string | null, mode: 'text' | 'image'): Loaded {
   return loaded
 }
 
-function Status({ loaded }: { loaded: Loaded }) {
+function Status({ loaded }: { loaded: Loaded | LoadedBlob }) {
   if (loaded.state === 'loading') {
     return (
       <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
@@ -82,8 +82,8 @@ function openInViewer(path: string, label: string) {
 
 /**
  * The content of one report version. Markdown renders, HTML runs in the
- * sandboxed frame (#76), images show, a PDF shows in the native app (a
- * download link elsewhere), a folder lists its files, a link opens.
+ * sandboxed frame (#76), images show, a PDF shows in a frame (a button on a
+ * phone), a video plays, a folder lists its files, a link opens.
  */
 export function ReportContent({
   report,
@@ -105,6 +105,8 @@ export function ReportContent({
       return <ImageContent path={path} title={report.title} />
     case 'pdf':
       return path ? <PdfContent path={path} title={report.title} /> : null
+    case 'video':
+      return path ? <VideoContent path={path} title={report.title} /> : null
     case 'url':
       return (
         <div
@@ -135,9 +137,16 @@ export function ReportContent({
                 <button
                   type="button"
                   className="flex w-full items-center gap-2 rounded-md px-3 py-1.5 text-left text-sm hover:bg-accent/50"
-                  onClick={() =>
-                    openInViewer(filePath, `v${version.version} · ${f.name}`)
-                  }
+                  onClick={() => {
+                    // The file viewer has no PDF and no video.
+                    if (blobMime(f.name)) {
+                      openArtifact({ target: filePath, title: f.name }, null, {
+                        system: true,
+                      })
+                    } else {
+                      openInViewer(filePath, `v${version.version} · ${f.name}`)
+                    }
+                  }}
                 >
                   <FileText className="size-3.5 shrink-0 text-muted-foreground" />
                   <span className="min-w-0 flex-1 truncate">{f.name}</span>
@@ -200,31 +209,130 @@ function ImageContent({ path, title }: { path: string | null; title: string }) {
   )
 }
 
+/** MIME type of a file the app shows through a blob URL, or null. */
+function blobMime(name: string): string | null {
+  switch (name.slice(name.lastIndexOf('.') + 1).toLowerCase()) {
+    case 'pdf':
+      return 'application/pdf'
+    case 'mp4':
+    case 'm4v':
+      return 'video/mp4'
+    case 'mov':
+      return 'video/quicktime'
+    case 'webm':
+      return 'video/webm'
+    default:
+      return null
+  }
+}
+
+type LoadedBlob =
+  | { state: 'loading' }
+  | { state: 'ready'; url: string }
+  | { state: 'error'; message: string }
+
+/**
+ * A file of the report as a `blob:` URL, for PDF and video. The app's CSP
+ * allows `blob:` in frames and media, not `asset:`: Markdown renders raw
+ * HTML, so an allowed `asset:` frame could load any file of the app data.
+ * Only the app's own code can make a blob URL. The type is set here, so the
+ * blob never runs as HTML.
+ */
+function useFileBlobUrl(path: string, mime: string): LoadedBlob {
+  const [loaded, setLoaded] = useState<LoadedBlob>({ state: 'loading' })
+  useEffect(() => {
+    const controller = new AbortController()
+    let url: string | null = null
+    setLoaded({ state: 'loading' })
+    fetch(convertFileSrc(path), { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        const bytes = await response.arrayBuffer()
+        if (controller.signal.aborted) return
+        url = URL.createObjectURL(new Blob([bytes], { type: mime }))
+        setLoaded({ state: 'ready', url })
+      })
+      .catch(error => {
+        if (controller.signal.aborted) return
+        setLoaded({ state: 'error', message: String(error) })
+      })
+    return () => {
+      controller.abort()
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [path, mime])
+  return loaded
+}
+
+function OpenOutsideButton({
+  path,
+  title,
+  label,
+}: {
+  path: string
+  title: string
+  label: string
+}) {
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      onClick={() =>
+        openArtifact({ target: path, title }, null, { system: true })
+      }
+    >
+      <ExternalLink className="size-3.5" aria-hidden="true" />
+      {label}
+    </Button>
+  )
+}
+
 function PdfContent({ path, title }: { path: string; title: string }) {
-  // The native app's asset protocol serves app data (`$APPDATA/**`), and its
-  // web view renders PDFs. Elsewhere, open it outside Splitkick.
-  if (isLocalBackend()) {
+  // Phone browsers show only the first page of a PDF in a frame.
+  const isMobile = useIsMobile()
+  return isMobile ? (
+    <div className="p-4">
+      <OpenOutsideButton path={path} title={title} label="Open PDF" />
+    </div>
+  ) : (
+    <PdfFrame path={path} title={title} />
+  )
+}
+
+function PdfFrame({ path, title }: { path: string; title: string }) {
+  const loaded = useFileBlobUrl(path, 'application/pdf')
+  if (loaded.state !== 'ready') return <Status loaded={loaded} />
+  return (
+    <iframe
+      src={loaded.url}
+      title={title}
+      className="block h-[75vh] w-full border-0"
+      data-testid="report-content-pdf"
+    />
+  )
+}
+
+function VideoContent({ path, title }: { path: string; title: string }) {
+  const loaded = useFileBlobUrl(path, blobMime(path) ?? 'video/mp4')
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  if (loaded.state !== 'ready') return <Status loaded={loaded} />
+  if (failedUrl === loaded.url) {
     return (
-      <iframe
-        src={convertFileSrc(path)}
-        title={title}
-        className="h-[75vh] w-full border-0"
-        data-testid="report-content-pdf"
-      />
+      <div className="flex flex-col items-start gap-2 p-4 text-sm text-muted-foreground">
+        This video format cannot play here.
+        <OpenOutsideButton path={path} title={title} label="Open video" />
+      </div>
     )
   }
   return (
-    <div className="p-4">
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() =>
-          openArtifact({ target: path, title }, null, { system: true })
-        }
-      >
-        <ExternalLink className="size-3.5" aria-hidden="true" />
-        Open PDF
-      </Button>
-    </div>
+    <video
+      src={loaded.url}
+      title={title}
+      controls
+      playsInline
+      onError={() => setFailedUrl(loaded.url)}
+      className="block max-h-[75vh] w-full bg-black"
+      data-testid="report-content-video"
+    />
   )
 }

@@ -16,6 +16,7 @@ import { useCanvasStoreState } from '@/components/chat/hooks/useCanvasStoreState
 import { useAgents } from '@/services/agents'
 import { useGraphs } from '@/services/graphs'
 import { useAllSessions } from '@/services/chat'
+import { useServerEntries } from '@/lib/instance-info'
 import { useReports } from '@/services/reports'
 import { useSchedules } from '@/services/schedules'
 import { useUIStore } from '@/store/ui-store'
@@ -55,9 +56,9 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 /**
  * Counts for the nav: the tab strip's counts (starred, To-Do), and totals for
- * Agents and Graphs. The total of agents / graphs always shows; what needs
- * the user turns the count blue and goes into its text: an agent that waits
- * for an answer, an open graph request. The agent status is the one the
+ * Agents, Graphs, Reports and Servers. The total always shows; what needs the
+ * user turns the count blue and goes into its text: an agent that waits for an
+ * answer, an open graph request, an unread report. The agent status is the one the
  * Agents tab shows (`agentActivity`).
  */
 function useNavCounts(): {
@@ -74,6 +75,8 @@ function useNavCounts(): {
   ).length
   const archivedCount = useArchivedCount()
   const { data: reports } = useReports()
+  const reportCount = reports?.length ?? 0
+  const serverCount = useServerEntries().length
   const unreadReports = (reports ?? []).filter(report => report.unread).length
   const hasAgents = (agents?.length ?? 0) > 0
   const { data: allSessions } = useAllSessions(hasAgents)
@@ -96,7 +99,8 @@ function useNavCounts(): {
       graphs: graphCount,
       scheduled: activeSchedules,
       archived: archivedCount,
-      reports: unreadReports,
+      reports: reportCount,
+      servers: serverCount,
     },
     texts: {
       agents: [plural(agentCount, 'agent'), agentDetail]
@@ -110,7 +114,13 @@ function useNavCounts(): {
         .join(', '),
       scheduled: `${activeSchedules} active`,
       archived: `${archivedCount} archived`,
-      reports: `${unreadReports} unread`,
+      reports: [
+        plural(reportCount, 'report'),
+        unreadReports > 0 ? `${unreadReports} unread` : null,
+      ]
+        .filter(Boolean)
+        .join(', '),
+      servers: plural(serverCount, 'server'),
     },
     attention: {
       todo: true,

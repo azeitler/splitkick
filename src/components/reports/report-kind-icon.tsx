@@ -2,6 +2,7 @@ import {
   FileCode,
   FileImage,
   FileText,
+  FileVideo,
   FolderOpen,
   Link,
   type LucideIcon,
@@ -14,6 +15,7 @@ export const REPORT_KIND_ICON: Record<ReportKind, LucideIcon> = {
   html: FileCode,
   pdf: FileText,
   image: FileImage,
+  video: FileVideo,
   folder: FolderOpen,
   url: Link,
 }
@@ -23,6 +25,7 @@ export const REPORT_KIND_LABEL: Record<ReportKind, string> = {
   html: 'HTML',
   pdf: 'PDF',
   image: 'Image',
+  video: 'Video',
   folder: 'Folder',
   url: 'Link',
 }

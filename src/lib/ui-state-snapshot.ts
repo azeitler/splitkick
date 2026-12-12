@@ -152,6 +152,8 @@ export function getCurrentUIState(): UIState {
     sidebarTab,
     verticalNavCollapsed,
     archivedSort,
+    reportsGroup,
+    reportsSort,
   } = useUIStore.getState()
   const {
     terminals,
@@ -228,6 +230,8 @@ export function getCurrentUIState(): UIState {
     sidebar_tab: sidebarTab,
     vertical_nav_collapsed: verticalNavCollapsed,
     archived_sort: archivedSort,
+    reports_group: reportsGroup,
+    reports_sort: reportsSort,
     left_sidebar_size: leftSidebarSize,
     left_sidebar_visible: leftSidebarVisible,
     file_browser_size: fileBrowserSize,

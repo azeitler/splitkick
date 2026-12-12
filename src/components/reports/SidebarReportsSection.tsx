@@ -15,25 +15,32 @@ import {
   SIDEBAR_ROW_SELECTED,
   SIDEBAR_ROW_SHAPE,
 } from '@/components/projects/sidebar-row-styles'
-import { groupReportsByProject } from './report-artifact-adapter'
+import { groupReports } from './report-groups'
 import { REPORT_KIND_ICON } from './report-kind-icon'
+import { ReportsViewMenu } from './ReportsViewMenu'
 
 /**
- * The sidebar's Reports tab (#176): every report, grouped by project
- * (last changed first), with a dot on unread ones. A click opens the report
- * in the main area.
+ * The sidebar's Reports tab (#176): every report, with a dot on unread ones.
+ * The menu at the top picks the grouping (none, folder, project) and the sort
+ * (last updated, name). A click opens the report in the main area.
  */
 export function SidebarReportsSection() {
   const activeReportId = useUIStore(state => state.activeReportId)
+  const group = useUIStore(state => state.reportsGroup)
+  const sort = useUIStore(state => state.reportsSort)
   const isMobile = useIsMobile()
   const now = useNow()
   const { data: reports = [] } = useReports()
   const { data: projects } = useProjects()
 
-  const groups = useMemo(() => {
-    const names = new Map((projects ?? []).map(p => [p.id, p.name]))
-    return groupReportsByProject(reports, id => names.get(id))
-  }, [reports, projects])
+  const groups = useMemo(
+    () => groupReports(reports, projects ?? [], group, sort),
+    [reports, projects, group, sort]
+  )
+  const projectNames = useMemo(
+    () => new Map((projects ?? []).map(p => [p.id, p.name])),
+    [projects]
+  )
 
   const handleOpen = useCallback(
     (reportId: string) => {
@@ -55,16 +62,28 @@ export function SidebarReportsSection() {
   }
 
   return (
-    <div className="py-1" data-testid="sidebar-reports-section">
-      {groups.map(group => (
-        <div key={group.key} data-testid={`sidebar-reports-group-${group.key}`}>
-          <div className="truncate px-4 pb-0.5 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground/70">
-            {group.name}
-          </div>
-          {group.reports.map(report => (
+    <div className="pb-1" data-testid="sidebar-reports-section">
+      <ReportsViewMenu />
+      {groups.map(({ key, name, reports: rows }) => (
+        <div key={key} data-testid={`sidebar-reports-group-${key}`}>
+          {name && (
+            <div
+              title={name}
+              className="truncate px-4 pb-0.5 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground/70"
+            >
+              {name}
+            </div>
+          )}
+          {rows.map(report => (
             <SidebarReportRow
               key={report.id}
               report={report}
+              // The group header already names it.
+              projectName={
+                group === 'project' || !report.project_id
+                  ? undefined
+                  : projectNames.get(report.project_id)
+              }
               now={now}
               selected={report.id === activeReportId}
               onOpen={handleOpen}
@@ -78,11 +97,13 @@ export function SidebarReportsSection() {
 
 function SidebarReportRow({
   report,
+  projectName,
   now,
   selected,
   onOpen,
 }: {
   report: Report
+  projectName: string | undefined
   now: number
   selected: boolean
   onOpen: (reportId: string) => void
@@ -117,6 +138,7 @@ function SidebarReportRow({
         </span>
         <span className="truncate text-[11px] text-muted-foreground">
           v{latest} · {formatRelativeTime(report.updated_at, now)}
+          {projectName && ` · ${projectName}`}
         </span>
       </span>
       {report.unread && (

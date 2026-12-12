@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { useQueryClient } from '@tanstack/react-query'
 import {
+  ChevronDown,
   ChevronLeft,
   Download,
   FileChartColumn,
@@ -13,6 +14,11 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { confirmAction } from '@/components/ui/confirm-dialog'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
 import {
   ToolbarContent,
   useHasWindowToolbar,
@@ -58,7 +64,7 @@ function exportName(report: Report, version: ReportVersion): string {
 
 /**
  * One report in the main area (#176), opened from the sidebar's Reports tab:
- * the content of the picked version, the version list with Compare, the
+ * the content of the picked version, the version popover, Compare, the
  * sessions that wrote it, and Reveal, Export and Delete. Opening it marks the
  * report read.
  */
@@ -204,14 +210,12 @@ export function ReportDetailView({ reportId }: { reportId: string }) {
             {report.note && (
               <p className="text-sm text-muted-foreground">{report.note}</p>
             )}
-            <p
-              className="text-xs text-muted-foreground"
-              title={formatMessageTimestamp(report.updated_at)}
-            >
+            <p className="text-xs text-muted-foreground">
               {report.versions.length} version
               {report.versions.length === 1 ? '' : 's'} · updated{' '}
               {formatRelativeTime(report.updated_at, now)} (
               {formatMessageTimestamp(report.updated_at, now)})
+              <SourceLinks sources={report.sources ?? []} />
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -274,33 +278,30 @@ export function ReportDetailView({ reportId }: { reportId: string }) {
           </div>
         </section>
 
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_16rem]">
-          <section
-            className="min-w-0 overflow-hidden rounded-lg border"
-            data-testid="report-content"
-            data-version={version.version}
-          >
-            <div className="flex items-center gap-2 border-b px-3 py-1.5 text-xs text-muted-foreground">
+        <section
+          className="min-w-0 overflow-hidden rounded-lg border"
+          data-testid="report-content"
+          data-version={version.version}
+        >
+          <div className="flex items-center gap-2 border-b px-3 py-1.5 text-xs text-muted-foreground">
+            {report.versions.length > 1 ? (
+              <VersionPicker
+                report={report}
+                current={version.version}
+                now={now}
+                onPick={setPicked}
+              />
+            ) : (
               <span className="font-medium text-foreground">
                 v{version.version}
               </span>
-              {version.change && (
-                <span className="min-w-0 truncate">{version.change}</span>
-              )}
-            </div>
-            <ReportContent report={report} version={version} />
-          </section>
-
-          <aside className="flex flex-col gap-4">
-            <VersionList
-              report={report}
-              current={version.version}
-              now={now}
-              onPick={setPicked}
-            />
-            <SourceList sources={report.sources ?? []} />
-          </aside>
-        </div>
+            )}
+            {version.change && (
+              <span className="min-w-0 truncate">{version.change}</span>
+            )}
+          </div>
+          <ReportContent report={report} version={version} />
+        </section>
       </div>
 
       {compareFile && (
@@ -316,7 +317,8 @@ export function ReportDetailView({ reportId }: { reportId: string }) {
   )
 }
 
-function VersionList({
+/** The shown version as a button; its popover lists every version. */
+function VersionPicker({
   report,
   current,
   now,
@@ -327,79 +329,95 @@ function VersionList({
   now: number
   onPick: (version: number) => void
 }) {
+  const [open, setOpen] = useState(false)
   return (
-    <div className="flex flex-col gap-1" data-testid="report-versions">
-      <h2 className="px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        Versions
-      </h2>
-      {[...report.versions].reverse().map(v => (
-        <button
-          key={v.version}
-          type="button"
-          onClick={() => onPick(v.version)}
-          aria-current={v.version === current ? 'true' : undefined}
-          data-testid={`report-version-${v.version}`}
-          title={formatMessageTimestamp(v.created_at)}
-          className={cn(
-            'flex flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
-            v.version === current
-              ? 'bg-foreground/10 text-foreground'
-              : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'
-          )}
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-6 shrink-0 gap-1 px-2 text-xs"
+          aria-label={`Version ${current} of ${report.versions.length}, show all versions`}
+          data-testid="report-versions-trigger"
         >
-          <span className="flex items-center gap-1.5">
-            <span className="font-medium">v{v.version}</span>
-            <span className="text-xs">
-              {formatRelativeTime(v.created_at, now)}
-            </span>
-            {report.kind !== 'url' && (
-              <span className="ml-auto text-xs">
-                {formatBytes(versionSize(v))}
-              </span>
+          v{current}
+          <ChevronDown className="size-3" aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="flex max-h-80 w-72 flex-col gap-0.5 overflow-y-auto p-1"
+        data-testid="report-versions"
+      >
+        {[...report.versions].reverse().map(v => (
+          <button
+            key={v.version}
+            type="button"
+            onClick={() => {
+              onPick(v.version)
+              setOpen(false)
+            }}
+            aria-current={v.version === current ? 'true' : undefined}
+            data-testid={`report-version-${v.version}`}
+            title={formatMessageTimestamp(v.created_at)}
+            className={cn(
+              'flex shrink-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors',
+              v.version === current
+                ? 'bg-foreground/10 text-foreground'
+                : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'
             )}
-          </span>
-          {v.change && <span className="line-clamp-2 text-xs">{v.change}</span>}
-        </button>
-      ))}
-    </div>
+          >
+            <span className="flex items-center gap-1.5">
+              <span className="font-medium">v{v.version}</span>
+              <span className="text-xs">
+                {formatRelativeTime(v.created_at, now)}
+              </span>
+              {report.kind !== 'url' && (
+                <span className="ml-auto text-xs">
+                  {formatBytes(versionSize(v))}
+                </span>
+              )}
+            </span>
+            {v.change && (
+              <span className="line-clamp-2 text-xs">{v.change}</span>
+            )}
+          </button>
+        ))}
+      </PopoverContent>
+    </Popover>
   )
 }
 
-function SourceList({ sources }: { sources: ReportSource[] }) {
+/** "· from Audit run, deleted session", at the end of the info line. */
+function SourceLinks({ sources }: { sources: ReportSource[] }) {
   if (sources.length === 0) return null
   return (
-    <div className="flex flex-col gap-1" data-testid="report-sources">
-      <h2 className="px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        Source sessions
-      </h2>
-      {sources.map(source =>
-        source.alive && source.project_id && source.worktree_id ? (
-          <button
-            key={source.session_id}
-            type="button"
-            className="truncate rounded-md px-2 py-1 text-left text-sm text-primary hover:bg-accent/50"
-            data-testid="report-source-open"
-            onClick={() =>
-              navigateToSession({
-                projectId: source.project_id as string,
-                worktreeId: source.worktree_id as string,
-                sessionId: source.session_id,
-              })
-            }
-          >
-            {source.name ?? 'Session'}
-          </button>
-        ) : (
-          <span
-            key={source.session_id}
-            className="px-2 py-1 text-sm text-muted-foreground"
-            data-testid="report-source-deleted"
-          >
-            Session deleted
-          </span>
-        )
-      )}
-    </div>
+    <span data-testid="report-sources">
+      {' · from '}
+      {sources.map((source, index) => (
+        <Fragment key={source.session_id}>
+          {index > 0 && ', '}
+          {source.alive && source.project_id && source.worktree_id ? (
+            <button
+              type="button"
+              className="text-primary underline-offset-2 hover:underline"
+              data-testid="report-source-open"
+              onClick={() =>
+                navigateToSession({
+                  projectId: source.project_id as string,
+                  worktreeId: source.worktree_id as string,
+                  sessionId: source.session_id,
+                })
+              }
+            >
+              {source.name ?? 'Session'}
+            </button>
+          ) : (
+            <span data-testid="report-source-deleted">deleted session</span>
+          )}
+        </Fragment>
+      ))}
+    </span>
   )
 }
 

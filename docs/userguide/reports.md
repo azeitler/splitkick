@@ -22,8 +22,8 @@ Tell the agent what to save, for example: "Save the audit as a report" or
 "Update the weekly report with today's numbers". The agent uses the
 Splitkick tools `create_report` and `update_report`.
 
-A report can be Markdown, an HTML page, a PDF, an image, a folder of files,
-or a link.
+A report can be Markdown, an HTML page, a PDF, an image, a video (mp4, m4v,
+mov or webm), a folder of files, or a link.
 
 When the agent sends the same content again, no new version is made.
 
@@ -36,12 +36,17 @@ it, and the agent saves it anyway.
 
 ## The Reports tab
 
-- Reports are grouped by project. A dot marks a report with a new version
-  you have not opened yet; the tab shows how many.
-- Open a report to see its newest version. Click an older version in the
-  list to show it, or click **Compare** to see the changes.
-- **Source sessions** opens the session that wrote the report. When that
-  session was deleted, it says "Session deleted".
+- The menu at the top sets how the list looks. **Group by** None, Folder (the
+  sidebar folder of the report's project) or Project. **Sort by** Last updated
+  or Name; the sort also orders the groups. Splitkick keeps your choice.
+- A dot marks a report with a new version
+  you have not opened yet. The tab shows the number of reports, in blue while
+  one is unread.
+- Open a report to see its newest version. Click the version button (for
+  example **v3**) to show an older version, or click **Compare** to see the
+  changes.
+- The line below the title names the session that wrote the report. Click it
+  to open the session. When it was deleted, it says "deleted session".
 - **Reveal** shows the files in Finder, **Export** saves a copy where you
   choose. Both are in the desktop app only.
 - You can also find a report with the command palette: type its title.

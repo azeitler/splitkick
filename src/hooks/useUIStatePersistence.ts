@@ -31,6 +31,8 @@ import type {
 } from '@/types/chat'
 import {
   isArchivedSort,
+  isReportsGroup,
+  isReportsSort,
   isMobileTab,
   isSidebarTab,
   type UIState,
@@ -254,6 +256,12 @@ export function useUIStatePersistence() {
     }
     if (isArchivedSort(uiState.archived_sort)) {
       useUIStore.getState().setArchivedSort(uiState.archived_sort)
+    }
+    if (isReportsGroup(uiState.reports_group)) {
+      useUIStore.getState().setReportsGroup(uiState.reports_group)
+    }
+    if (isReportsSort(uiState.reports_sort)) {
+      useUIStore.getState().setReportsSort(uiState.reports_sort)
     }
 
     // Restore the expanded pinned-sessions rows, keyed by project id.
@@ -1086,6 +1094,8 @@ export function useUIStatePersistence() {
     let prevSidebarTab = useUIStore.getState().sidebarTab
     let prevVerticalNavCollapsed = useUIStore.getState().verticalNavCollapsed
     let prevArchivedSort = useUIStore.getState().archivedSort
+    let prevReportsGroup = useUIStore.getState().reportsGroup
+    let prevReportsSort = useUIStore.getState().reportsSort
     let prevSessionTerminalIds = useUIStore.getState().sessionTerminalIds
     let prevSessionPrimarySurface = useUIStore.getState().sessionPrimarySurface
     let prevSeenFailedWorkflowRunIds =
@@ -1223,6 +1233,9 @@ export function useUIStatePersistence() {
       const verticalNavCollapsedChanged =
         state.verticalNavCollapsed !== prevVerticalNavCollapsed
       const archivedSortChanged = state.archivedSort !== prevArchivedSort
+      const reportsViewChanged =
+        state.reportsGroup !== prevReportsGroup ||
+        state.reportsSort !== prevReportsSort
       const sessionTerminalIdsChanged =
         state.sessionTerminalIds !== prevSessionTerminalIds
       const sessionPrimarySurfaceChanged =
@@ -1242,6 +1255,7 @@ export function useUIStatePersistence() {
         sidebarTabChanged ||
         verticalNavCollapsedChanged ||
         archivedSortChanged ||
+        reportsViewChanged ||
         sessionTerminalIdsChanged ||
         sessionPrimarySurfaceChanged ||
         seenFailedWorkflowRunIdsChanged
@@ -1257,6 +1271,8 @@ export function useUIStatePersistence() {
         prevSidebarTab = state.sidebarTab
         prevVerticalNavCollapsed = state.verticalNavCollapsed
         prevArchivedSort = state.archivedSort
+        prevReportsGroup = state.reportsGroup
+        prevReportsSort = state.reportsSort
         prevSessionTerminalIds = state.sessionTerminalIds
         prevSessionPrimarySurface = state.sessionPrimarySurface
         prevSeenFailedWorkflowRunIds = state.seenFailedWorkflowRunIds
