@@ -589,8 +589,8 @@ Full details in `docs/developer/agents.md`. The parts that bite:
 - **Hidden plain projects** (`Project.hidden`) are the homes of global agents.
   A list of projects for the user filters with `isVisibleProject`; a lookup by
   id does not.
-- **MCP tests that reach `dispatch_command` need a 32 MB stack** in debug
-  builds (`agent_call` / `folder_call` in `jean_mcp_core.rs` tests).
+- **Tests that reach `dispatch_command` need a 32 MB stack** in debug builds.
+  `.cargo/config.toml` sets it for everything cargo starts from the repo.
 
 #### Reports
 

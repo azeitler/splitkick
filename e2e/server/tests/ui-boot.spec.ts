@@ -23,5 +23,14 @@ test('the server serves a web UI that boots and connects', async ({ page }) => {
 test('a wrong token shows an error, not a blank page', async ({ page }) => {
   const { ready } = readServerEnv()
   await page.goto(`${ready.url}/?token=wrong`)
-  await expect(page.getByText(/Invalid access token/)).toBeVisible()
+  const error = page.getByText(/Invalid access token/)
+  await expect(error).toBeVisible()
+
+  // A later connect (here a page wake, on a slow machine a chunk that loads
+  // late) has no token any more. The message must stay (#179).
+  const secondCheck = page.waitForResponse(/\/api\/auth$/)
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await (await secondCheck).finished()
+  await expect(page.getByText(/No access token provided/)).toHaveCount(0)
+  await expect(error).toBeVisible()
 })

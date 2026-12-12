@@ -7,6 +7,18 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Fixed
+
+- **A wrong access token says so in Web Access.** With a wrong token in the
+  link, the page could say that no token was provided: the app removed the
+  token and then checked again without one. It now keeps the message "Invalid
+  access token". (#179)
+
+- **The Windows build passes its checks again.** Releases 1.6.6 and 1.7.0 had
+  no Windows installer, because the Windows build stopped at code that only
+  macOS uses and at tests that ran out of stack. The release checks on a Mac
+  now also check the code for Windows. (#179)
+
 ## [1.7.0] - 2026-12-11
 
 Built on Jean 0.1.73.

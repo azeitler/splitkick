@@ -60,7 +60,9 @@ pub(crate) fn exit_action(
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum QuitSource {
-    /// The app menu's Quit, or Cmd+Q.
+    /// The app menu's Quit, or Cmd+Q. Only macOS has an app menu
+    /// (`app_menu.rs`); elsewhere only the tests build this variant.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     AppMenu,
     /// The tray's Quit. Always the sure way out: it ignores the remembered
     /// Cmd+Q answer, but warns about schedules and sessions.

@@ -1,0 +1,6 @@
+# Debug builds put the future of `dispatch_command` on the stack. It needs up
+# to 2 MB, which is all that Rust gives a thread, and more on Windows: there
+# `cargo test` ended with STATUS_STACK_OVERFLOW (#179). Applies to everything
+# cargo starts from this repo, not to the installed app.
+[env]
+RUST_MIN_STACK = "33554432"

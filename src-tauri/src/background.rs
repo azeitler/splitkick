@@ -274,6 +274,8 @@ pub(crate) fn request_quit(app: &AppHandle, source: QuitSource) {
 #[derive(Debug, PartialEq)]
 enum Answer {
     Quit,
+    /// Offered only for the app menu's Quit, which is macOS-only.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     Background,
     Cancel,
 }

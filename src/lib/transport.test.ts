@@ -623,6 +623,34 @@ describe('transport bootstrap', () => {
     expect(setWsConnectedMock).toHaveBeenCalledWith(true)
   })
 
+  it('keeps the wrong-token error when a later listener connects again (#179)', async () => {
+    window.history.replaceState({}, '', '/?token=wrong')
+    vi.mocked(fetch).mockResolvedValue({ ok: false, status: 401 } as Response)
+    const transport = await loadTransportModule()
+    const { result } = renderHook(() => transport.useWsAuthError())
+
+    transport.connectTransport()
+    await waitFor(() => expect(result.current).toMatch(/Invalid access token/))
+
+    await transport.listen('chat:chunk', vi.fn())
+    await flushAsync()
+
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(result.current).toMatch(/Invalid access token/)
+  })
+
+  it('asks for a token when none was given', async () => {
+    vi.mocked(fetch).mockResolvedValue({ ok: false, status: 401 } as Response)
+    const transport = await loadTransportModule()
+    const { result } = renderHook(() => transport.useWsAuthError())
+
+    transport.connectTransport()
+
+    await waitFor(() =>
+      expect(result.current).toMatch(/No access token provided/)
+    )
+  })
+
   it('buffers bootstrap replay events before listeners connect and replays them in seq order', async () => {
     const transport = await loadTransportModule()
     const handler = vi.fn()

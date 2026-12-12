@@ -11,6 +11,7 @@
 # RELEASE_CLIPPY_TOOLCHAINS: space-separated toolchains for clippy. CI uses
 #   the newest stable, which can be newer than the local default; name it here
 #   (for example "1.99.1 1.100.0"). Default: the active toolchain.
+# The Windows check needs: rustup target add x86_64-pc-windows-msvc
 # RELEASE_SKIP_E2E=1: leave out the e2e suites (the mocked one needs port 1421).
 set -u
 
@@ -62,14 +63,14 @@ target() { # <crate>
     echo "${CARGO_TARGET_DIR:-}"
   fi
 }
-cargo_in() { # <crate> <cargo args…>
+in_target() { # <crate> <command…>
   local crate="$1" dir
   shift
   dir="$(target "$crate")"
   if [ -n "$dir" ]; then
-    CARGO_TARGET_DIR="$dir" cargo "$@"
+    CARGO_TARGET_DIR="$dir" "$@"
   else
-    cargo "$@"
+    "$@"
   fi
 }
 
@@ -77,15 +78,20 @@ for toolchain in ${RELEASE_CLIPPY_TOOLCHAINS:-default}; do
   plus=()
   [ "$toolchain" != default ] && plus=("+$toolchain")
   for crate in jean-core src-tauri src-server; do
-    run cargo_in "$crate" ${plus[@]+"${plus[@]}"} clippy \
+    run in_target "$crate" cargo ${plus[@]+"${plus[@]}"} clippy \
       --manifest-path "$crate/Cargo.toml" -- -D warnings
   done
 done
 
-run cargo_in jean-core test --lib --manifest-path jean-core/Cargo.toml
-run cargo_in src-tauri test --lib --manifest-path src-tauri/Cargo.toml
+# Windows-only errors, which a Mac build never compiles (#179).
+for crate in jean-core src-tauri src-server; do
+  run in_target "$crate" scripts/windows-check.sh "$crate"
+done
+
+run in_target jean-core cargo test --lib --manifest-path jean-core/Cargo.toml
+run in_target src-tauri cargo test --lib --manifest-path src-tauri/Cargo.toml
 # Contract tests: they spawn the splitkick-server binary (and build it).
-run cargo_in src-server test --manifest-path src-server/Cargo.toml
+run in_target src-server cargo test --manifest-path src-server/Cargo.toml
 
 # The whole e2e suite, not only the release guards of the CI preflight: a
 # stale spec went unnoticed for three releases while only those ran.

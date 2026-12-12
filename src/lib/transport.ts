@@ -853,6 +853,10 @@ class WsTransport {
         // Invalid token — clear it and wait for the user to provide another.
         if (!remote) {
           localStorage.removeItem('jean-http-token')
+          // A listener added later, or a page wake, connects again without
+          // the token that was just cleared. That check must not turn
+          // "invalid" into "no token provided" (#179).
+          if (!token && this._authError) return
         }
         this.setAuthError(
           token

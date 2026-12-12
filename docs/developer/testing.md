@@ -37,14 +37,24 @@ test('renders button with text', () => {
 `bun run release:check` (`scripts/release-checks.sh`) runs every check a
 release needs and ends with a summary: typecheck, lint, branding, the
 changelog format, all unit tests, the script tests, `cargo fmt`, the lock
-files, clippy and the Rust tests for all three crates, and the **whole** e2e
-suite. Run it on the release commit before the push.
+files, clippy and the Rust tests for all three crates, the Windows check, and
+the **whole** e2e suite. Run it on the release commit before the push.
 
 - The CI preflight runs only two e2e specs (`test:e2e:release-guards`). The
   full suite runs here. Three specs were stale from 1.6.2 to 1.6.4 because
   nothing ran them.
 - CI uses the newest stable clippy. Name it when the local default is older:
   `RELEASE_CLIPPY_TOOLCHAINS="1.99.1 1.100.0" bun run release:check`.
+- The Windows check (`scripts/windows-check.sh <crate>`) runs clippy and
+  type-checks the tests for `x86_64-pc-windows-msvc`. 1.7.0 shipped without a
+  Windows installer because dead code off macOS stopped clippy in CI only
+  (#179). It needs `rustup target add x86_64-pc-windows-msvc` and no Windows
+  SDK: clippy never links, so `scripts/windows-stub-cc.sh` stands in for the C
+  and resource compilers. It runs nothing on Windows. For that, use
+  [the Windows VM](windows-vm-testing.md).
+- `.cargo/config.toml` gives every test a 32 MB stack. `dispatch_command`
+  needs nearly the default 2 MB in a debug build, and more on Windows. Run
+  cargo from inside the repo, or the setting does not apply.
 - The e2e harness is the **web** client. A path that only the desktop app
   takes (its own queue processor, for example) needs a spec that switches to
   desktop mode: see `desktopMode()` in
