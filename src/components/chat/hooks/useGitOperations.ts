@@ -12,7 +12,11 @@ import { generateId } from '@/lib/uuid'
 import { useChatStore } from '@/store/chat-store'
 import { useProjectsStore } from '@/store/projects-store'
 import { useUIStore } from '@/store/ui-store'
-import { chatQueryKeys, refreshWorktreeSessionsCaches } from '@/services/chat'
+import {
+  chatQueryKeys,
+  markLoadedNow,
+  refreshWorktreeSessionsCaches,
+} from '@/services/chat'
 import { startCommitJob } from '@/services/commit-jobs'
 import { buildMcpConfigJson } from '@/services/mcp'
 import {
@@ -174,7 +178,10 @@ export function useGitOperations({
 
   const cacheCreatedSession = useCallback(
     (worktreeId: string, session: Session) => {
-      queryClient.setQueryData(chatQueryKeys.session(session.id), session)
+      queryClient.setQueryData(
+        chatQueryKeys.session(session.id),
+        markLoadedNow(session)
+      )
       queryClient.setQueryData<WorktreeSessions>(
         chatQueryKeys.sessions(worktreeId),
         old => ({

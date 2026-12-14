@@ -1,4 +1,4 @@
-import { renderHook } from '@testing-library/react'
+import { act, renderHook } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,7 +14,11 @@ vi.mock('@/lib/environment', async importOriginal => ({
   hasBackendTransport: () => true,
 }))
 
-import { chatQueryKeys, useSessions } from './chat'
+import {
+  noteConnectionLost,
+  noteConnectionOpened,
+} from '@/lib/connection-state'
+import { chatQueryKeys, useCreateSession, useSessions } from './chat'
 
 // #182: after a reconnect the phone refreshed the session list with the query
 // function of a view that had no worktree path yet. The list became empty.
@@ -42,5 +46,29 @@ describe('useSessions with a second view that has no path', () => {
     renderHook(() => useSessions('w1', null), { wrapper })
     await client.invalidateQueries({ queryKey: key })
     expect(client.getQueryData(key)).toMatchObject({ sessions: [{ id: 's1' }] })
+  })
+})
+
+// #182: without the mark of the current connection, a session created after a
+// reconnect would say "Checking for messages".
+describe('useCreateSession after a reconnect', () => {
+  it('stores the new session as loaded on the current connection', async () => {
+    noteConnectionOpened()
+    noteConnectionLost(Date.now())
+    noteConnectionOpened()
+    invoke.mockReset()
+    invoke.mockResolvedValue({ id: 'new', messages: [] })
+    const client = new QueryClient()
+    const { result } = renderHook(() => useCreateSession(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    })
+    await act(() =>
+      result.current.mutateAsync({ worktreeId: 'w1', worktreePath: '/tmp/w1' })
+    )
+    expect(client.getQueryData(chatQueryKeys.session('new'))).toMatchObject({
+      loaded_in_connection: 2,
+    })
   })
 })

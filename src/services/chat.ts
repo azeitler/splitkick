@@ -892,6 +892,16 @@ export function mergeFetchedSession(
   }
 }
 
+/**
+ * Mark a session that just came from the host with the current connection.
+ * Without the mark the chat says that messages may be missing (#182).
+ */
+export function markLoadedNow(session: Session): Session {
+  const { count } = getConnection()
+  // The local desktop app has no connection to lose.
+  return count > 0 ? { ...session, loaded_in_connection: count } : session
+}
+
 /** `get_session` for the newest runs, marked with the connection it ran on. */
 async function invokeSessionWindow(
   sessionId: string,
@@ -1138,7 +1148,10 @@ export function useCreateSession() {
     },
     onSuccess: (newSession, { worktreeId }) => {
       // Pre-populate individual session cache to prevent loading flash for empty sessions
-      queryClient.setQueryData(chatQueryKeys.session(newSession.id), newSession)
+      queryClient.setQueryData(
+        chatQueryKeys.session(newSession.id),
+        markLoadedNow(newSession)
+      )
       // Optimistically update sessions list cache with new session at end (matches backend order)
       queryClient.setQueryData<WorktreeSessions>(
         chatQueryKeys.sessions(worktreeId),
