@@ -322,12 +322,11 @@ test.describe('Phone: opening a session on a slow connection', () => {
     expect(
       await skeleton.evaluate(el => getComputedStyle(el).animationName)
     ).toBe('none')
-    // The spinner stands still too; the label still says it loads.
-    expect(
-      await state
-        .locator('.animate-spin')
-        .evaluate(el => getComputedStyle(el).animationName)
-    ).toBe('none')
+    // The spinner turns slowly: one that stands still looks like a hang.
+    await expect(state.locator('.animate-spin')).toHaveCSS(
+      'animation',
+      /2\.4s.*spin/
+    )
     await expect(state).toContainText('This is taking longer than usual.', {
       timeout: 10_000,
     })

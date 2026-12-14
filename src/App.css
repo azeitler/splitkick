@@ -713,22 +713,28 @@ body:not(.native-app) kbd {
   .animate-border-spin,
   .animate-icon-glow,
   .animate-dots,
-  .animate-spin,
   .animate-pulse,
   .square-spinner::before,
   .card-border-spin::before {
     animation: none !important;
   }
+  /* A spinner that stands still looks like a hang, so it turns slowly, like
+     the start skeleton in index.html. Status dots turn it off themselves. */
+  .animate-spin {
+    animation-duration: 2.4s !important;
+  }
 }
 
 /* Set by App.tsx in the native desktop app only, while its window has no
-   focus. */
+   focus. Loading spinners are not in this list: they are short-lived, and a
+   frozen one looks like a hang in a window that is still visible. Status
+   dots (.status-spin) can run for hours, so they pause. */
 .window-blurred .animate-wave,
 .window-blurred .animate-blink,
 .window-blurred .animate-border-spin,
 .window-blurred .animate-icon-glow,
 .window-blurred .animate-dots,
-.window-blurred .animate-spin,
+.window-blurred .status-spin,
 .window-blurred .animate-pulse,
 .window-blurred .card-border-spin::before,
 .window-blurred .square-spinner::before {

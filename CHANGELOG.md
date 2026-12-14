@@ -13,6 +13,11 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   open, a click on a server in the Servers tab hid the sidebar and marked Home
   in the navigation.
 
+- **Loading spinners turn again.** The spinner of "Loading session" and other
+  loading labels stood still in three cases: after a click in a PDF or HTML
+  report, while the desktop window had no focus, and with "Reduce motion" on.
+  They now always turn, and slowly with "Reduce motion".
+
 - **A chat says when messages may be missing.** In Web Access a chat could
   show an old state after the connection was gone or the phone slept. A line
   above the input now says that messages may be missing, that Splitkick

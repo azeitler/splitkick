@@ -90,7 +90,7 @@ export function StatusIndicator({
         aria-label={label}
         title={title}
         className={cn(
-          'shrink-0 block animate-spin border-2 border-transparent motion-reduce:animate-none',
+          'status-spin shrink-0 block animate-spin border-2 border-transparent motion-reduce:animate-none',
           // Reduced motion: solid fill instead of spinner so status remains visible
           'motion-reduce:border-0 motion-reduce:bg-current',
           variant === 'destructive'

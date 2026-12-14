@@ -1077,8 +1077,12 @@ function App() {
   // Browsers already stop animations in hidden tabs.
   useEffect(() => {
     if (!isNativeApp()) return
-    const onBlur = () =>
+    const onBlur = () => {
+      // A click in a frame (PDF, HTML report) also fires `blur`, but the
+      // window still has focus. Nothing fires `focus` when that frame closes.
+      if (document.hasFocus()) return
       document.documentElement.classList.add('window-blurred')
+    }
     const onFocus = () =>
       document.documentElement.classList.remove('window-blurred')
     window.addEventListener('blur', onBlur)
