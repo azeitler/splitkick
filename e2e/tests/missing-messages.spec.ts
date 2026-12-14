@@ -257,7 +257,7 @@ for (const [device, use] of Object.entries(DEVICES)) {
         await expect(notice(page)).toHaveCount(0)
 
         await setOffline(page, true)
-        await expect(notice(page)).toHaveText('Newer messages may be missing.')
+        await expect(notice(page)).toHaveText('Messages may be missing.')
         // The sign takes its place from the messages, not from the last line.
         await expect
           .poll(() =>
@@ -271,7 +271,7 @@ for (const [device, use] of Object.entries(DEVICES)) {
         await setHost(page, { missed: true, load: 'hold' })
         await setOffline(page, false)
         await expect(notice(page)).toHaveText(
-          'Newer messages are missing. Loading them'
+          'Messages are missing. Loading them'
         )
         await expect(notice(page).locator('.animate-spin')).toBeVisible()
         await expect(page.locator('textarea').first()).toBeEnabled()
@@ -308,14 +308,12 @@ for (const [device, use] of Object.entries(DEVICES)) {
       await setOffline(page, true)
       await setHost(page, { missed: true, listKnows: false, load: 'fail' })
       await setOffline(page, false)
-      await expect(notice(page)).toContainText(
-        'Could not check for newer messages.'
-      )
+      await expect(notice(page)).toContainText('Could not check for messages.')
       await shot(page, `failed-${device}`)
 
       await setHost(page, { load: 'hold' })
       await notice(page).getByRole('button', { name: 'Retry' }).click()
-      await expect(notice(page)).toHaveText('Checking for newer messages')
+      await expect(notice(page)).toHaveText('Checking for messages')
       await setHost(page, { load: 'fast' })
       await expect(notice(page)).toHaveCount(0)
       await expect(page.getByTestId('new-messages-separator')).toHaveCount(1)

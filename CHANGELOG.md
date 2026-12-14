@@ -9,9 +9,9 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
-- **A chat says when newer messages may be missing.** In Web Access a chat could
+- **A chat says when messages may be missing.** In Web Access a chat could
   show an old state after the connection was gone or the phone slept. A line
-  above the input now says that newer messages may be missing, that Splitkick
+  above the input now says that messages may be missing, that Splitkick
   checks for them, or that the check failed (with Retry). Messages that arrive
   get a "New messages" line and do not move your place in the chat. Sending
   stays possible. (#182)

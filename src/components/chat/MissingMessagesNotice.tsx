@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
-import { Loader2, TriangleAlert } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useConnection } from '@/lib/connection-state'
 import { hostHasNewerRun } from '@/lib/missed-messages'
@@ -59,20 +59,18 @@ export function MissingMessagesNotice({
         data-testid="missing-messages"
         data-phase={failed ? 'failed' : 'checking'}
       >
-        {failed ? (
-          <TriangleAlert className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-        ) : (
+        {!failed && (
           <Loader2
-            className="size-3.5 shrink-0 animate-spin text-amber-600 dark:text-amber-400"
+            className="size-3.5 shrink-0 animate-spin text-muted-foreground"
             aria-hidden
           />
         )}
         <span>
           {certain
-            ? `Newer messages are missing. ${failed ? 'They could not be loaded.' : 'Loading them'}`
+            ? `Messages are missing. ${failed ? 'They could not be loaded.' : 'Loading them'}`
             : failed
-              ? 'Could not check for newer messages.'
-              : 'Checking for newer messages'}
+              ? 'Could not check for messages.'
+              : 'Checking for messages'}
         </span>
         {failed && (
           <Button

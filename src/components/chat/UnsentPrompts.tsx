@@ -74,7 +74,7 @@ export const UnsentPrompts = memo(function UnsentPrompts({
     >
       {showStatus && (
         <ComposerNotice data-testid="chat-offline-status">
-          <WifiOff className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+          <WifiOff className="size-3.5 shrink-0 text-muted-foreground" />
           <span>
             {showReason && reason && (
               <span data-testid="offline-indicator" data-reason={reason}>
@@ -85,7 +85,7 @@ export const UnsentPrompts = memo(function UnsentPrompts({
               <>
                 {showReason ? ' ' : 'Offline. '}
                 <span data-testid="missing-messages" data-phase="offline">
-                  Newer messages may be missing.
+                  Messages may be missing.
                 </span>
               </>
             )}

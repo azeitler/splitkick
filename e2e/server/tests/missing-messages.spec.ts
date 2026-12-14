@@ -94,16 +94,15 @@ test('offline, then a slow refresh: the chat says what is missing', async ({
   const { connection, runTurn } = await openSession(page, 'Missing slow')
 
   connection.goOffline()
-  await expect(notice(page)).toHaveText('Newer messages may be missing.')
+  await expect(notice(page)).toHaveText('Messages may be missing.')
   await runTurn('second answer')
 
   connection.sessionLoad('hold')
   connection.goOnline()
   // The session list answers: the host has a newer run.
-  await expect(notice(page)).toHaveText(
-    'Newer messages are missing. Loading them',
-    { timeout: 30_000 }
-  )
+  await expect(notice(page)).toHaveText('Messages are missing. Loading them', {
+    timeout: 30_000,
+  })
   await expect(notice(page).locator('.animate-spin')).toBeVisible()
   await expect(chatInput(page)).toBeEnabled()
   await shot(page, 'missing-messages-checking')

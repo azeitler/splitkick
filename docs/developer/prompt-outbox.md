@@ -101,9 +101,11 @@ WebSocket, so it never shows the line.
   each 20 s), the page slept, and the second counts from the last server
   message. So a short drop shows nothing, and after a long sleep the sign is
   there at once. A failed refresh shows at once, with Retry.
-- **What does it claim?** "Newer messages are missing" only when the session
+- **What does it claim?** "Messages are missing" only when the session
   list of the host has a later run than the chat (`hostHasNewerRun`). Else it
   says that it checks. It never shows a number.
+- **Look:** neutral, also when the check failed. It is a normal state, not an
+  error or a warning.
 - **Arrival:** `findFirstMissedMessage` finds the first message that the chat
   did not have. `NewMessagesSeparator` marks it, the reading position stays,
   and the button to the end says "New messages".
