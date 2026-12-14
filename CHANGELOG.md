@@ -7,6 +7,18 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Fixed
+
+- **A chat says when newer messages may be missing.** In Web Access a chat could
+  show an old state after the connection was gone or the phone slept. A line
+  above the input now says that newer messages may be missing, that Splitkick
+  checks for them, or that the check failed (with Retry). Messages that arrive
+  get a "New messages" line and do not move your place in the chat. Sending
+  stays possible. (#182)
+
+- **The session list stays after a reconnect.** On a phone, the list of the
+  worktree's sessions could become empty after the connection came back. (#182)
+
 ## [1.7.1] - 2026-12-12
 
 Built on Jean 0.1.73.

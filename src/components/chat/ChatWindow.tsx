@@ -141,7 +141,9 @@ import { ArtifactsButton } from './toolbar/ArtifactsButton'
 import { ReviewResultsPanel } from './ReviewResultsPanel'
 import { ReviewMethodModal } from './ReviewMethodModal'
 import { QueuedPromptsPanel } from './QueuedPromptsPanel'
+import { MissingMessagesNotice } from './MissingMessagesNotice'
 import { UnsentPrompts } from './UnsentPrompts'
+import { useMissingMessages } from './hooks/useMissingMessages'
 import { FollowUpsPanel } from './FollowUpsPanel'
 import { useFollowUpsPlacement } from './follow-ups-placement'
 import { ADD_FOLLOW_UP_EVENT } from './message-thread-context-menu'
@@ -511,6 +513,13 @@ export function ChatWindow({
     activeWorktreeId,
     activeWorktreePath
   )
+
+  // The chat may miss newer messages after a lost connection (#182)
+  const missing = useMissingMessages({
+    sessionId: deferredSessionId ?? null,
+    session,
+    error: sessionError,
+  })
 
   const hasReviewResults = useChatStore(state =>
     deferredSessionId ? !!state.reviewResults[deferredSessionId] : false
@@ -1380,6 +1389,7 @@ export function ChatWindow({
     areFindingsVisible,
     scrollToBottom,
     markAtBottom,
+    holdOnArrival,
     beginKeyboardScroll,
     endKeyboardScroll,
     scrollToFindings,
@@ -1395,7 +1405,15 @@ export function ChatWindow({
       !isLoading && !isSessionsLoading && !isSessionSwitching && !!session,
     isSending,
     holdPosition: findBarHoldsMatch,
+    awaitsArrival: missing.incomplete,
   })
+
+  // Missed messages arrived: the user goes on reading where they were and
+  // sees where the new ones start. A running turn keeps following the tail.
+  const holdForNewMessages = missing.justArrived && !isSending
+  useLayoutEffect(() => {
+    if (holdForNewMessages) holdOnArrival()
+  }, [holdForNewMessages, holdOnArrival])
 
   // Keep the tail visible when the soft keyboard shrinks the message area.
   // Read `isAtBottom` through a ref so opening the keyboard does not re-run
@@ -1409,6 +1427,13 @@ export function ChatWindow({
     const timer = setTimeout(() => scrollToBottom(), 50)
     return () => clearTimeout(timer)
   }, [keyboardOpen, scrollToBottom])
+
+  // The sign above the composer takes a line from the message area.
+  useLayoutEffect(() => {
+    if (missing.visible && isAtBottomForKeyboardRef.current) {
+      scrollToBottom(true)
+    }
+  }, [missing.visible, scrollToBottom])
 
   // Drag and drop images into chat input
   const { isDragging } = useDragAndDropImages(activeSessionId)
@@ -2792,7 +2817,7 @@ export function ChatWindow({
     session,
     gitStatus,
     setDiffRequest,
-    isAtBottom,
+    isAtBottom: isAtBottom && !holdForNewMessages,
     scrollToBottom,
     currentStreamingContentBlocks,
     isSending,
@@ -3152,10 +3177,19 @@ export function ChatWindow({
     revealedCompactPrompts?.key === compactScopeKey
       ? revealedCompactPrompts.count
       : DEFAULT_VISIBLE_PROMPTS
-  const compactHistoryWindow = useMemo(
-    () => getRecentPromptsWindow(messages, visibleCompactPromptCount),
-    [messages, visibleCompactPromptCount]
-  )
+  const { newMessagesFromId } = missing
+  const compactHistoryWindow = useMemo(() => {
+    // Missed prompts come on top of the window, so the ones above stay.
+    const newFrom = messages.findIndex(m => m.id === newMessagesFromId)
+    const newPrompts =
+      newFrom < 0
+        ? 0
+        : messages.slice(newFrom).filter(m => m.role === 'user').length
+    return getRecentPromptsWindow(
+      messages,
+      visibleCompactPromptCount + newPrompts
+    )
+  }, [messages, visibleCompactPromptCount, newMessagesFromId])
   const compactMessages = useMemo(
     () => messages.slice(compactHistoryWindow.startIndex),
     [messages, compactHistoryWindow.startIndex]
@@ -3558,7 +3592,9 @@ export function ChatWindow({
                                     isFindingFixed={isFindingFixed}
                                     onCopyToInput={handleCopyToInput}
                                     shouldScrollToBottom={
-                                      isAtBottom && !findBarHoldsMatch
+                                      isAtBottom &&
+                                      !findBarHoldsMatch &&
+                                      !holdForNewMessages
                                     }
                                     onScrollToBottomHandled={
                                       handleScrollToBottomHandled
@@ -3570,6 +3606,7 @@ export function ChatWindow({
                                       zenMode ? undefined : handleLoadOlderRuns
                                     }
                                     loadedRunStartIndex={loadedRunStartIndex}
+                                    newMessagesFromId={newMessagesFromId}
                                     hiddenPromptCount={
                                       zenMode
                                         ? 0
@@ -3640,7 +3677,9 @@ export function ChatWindow({
                                     isFindingFixed={isFindingFixed}
                                     onCopyToInput={handleCopyToInput}
                                     shouldScrollToBottom={
-                                      isAtBottom && !findBarHoldsMatch
+                                      isAtBottom &&
+                                      !findBarHoldsMatch &&
+                                      !holdForNewMessages
                                     }
                                     onScrollToBottomHandled={
                                       handleScrollToBottomHandled
@@ -3650,6 +3689,7 @@ export function ChatWindow({
                                     isLoadingOlder={loadOlderMessages.isPending}
                                     onLoadOlderRuns={handleLoadOlderRuns}
                                     loadedRunStartIndex={loadedRunStartIndex}
+                                    newMessagesFromId={newMessagesFromId}
                                   />
                                 )}
                               </>
@@ -3880,6 +3920,7 @@ export function ChatWindow({
                         showApproveButton={hasPendingPlanApproval}
                         showFindingsButton={!areFindingsVisible}
                         isAtBottom={isAtBottom || messages.length === 0}
+                        hasNewMessages={newMessagesFromId !== null}
                         isSending={isSending}
                         approveShortcut={approveShortcut}
                         buildDefaultModelLabel={buildNewContextLabel}
@@ -3972,6 +4013,19 @@ export function ChatWindow({
                             <UnsentPrompts
                               sessionId={activeSessionId}
                               onSendAgain={handleSendUnsent}
+                              missingMessages={missing.visible}
+                            />
+                          )}
+                          {missing.visible && !missing.offline && session && (
+                            <MissingMessagesNotice
+                              key={session.id}
+                              session={session}
+                              hostRunStartedAt={
+                                sessionsData?.sessions.find(
+                                  s => s.id === session.id
+                                )?.last_run_started_at
+                              }
+                              error={sessionError}
                             />
                           )}
                           {/* Queued prompts - rendered as an extension above the chat input */}

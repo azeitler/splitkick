@@ -765,6 +765,37 @@ describe('transport bootstrap', () => {
     expect(ws.close).toHaveBeenCalledTimes(1)
   })
 
+  // #182: `close()` on a dead socket waits for an answer that never comes.
+  // Until `onclose` the app showed an old chat as current.
+  it('is offline at once when the page returns to a dead websocket', async () => {
+    vi.useFakeTimers()
+    Object.defineProperty(document, 'hidden', {
+      configurable: true,
+      value: false,
+    })
+    const transport = await loadTransportModule()
+    transport.connectTransport()
+    await flushAsync()
+    const ws = getWs(0)
+    ws.close = vi.fn()
+    expect(transport.isTransportConnected()).toBe(true)
+
+    vi.advanceTimersByTime(49_000)
+    vi.setSystemTime(Date.now() + 600_000)
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    expect(transport.isTransportConnected()).toBe(false)
+    const { getConnection } = await import('./connection-state')
+    expect(Date.now() - getConnection().lostAt).toBeGreaterThan(600_000)
+
+    await vi.advanceTimersByTimeAsync(200)
+    expect(transport.isTransportConnected()).toBe(true)
+    expect(getConnection().count).toBe(2)
+    // The old socket ends late: it must not close the new connection.
+    ws.onclose?.(new Event('close'))
+    expect(transport.isTransportConnected()).toBe(true)
+  })
+
   it('uses extended timeout for terminal lifecycle commands', async () => {
     vi.useFakeTimers()
     const transport = await loadTransportModule()

@@ -579,9 +579,12 @@ for (const mode of ['web', 'desktop'] as const) {
         'aria-label',
         'Offline. Reconnecting…'
       )
-      // One sign only: the chat does not repeat it while the footer shows.
+      // One offline sign only: while the footer shows it, the chat says what
+      // it means for the messages (#182).
+      await expect(chatStatus).toHaveText(
+        'Offline. Newer messages may be missing.'
+      )
       await expect(page.getByTestId('offline-indicator')).toHaveCount(1)
-      await expect(chatStatus).toHaveCount(0)
 
       // A submit while offline is kept and says so, at the input.
       await fakeBackend(page, { send: 'hang-silent' })

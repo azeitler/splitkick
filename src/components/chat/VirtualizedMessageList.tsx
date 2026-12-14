@@ -20,6 +20,7 @@ import type {
 import { MessageItem } from './MessageItem'
 import { hasMultipleSenders } from './SentByLabel'
 import { getProviderChangeBeforeMessage } from './message-settings-labels'
+import { NewMessagesSeparator } from './NewMessagesSeparator'
 import { ProviderChangeSeparator } from './ProviderChangeSeparator'
 import { getAssistantDurationMs } from './time-utils'
 import {
@@ -136,6 +137,8 @@ interface VirtualizedMessageListProps {
   onLoadOlderRuns?: () => void
   /** Run index of the oldest currently-loaded run (for label display) */
   loadedRunStartIndex?: number
+  /** First message that arrived with a refresh after a drop (#182) */
+  newMessagesFromId?: string | null
 }
 
 /**
@@ -184,6 +187,7 @@ export const VirtualizedMessageList = memo(
         isLoadingOlder = false,
         onLoadOlderRuns,
         loadedRunStartIndex = 0,
+        newMessagesFromId = null,
       },
       ref
     ) {
@@ -217,7 +221,15 @@ export const VirtualizedMessageList = memo(
       })
 
       // Calculate which messages to render
-      const startIndex = Math.max(0, messages.length - visibleCount)
+      // Messages that arrived together after a drop (#182) come on top of the
+      // window, so nothing above the reading position goes away.
+      const newFromIndex = newMessagesFromId
+        ? messages.findIndex(m => m.id === newMessagesFromId)
+        : -1
+      const startIndex = Math.max(
+        0,
+        (newFromIndex >= 0 ? newFromIndex : messages.length) - visibleCount
+      )
       const visibleMessages = messages.slice(startIndex)
       const hasMoreMessages = startIndex > 0
       const showLoadMoreButton = hasMoreMessages || hasOlderOnDisk
@@ -476,6 +488,7 @@ export const VirtualizedMessageList = memo(
                   globalIndex === messages.length - 1 && isSending ? '' : 'pb-4'
                 }
               >
+                {message.id === newMessagesFromId && <NewMessagesSeparator />}
                 {providerChange && (
                   <ProviderChangeSeparator change={providerChange} />
                 )}

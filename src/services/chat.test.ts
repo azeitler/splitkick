@@ -634,6 +634,32 @@ describe('mergeFetchedSession', () => {
     expect(merged.messages.at(-1)?.id).toBe('u-queued')
   })
 
+  // #182: the missed turns arrive while the user's new message is not yet in
+  // the run log. Both must show.
+  it('keeps the own new message when more messages arrive while sending', () => {
+    const base = [msg('u-1', 'user'), msg('a-1', 'assistant')]
+    const missed = [msg('u-2', 'user'), msg('a-2', 'assistant')]
+    const own = msg('u-own', 'user')
+    const ids = (fresh: Session['messages']) =>
+      mergeFetchedSession(
+        session([...base, own], 0),
+        session(fresh, 0),
+        true
+      ).messages.map(m => m.id)
+
+    expect(ids([...base, ...missed])).toEqual([
+      'u-1',
+      'a-1',
+      'u-2',
+      'a-2',
+      'u-own',
+    ])
+    // The host has it under its own id: no second copy.
+    expect(
+      ids([...base, ...missed, { ...own, id: 'run-own' }]).slice(-2)
+    ).toEqual(['a-2', 'run-own'])
+  })
+
   it('takes the fresh session over a cached cancelled turn when idle', () => {
     const cached = session(
       [

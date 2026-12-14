@@ -11,6 +11,11 @@ import type { VirtualizedMessageListHandle } from '../VirtualizedMessageList'
 import type { ChatMessage } from '@/types/chat'
 import { useIsMobile } from '@/hooks/use-mobile'
 import {
+  capturePrependScrollAnchor,
+  restorePrependScrollAnchor,
+  type PrependScrollAnchor,
+} from '../message-scroll-anchor'
+import {
   getDefaultVisibleCount,
   getSessionScrollState,
   saveSessionScrollState,
@@ -40,6 +45,8 @@ interface UseScrollManagementOptions {
    * match: no tail-following, no pin-to-bottom, no deferred scroll restore.
    */
   holdPosition?: boolean
+  /** Missed messages may arrive: note the reading position (#182). */
+  awaitsArrival?: boolean
 }
 
 interface UseScrollManagementReturn {
@@ -53,6 +60,9 @@ interface UseScrollManagementReturn {
   scrollToBottom: (instant?: boolean) => void
   /** Mark scroll state as "at bottom" without performing any physical scroll. */
   markAtBottom: () => void
+  /** Messages arrived below: stay here and stop following the tail, unless
+   *  the end is still (nearly) in view. */
+  holdOnArrival: () => void
   /** Scroll to findings element */
   scrollToFindings: () => void
   /** Handler for onScroll event */
@@ -98,6 +108,7 @@ export function useScrollManagement({
   contentReady = true,
   isSending,
   holdPosition = false,
+  awaitsArrival = false,
 }: UseScrollManagementOptions): UseScrollManagementReturn {
   const isMobile = useIsMobile()
   const scrollViewportRef = useRef<HTMLDivElement>(null)
@@ -886,6 +897,34 @@ export function useScrollManagement({
     rememberScroll(viewport?.scrollTop ?? lastKnownScrollRef.current.scrollTop, true)
   }, [rememberScroll])
 
+  const arrivalAnchorRef = useRef<PrependScrollAnchor | null>(null)
+  useEffect(() => {
+    const viewport = scrollViewportRef.current
+    if (!viewport || !awaitsArrival) return
+    const capture = () => {
+      arrivalAnchorRef.current = capturePrependScrollAnchor(viewport)
+    }
+    capture()
+    viewport.addEventListener('scroll', capture, { passive: true })
+    return () => viewport.removeEventListener('scroll', capture)
+  }, [awaitsArrival])
+
+  const holdOnArrival = useCallback(() => {
+    const viewport = scrollViewportRef.current
+    if (!viewport) return
+    // The browser's own scroll anchoring moved the view some pixels here
+    // (Chrome, phone layout), and Safari has none.
+    restorePrependScrollAnchor(viewport, arrivalAnchorRef.current)
+    if (isViewportAtBottom(viewport)) {
+      if (isFollowingTailRef.current) scrollToTail(viewport)
+      return
+    }
+    isFollowingTailRef.current = false
+    isAtBottomRef.current = false
+    setIsAtBottom(false)
+    rememberScroll(viewport.scrollTop, false)
+  }, [rememberScroll])
+
   // Begin a user-initiated keyboard scroll.
   // Cancels any pending auto-scroll timeout AND keeps isAutoScrollingRef=true
   // so that handleScroll is blocked during the animation (prevents it from
@@ -962,6 +1001,7 @@ export function useScrollManagement({
     areFindingsVisible,
     scrollToBottom,
     markAtBottom,
+    holdOnArrival,
     handleScrollToBottomHandled,
     beginKeyboardScroll,
     endKeyboardScroll,

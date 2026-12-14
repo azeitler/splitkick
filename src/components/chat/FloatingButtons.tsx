@@ -24,6 +24,8 @@ interface FloatingButtonsProps {
   showFindingsButton: boolean
   /** Whether user is at the bottom of scroll */
   isAtBottom: boolean
+  /** Messages that came after a reconnect are further down */
+  hasNewMessages?: boolean
   /** Whether a message is currently streaming — drives new-activity indicator on Bottom button */
   isSending?: boolean
   /** Keyboard shortcut for approve */
@@ -58,6 +60,7 @@ export const FloatingButtons = memo(function FloatingButtons({
   showApproveButton: showApprove,
   showFindingsButton,
   isAtBottom,
+  hasNewMessages,
   isSending,
   approveShortcut,
   onApprove,
@@ -224,7 +227,7 @@ export const FloatingButtons = memo(function FloatingButtons({
             className="relative flex h-8 items-center gap-1.5 rounded-lg bg-muted px-3 text-sm text-muted-foreground shadow-md transition-colors hover:bg-muted hover:text-foreground"
           >
             <ArrowDown className="h-3.5 w-3.5" />
-            <span>Bottom</span>
+            <span>{hasNewMessages ? 'New messages' : 'Bottom'}</span>
             {isSending && (
               <span
                 aria-hidden="true"

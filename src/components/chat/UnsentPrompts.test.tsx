@@ -217,4 +217,27 @@ describe('UnsentPrompts', () => {
       expect(screen.queryByTestId('outbox-waiting')).toBeNull()
     })
   })
+
+  it('says while offline that newer messages may be missing', () => {
+    state.reason = 'backend'
+    const { rerender } = render(
+      <UnsentPrompts sessionId="s1" onSendAgain={onSendAgain} missingMessages />
+    )
+    // The footer has the offline sign: the line starts with the short form.
+    expect(screen.getByTestId('chat-offline-status')).toHaveTextContent(
+      /^Offline\. Newer messages may be missing\.$/
+    )
+
+    state.footerShown = false
+    rerender(
+      <UnsentPrompts
+        sessionId="s1"
+        onSendAgain={onSendAgain.bind(null)}
+        missingMessages
+      />
+    )
+    expect(screen.getByTestId('chat-offline-status')).toHaveTextContent(
+      /^Offline\. Reconnecting… Newer messages may be missing\.$/
+    )
+  })
 })

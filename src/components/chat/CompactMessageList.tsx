@@ -34,6 +34,7 @@ import {
 import { MessageItem } from './MessageItem'
 import { hasMultipleSenders } from './SentByLabel'
 import { getProviderChangeBeforeMessage } from './message-settings-labels'
+import { NewMessagesSeparator } from './NewMessagesSeparator'
 import { ProviderChangeSeparator } from './ProviderChangeSeparator'
 import { EditedFilesDisplay } from './EditedFilesDisplay'
 import { AskUserQuestion } from './AskUserQuestion'
@@ -107,11 +108,14 @@ interface CompactMessageListProps {
   isLoadingOlder?: boolean
   onLoadOlderRuns?: () => void
   loadedRunStartIndex?: number
+  /** First message that arrived with a refresh after a drop (#182) */
+  newMessagesFromId?: string | null
   hiddenPromptCount?: number
   onRevealOlderPrompts?: () => void
 }
 
 type RenderItem =
+  | { kind: 'new-messages' }
   | { kind: 'message'; message: ChatMessage; globalIndex: number }
   | {
       kind: 'compact'
@@ -743,6 +747,7 @@ export const CompactMessageList = memo(
         isLoadingOlder = false,
         onLoadOlderRuns,
         loadedRunStartIndex = 0,
+        newMessagesFromId = null,
         hiddenPromptCount = 0,
         onRevealOlderPrompts,
       },
@@ -886,6 +891,11 @@ export const CompactMessageList = memo(
         }
 
         messages.forEach((message, globalIndex) => {
+          if (message.id === newMessagesFromId) {
+            flush()
+            items.push({ kind: 'new-messages' })
+          }
+
           if (message.role === 'user') {
             flush()
             items.push({ kind: 'message', message, globalIndex })
@@ -922,7 +932,7 @@ export const CompactMessageList = memo(
 
         flush()
         return items
-      }, [messages, lastIndex, hasFollowUpMap])
+      }, [messages, lastIndex, hasFollowUpMap, newMessagesFromId])
 
       const renderMessageItem = useCallback(
         (
@@ -1139,7 +1149,11 @@ export const CompactMessageList = memo(
             </button>
           )}
 
-          {renderItems.map(item => {
+          {renderItems.map((item, itemIndex) => {
+            if (item.kind === 'new-messages') {
+              return <NewMessagesSeparator key="new-messages" />
+            }
+
             if (item.kind === 'message') {
               const hasFollowUpMessage =
                 item.message.role === 'assistant' &&
@@ -1267,9 +1281,11 @@ export const CompactMessageList = memo(
               )
             }
 
+            // The answer above the "New messages" line was the latest when the
+            // user read it: keep its text open, or the view would jump.
             const isLatestCompact =
-              renderItems.length > 0 &&
-              renderItems[renderItems.length - 1] === item
+              itemIndex === renderItems.length - 1 ||
+              renderItems[itemIndex + 1]?.kind === 'new-messages'
             const latestTextIsRecap =
               Boolean(item.latestText) &&
               RECAP_HEADING_RE.test(item.latestText ?? '')

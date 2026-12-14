@@ -406,6 +406,12 @@ export interface Session {
   total_runs?: number
   /** Index (in metadata.runs) of the first run included in `messages`. 0 = oldest loaded. */
   loaded_run_start_index?: number
+  /**
+   * Client only: the connection this copy was loaded on
+   * (src/lib/connection-state.ts). Lower than the current one = the copy may
+   * miss newer messages.
+   */
+  loaded_in_connection?: number
   /** The session's next pending schedule (agent wakeup or user prompt) */
   scheduled_wakeup?: ScheduledWakeup
 }

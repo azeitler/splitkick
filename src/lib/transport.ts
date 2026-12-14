@@ -15,6 +15,7 @@ import {
   setWsConnected,
 } from './environment'
 import { ATS_HTTP_WARNING, atsBlocksUrl } from './ats'
+import { noteConnectionLost, noteConnectionOpened } from './connection-state'
 import { generateId } from './uuid'
 import { logNativeError } from './native-log'
 import { isServerWindows } from './platform'
@@ -932,6 +933,7 @@ class WsTransport {
       this._lastInbound = Date.now()
       this.startLivenessTimer()
       this._hasConnectedOnce = true
+      noteConnectionOpened()
       this.setConnected(true)
       this.connectRetryAttempt = 0
 
@@ -974,56 +976,78 @@ class WsTransport {
       })
     }
 
-    this.ws.onclose = () => {
-      const wasConnected = this._connected
-
-      if (wasConnected) {
-        for (const callback of this._establishedDisconnectListeners) {
-          try {
-            callback()
-          } catch (error) {
-            console.error(
-              '[WsTransport] Established disconnect listener failed:',
-              error
-            )
-          }
-        }
-      }
-
-      this.clearConnectWatchdog()
-      this.stopLivenessTimer()
-      this.ws = null
-
-      this.setConnected(false)
-      if (wasConnected && getActiveRemoteConnection()) {
-        void this.recoverRemoteAfterDrop()
-      }
-
-      // Clear event buffer — stale events from a dead connection
-      // must not be delivered when the next connection opens.
-      this.eventBuffer.clear()
-
-      // Reject all pending command promises immediately — the server
-      // response will never arrive on this socket. Prevents waiting
-      // the full timeout (up to 10 min for long-running commands).
-      for (const [, pending] of this.pending.entries()) {
-        clearTimeout(pending.timeout)
-        pending.reject(new Error('WebSocket disconnected'))
-      }
-      this.pending.clear()
-
-      // Clear queued-but-unsent messages so a later page bootstrap cannot
-      // spawn duplicate CLI processes.
-      this.queue = []
-
-      if (this.allowReconnect || (!wasConnected && !this._hasConnectedOnce)) {
-        this.scheduleConnectRetry()
-      }
-    }
+    this.ws.onclose = () => this.handleClose()
 
     this.ws.onerror = () => {
       // onclose will fire after onerror
     }
+  }
+
+  private handleClose(): void {
+    const wasConnected = this._connected
+
+    if (wasConnected) {
+      noteConnectionLost(this._lastInbound)
+      for (const callback of this._establishedDisconnectListeners) {
+        try {
+          callback()
+        } catch (error) {
+          console.error(
+            '[WsTransport] Established disconnect listener failed:',
+            error
+          )
+        }
+      }
+    }
+
+    this.clearConnectWatchdog()
+    this.stopLivenessTimer()
+    this.ws = null
+
+    this.setConnected(false)
+    if (wasConnected && getActiveRemoteConnection()) {
+      void this.recoverRemoteAfterDrop()
+    }
+
+    // Clear event buffer — stale events from a dead connection
+    // must not be delivered when the next connection opens.
+    this.eventBuffer.clear()
+
+    // Reject all pending command promises immediately — the server
+    // response will never arrive on this socket. Prevents waiting
+    // the full timeout (up to 10 min for long-running commands).
+    for (const [, pending] of this.pending.entries()) {
+      clearTimeout(pending.timeout)
+      pending.reject(new Error('WebSocket disconnected'))
+    }
+    this.pending.clear()
+
+    // Clear queued-but-unsent messages so a later page bootstrap cannot
+    // spawn duplicate CLI processes.
+    this.queue = []
+
+    if (this.allowReconnect || (!wasConnected && !this._hasConnectedOnce)) {
+      this.scheduleConnectRetry()
+    }
+  }
+
+  /**
+   * Leave a connection that gives no sign of life. `close()` alone waits for
+   * the server's answer, which a dead connection never gives: `onclose` came
+   * many seconds later, and until then the app looked connected (#182).
+   */
+  private dropDeadSocket(): void {
+    const ws = this.ws
+    if (!ws) return
+    ws.onopen = null
+    ws.onmessage = null
+    ws.onclose = null
+    try {
+      ws.close()
+    } catch {
+      // Already closed.
+    }
+    this.handleClose()
   }
 
   // Commands that spawn/attach to long-lived processes or are critical to
@@ -1321,11 +1345,7 @@ class WsTransport {
         console.warn(
           '[WsTransport] No inbound traffic, closing stale connection'
         )
-        try {
-          this.ws.close()
-        } catch {
-          // Ignore close errors; a successful close triggers recovery.
-        }
+        this.dropDeadSocket()
       }
     }, WsTransport.LIVENESS_CHECK_INTERVAL)
   }
@@ -1352,11 +1372,7 @@ class WsTransport {
       // the liveness timeout immediately so iOS resume adds no extra delay.
       if (Date.now() - this._lastInbound > WsTransport.INBOUND_TIMEOUT) {
         console.warn('[WsTransport] Stale socket after resume, reconnecting')
-        try {
-          this.ws?.close()
-        } catch {
-          // Ignore close errors; a successful close triggers recovery.
-        }
+        this.dropDeadSocket()
       }
       return
     }

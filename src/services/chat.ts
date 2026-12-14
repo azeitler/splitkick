@@ -69,6 +69,7 @@ import {
   resolveBackendCliPath,
 } from '@/services/cli-binary'
 import type { StoredReviewResults, Worktree } from '@/types/projects'
+import { getConnection } from '@/lib/connection-state'
 import {
   isWsDisconnectError,
   preserveQueryCacheOnError,
@@ -355,7 +356,13 @@ export function useSessions(
       ? [...chatQueryKeys.sessions(worktreeId ?? ''), 'with-counts']
       : chatQueryKeys.sessions(worktreeId ?? ''),
     queryFn: async (): Promise<WorktreeSessions> => {
-      if (!hasBackendTransport() || !worktreeId || !worktreePath) {
+      // All views of a worktree share this query, and a refetch runs the
+      // function of the view that rendered last. It may have no path yet;
+      // an empty answer would then replace the list of all views.
+      const path =
+        worktreePath ??
+        (worktreeId && useChatStore.getState().getWorktreePath(worktreeId))
+      if (!hasBackendTransport() || !worktreeId || !path) {
         return {
           worktree_id: '',
           sessions: [],
@@ -368,7 +375,7 @@ export function useSessions(
         logger.debug('Loading sessions', { worktreeId, includeMessageCounts })
         const sessions = await invoke<WorktreeSessions>('get_sessions', {
           worktreeId,
-          worktreePath,
+          worktreePath: path,
           includeMessageCounts,
         })
         logger.info('Sessions loaded', { count: sessions.sessions.length })
@@ -837,7 +844,22 @@ export function mergeFetchedSession(
   fresh: Session,
   isSending: boolean
 ): Session {
-  if (!cached || cached.messages.length <= fresh.messages.length) return fresh
+  if (!cached) return fresh
+  if (cached.messages.length <= fresh.messages.length) {
+    // Missed turns came in while the user's new message is not yet in the run
+    // log (#182): keep that message at the end.
+    const own = cached.messages.at(-1)
+    const stored = fresh.messages.filter(m => m.role === 'user').at(-1)
+    const ownIsStored =
+      stored?.content === own?.content &&
+      !cached.messages.slice(0, -1).some(m => m.id === stored?.id)
+    return isSending &&
+      own?.role === 'user' &&
+      !ownIsStored &&
+      !fresh.messages.some(m => m.id === own.id)
+      ? { ...fresh, messages: [...fresh.messages, own] }
+      : fresh
+  }
   // Checked before the cancelled-turn rule: a refetch can read the disk
   // before the backend writes the new run, and an older cancelled turn in
   // the window would then drop the new user message.
@@ -870,6 +892,25 @@ export function mergeFetchedSession(
   }
 }
 
+/** `get_session` for the newest runs, marked with the connection it ran on. */
+async function invokeSessionWindow(
+  sessionId: string,
+  worktreeId: string,
+  worktreePath: string
+): Promise<Session> {
+  const { count } = getConnection()
+  const session = await invoke<Session>('get_session', {
+    sessionId,
+    worktreeId,
+    worktreePath,
+    limit: INITIAL_RUN_LIMIT,
+  })
+  // The local desktop app has no connection to lose.
+  return session && count > 0
+    ? { ...session, loaded_in_connection: count }
+    : session
+}
+
 /**
  * Load the window `useSession` loads (the newest INITIAL_RUN_LIMIT runs) and
  * merge it with the cached copy, so older pages the user loaded stay.
@@ -885,12 +926,7 @@ export async function fetchSessionWindow(
   worktreeId: string,
   worktreePath: string
 ): Promise<Session> {
-  const fresh = await invoke<Session>('get_session', {
-    sessionId,
-    worktreeId,
-    worktreePath,
-    limit: INITIAL_RUN_LIMIT,
-  })
+  const fresh = await invokeSessionWindow(sessionId, worktreeId, worktreePath)
   return mergeFetchedSession(
     queryClient.getQueryData<Session>(chatQueryKeys.session(sessionId)),
     fresh,
@@ -922,12 +958,11 @@ export function useSession(
 
       try {
         logger.debug('[useSession] fetching from disk', { sessionId })
-        const session = await invoke<Session>('get_session', {
-          worktreeId,
-          worktreePath,
+        const session = await invokeSessionWindow(
           sessionId,
-          limit: INITIAL_RUN_LIMIT,
-        })
+          worktreeId,
+          worktreePath
+        )
         logger.info('[useSession] loaded', {
           sessionId,
           messageCount: session.messages.length,

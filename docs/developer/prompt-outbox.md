@@ -85,6 +85,35 @@ the composer does not promise that the message will send. We chose this over hol
 them later ourselves: the transport already does the sending, and every
 resend from the outbox would need the duplicate check anyway.
 
+## Missing newer messages (#182)
+
+A chat on a WebSocket client (Web Access, remote connection) can be older than
+the host. The line above the input says so. The local desktop app has no
+WebSocket, so it never shows the line.
+
+- **Is the chat behind?** `src/lib/connection-state.ts` counts the opened
+  connections. `invokeSessionWindow()` stores the count on each loaded session
+  (`loaded_in_connection`). A lower number than the current count means that
+  events can be missing.
+- **When does the sign show?** One second after the client lost the host, if
+  the chat is still behind. The second counts from the loss, not from the
+  reconnect. If the server was silent for more than 25 s (a heartbeat comes
+  each 20 s), the page slept, and the second counts from the last server
+  message. So a short drop shows nothing, and after a long sleep the sign is
+  there at once. A failed refresh shows at once, with Retry.
+- **What does it claim?** "Newer messages are missing" only when the session
+  list of the host has a later run than the chat (`hostHasNewerRun`). Else it
+  says that it checks. It never shows a number.
+- **Arrival:** `findFirstMissedMessage` finds the first message that the chat
+  did not have. `NewMessagesSeparator` marks it, the reading position stays,
+  and the button to the end says "New messages".
+- **Sending** cancels the running session query. `MissingMessagesNotice`
+  starts it again, so a send does not hide missing turns.
+
+Code: `useMissingMessages.ts`, `MissingMessagesNotice.tsx`. Tests:
+`e2e/tests/missing-messages.spec.ts` (mocked, phone and desktop, normal and
+compact) and `e2e/server/tests/missing-messages.spec.ts` (real server).
+
 ## Tests
 
 - **Unit:** `src/lib/prompt-outbox.test.ts` (write, confirm, fail, reload, no

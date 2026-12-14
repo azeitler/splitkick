@@ -16,10 +16,13 @@ import {
   type OutboxEntry,
 } from '@/lib/prompt-outbox'
 import { formatRelativeTime } from '@/lib/relative-time'
+import { ComposerNotice } from './ComposerNotice'
 
 interface UnsentPromptsProps {
   sessionId: string
   onSendAgain: (entry: OutboxEntry) => void
+  /** The chat may miss newer messages; shown while offline (#182). */
+  missingMessages?: boolean
 }
 
 function attachmentCount(entry: OutboxEntry): number {
@@ -45,6 +48,7 @@ function attachmentCount(entry: OutboxEntry): number {
 export const UnsentPrompts = memo(function UnsentPrompts({
   sessionId,
   onSendAgain,
+  missingMessages = false,
 }: UnsentPromptsProps) {
   const reason = useOfflineReason()
   const footerShown = useSidebarFooterShown()
@@ -58,19 +62,18 @@ export const UnsentPrompts = memo(function UnsentPrompts({
   const showReason = !!reason && !footerShown
   const showWaiting = reason === 'backend' && waiting > 0
 
-  if (unsent.length === 0 && !showReason && !showWaiting) return null
+  const showMissing = reason === 'backend' && missingMessages
+  const showStatus = showReason || showWaiting || showMissing
+
+  if (unsent.length === 0 && !showStatus) return null
 
   return (
     <div
       data-testid="unsent-prompts"
       className="mb-2 flex flex-col gap-1.5 px-2 md:px-0"
     >
-      {(showReason || showWaiting) && (
-        <div
-          role="status"
-          data-testid="chat-offline-status"
-          className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-foreground"
-        >
+      {showStatus && (
+        <ComposerNotice data-testid="chat-offline-status">
           <WifiOff className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
           <span>
             {showReason && reason && (
@@ -78,15 +81,23 @@ export const UnsentPrompts = memo(function UnsentPrompts({
                 {OFFLINE_TEXT[reason]}
               </span>
             )}
-            {showReason && showWaiting && ' '}
+            {showMissing && (
+              <>
+                {showReason ? ' ' : 'Offline. '}
+                <span data-testid="missing-messages" data-phase="offline">
+                  Newer messages may be missing.
+                </span>
+              </>
+            )}
+            {(showReason || showMissing) && showWaiting && ' '}
             {showWaiting && (
               <span data-testid="outbox-waiting">
-                {showReason ? '' : 'Offline. '}Your message is saved until the
-                connection is back.
+                {showReason || showMissing ? '' : 'Offline. '}Your message is
+                saved until the connection is back.
               </span>
             )}
           </span>
-        </div>
+        </ComposerNotice>
       )}
       {unsent.map(entry => {
         const attachments = attachmentCount(entry)
