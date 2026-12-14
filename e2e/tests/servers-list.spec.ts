@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { test, expect, asDesktopApp } from '../fixtures/tauri-mock'
+import { defaultResponses } from '../fixtures/invoke-handlers'
 import type { Page } from '@playwright/test'
 
 // The Servers tab's list in the desktop app: two lines per server, a warning
@@ -141,6 +142,41 @@ test('two lines, warnings, groups and a count', async ({ mockPage }) => {
     )
     await shot(mockPage, 'servers-list-dark')
   }
+})
+
+// Opening a server clears the selected project. That is not Home: the Servers
+// tab and its list must stay. The tab is already open here, as after a
+// restart: a click on the tab itself would keep the sidebar open.
+test.describe('with a project open and the Servers tab showing', () => {
+  test.use({
+    responseOverrides: {
+      load_ui_state: {
+        ...(defaultResponses.load_ui_state as object),
+        sidebar_tab: 'servers',
+        left_sidebar_visible: true,
+      },
+    },
+  })
+
+  test('a click on a server keeps the sidebar', async ({ mockPage }) => {
+    await asDesktopApp(mockPage)
+    await expect(mockPage.getByPlaceholder('Filter worktrees')).toBeVisible()
+    const list = mockPage.getByTestId('sidebar-servers-section')
+    await expect(list).toBeVisible()
+
+    await mockPage
+      .getByTestId('sidebar-server-row-local')
+      .getByRole('button')
+      .first()
+      .click()
+    await expect(mockPage.getByTestId('server-detail')).toBeVisible()
+    await shot(mockPage, 'server-click')
+    await expect(list).toBeVisible()
+    await expect(mockPage.getByTestId('vertical-nav-home')).not.toHaveAttribute(
+      'aria-current',
+      'page'
+    )
+  })
 })
 
 async function shot(page: Page, name: string) {

@@ -9,6 +9,10 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- **A click on a server keeps the sidebar.** When a project or session was
+  open, a click on a server in the Servers tab hid the sidebar and marked Home
+  in the navigation.
+
 - **A chat says when messages may be missing.** In Web Access a chat could
   show an old state after the connection was gone or the phone slept. A line
   above the input now says that messages may be missing, that Splitkick

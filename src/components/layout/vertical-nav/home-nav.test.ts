@@ -13,6 +13,9 @@ describe('home navigation', () => {
       archivedViewOpen: false,
       activeScheduleId: null,
       activeGraphId: null,
+      activeServerId: null,
+      activeAutomationId: null,
+      activeReportId: null,
     })
   })
 
@@ -41,5 +44,22 @@ describe('home navigation', () => {
 
     useUIStore.setState({ archivedViewOpen: false, activeScheduleId: 'sch-1' })
     expect(renderHook(() => useIsHomeNavActive()).result.current).toBe(false)
+  })
+
+  // Every page in MainWindowContent that shows instead of Home. A missing one
+  // makes the layout treat the page as Home and hide the sidebar.
+  it.each([
+    { archivedViewOpen: true },
+    { activeScheduleId: 'sch-1' },
+    { activeGraphId: 'graph-1' },
+    { activeServerId: 'local' },
+    { activeAutomationId: 'auto-1' },
+    { activeReportId: 'report-1' },
+  ])('is not active while %o shows', page => {
+    useUIStore.setState(page)
+    expect(renderHook(() => useIsHomeNavActive()).result.current).toBe(false)
+
+    openHome()
+    expect(renderHook(() => useIsHomeNavActive()).result.current).toBe(true)
   })
 })

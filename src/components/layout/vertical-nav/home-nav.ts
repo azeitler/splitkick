@@ -3,12 +3,13 @@ import { useChatStore } from '@/store/chat-store'
 import { useProjectsStore } from '@/store/projects-store'
 import { useUIStore } from '@/store/ui-store'
 
-/** Whether the Home view shows: Home, and no Archived, graph or schedule
- *  page over it. The vertical navigation marks its Home item with it. */
+/** Whether the Home view shows: Home, and none of the pages over it (Archived,
+ *  graph, schedule, server, automation, report; see `MainWindowContent`). The vertical navigation marks its Home item with it. */
 export function useIsHomeNavActive(): boolean {
   const archivedOpen = useUIStore(state => state.archivedViewOpen)
   const graphOpen = useUIStore(state => state.activeGraphId !== null)
   const scheduleOpen = useUIStore(state => state.activeScheduleId !== null)
+  const serverOpen = useUIStore(state => state.activeServerId !== null)
   const automationOpen = useUIStore(state => state.activeAutomationId !== null)
   const reportOpen = useUIStore(state => state.activeReportId !== null)
   return (
@@ -16,6 +17,7 @@ export function useIsHomeNavActive(): boolean {
     !archivedOpen &&
     !graphOpen &&
     !scheduleOpen &&
+    !serverOpen &&
     !automationOpen &&
     !reportOpen
   )
