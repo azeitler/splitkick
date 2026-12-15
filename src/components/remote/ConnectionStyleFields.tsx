@@ -122,37 +122,53 @@ export function ConnectionStyleFields({
         />
         {locked && (
           <dl
-            className="grid grid-cols-[auto_1fr] gap-x-3 text-xs"
+            className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm"
             data-testid="connection-style-summary"
           >
-            <dt className="text-muted-foreground">Group</dt>
-            <dd data-testid="connection-style-group">
-              {shown.group ?? 'None'}
-            </dd>
-            <dt className="text-muted-foreground">Color</dt>
-            <dd data-testid="connection-style-color">
-              {colorLabel(shown.color)}
-            </dd>
-            <dt className="text-muted-foreground">Icon</dt>
-            <dd
-              data-testid="connection-style-icon"
-              data-icon={shown.icon ?? ''}
-              title={shown.icon ?? undefined}
-              className="flex items-center"
-            >
-              {shown.icon ? (
-                <Suspense fallback={null}>
-                  <ServerIconGlyph
-                    name={shown.icon}
-                    fallback={shown.icon}
-                    className="size-4"
-                    aria-label={shown.icon}
+            <div className="flex items-center gap-1.5">
+              <dt className="text-muted-foreground">Group</dt>
+              <dd data-testid="connection-style-group">
+                {shown.group ?? 'None'}
+              </dd>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <dt className="text-muted-foreground">Color</dt>
+              <dd
+                data-testid="connection-style-color"
+                className="flex items-center gap-1"
+              >
+                {shown.color && (
+                  <span
+                    className="size-3 rounded-full"
+                    style={{ backgroundColor: shown.color }}
+                    aria-hidden="true"
                   />
-                </Suspense>
-              ) : (
-                'None'
-              )}
-            </dd>
+                )}
+                {colorLabel(shown.color)}
+              </dd>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <dt className="text-muted-foreground">Icon</dt>
+              <dd
+                data-testid="connection-style-icon"
+                data-icon={shown.icon ?? ''}
+                title={shown.icon ?? undefined}
+                className="flex items-center"
+              >
+                {shown.icon ? (
+                  <Suspense fallback={null}>
+                    <ServerIconGlyph
+                      name={shown.icon}
+                      fallback={shown.icon}
+                      className="size-4"
+                      aria-label={shown.icon}
+                    />
+                  </Suspense>
+                ) : (
+                  'None'
+                )}
+              </dd>
+            </div>
           </dl>
         )}
         {locked && <Lock className="ml-auto size-3.5 text-muted-foreground" />}
