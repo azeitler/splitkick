@@ -15,7 +15,7 @@ import {
   MobileTabPage,
 } from './MobileTabPage'
 
-/** The History tab: the sessions you opened, most recent first. */
+/** The History tab: the sessions you opened, newest activity first. */
 export const MobileHistoryTab = memo(function MobileHistoryTab() {
   const { data, isLoading } = useAllSessions()
   const storeState = useCanvasStoreState()
@@ -50,7 +50,7 @@ export const MobileHistoryTab = memo(function MobileHistoryTab() {
         </p>
       ) : rows.length === 0 ? (
         <MobileEmptyState icon={History} title="No history yet">
-          Sessions you open appear here, most recent first.
+          Sessions you open appear here, newest activity first.
         </MobileEmptyState>
       ) : (
         <>

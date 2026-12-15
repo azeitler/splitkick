@@ -1,6 +1,5 @@
 import type { AllSessionsEntry } from '@/types/chat'
 import { isFolder, type Project } from '@/types/projects'
-import { toMilliseconds } from '@/lib/relative-time'
 import { navigateToProject } from '@/lib/navigate-to-session'
 import { useUIStore } from '@/store/ui-store'
 import { isUnreadSession } from '@/components/unread/unread-utils'
@@ -10,27 +9,19 @@ import {
 } from '@/components/home/home-utils'
 
 /**
- * Every session the user has opened, most recently opened first — the History
- * tab.
+ * Every session the user has opened, newest activity first — the History
+ * tab, and its first row is Home's Continue.
  *
- * Ordered by `last_opened_at`, not by activity: History answers "where was I?",
- * so a session an agent kept writing to while you looked elsewhere must not
- * jump to the top. Sessions never opened (created over MCP, for example) are
- * left out.
- *
- * `activityAt` is replaced with the open time, because it is the time the row
- * shows and the list must read in the order it is sorted.
+ * Ordered by activity, like every other recents list: viewing a session must
+ * not move it to the top. Sessions never opened (created over MCP, for
+ * example) are left out.
  */
 export function recentlyOpenedSessions(
   entries: readonly AllSessionsEntry[]
 ): HomeSessionEntry[] {
-  const rows: HomeSessionEntry[] = []
-  for (const row of flattenAllSessions(entries)) {
-    const openedAt = row.session.last_opened_at
-    if (openedAt == null) continue
-    rows.push({ ...row, activityAt: toMilliseconds(openedAt) })
-  }
-  return rows.sort((a, b) => b.activityAt - a.activityAt)
+  return flattenAllSessions(entries).filter(
+    row => row.session.last_opened_at != null
+  )
 }
 
 /**

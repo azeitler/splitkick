@@ -122,10 +122,12 @@ describe('MobileTabShell', () => {
       ).toBeTruthy()
     })
 
-    it('offers only the last opened session to continue', () => {
+    it('offers the opened session with the newest activity to continue', () => {
+      // `older` was viewed last; viewing alone must not make it the one to
+      // continue.
       withSessions([
-        session('older', { last_opened_at: 100 }),
-        session('latest', { last_opened_at: 900 }),
+        session('older', { last_message_at: 100, last_opened_at: 900 }),
+        session('latest', { last_message_at: 900, last_opened_at: 100 }),
       ])
       renderShell()
 
@@ -187,7 +189,7 @@ describe('MobileTabShell', () => {
 
       it('lists every other session under Recent, without repeating rows', () => {
         withSessions([
-          session('continue-me', { last_opened_at: 900 }),
+          session('continue-me', { last_message_at: 900, last_opened_at: 900 }),
           session('finished', {
             last_run_status: 'completed',
             updated_at: 500,
@@ -320,10 +322,11 @@ describe('MobileTabShell', () => {
       useUIStore.setState({ mobileActiveTab: 'history' })
     })
 
-    it('lists opened sessions, most recently opened first', () => {
+    it('lists opened sessions, newest activity first', () => {
+      // `first` was viewed last, but `second` has the newer activity.
       withSessions([
-        session('first', { last_opened_at: 100 }),
-        session('second', { last_opened_at: 200 }),
+        session('first', { last_message_at: 100, last_opened_at: 200 }),
+        session('second', { last_message_at: 200, last_opened_at: 100 }),
         session('never'),
       ])
       renderShell()

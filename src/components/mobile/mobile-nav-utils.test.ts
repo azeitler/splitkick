@@ -44,16 +44,17 @@ function project(id: string, extra: Partial<Project> = {}): Project {
 }
 
 describe('recentlyOpenedSessions', () => {
-  it('orders by when a session was opened, not by activity', () => {
-    // `busy` has the newest activity, but `visited` was opened last.
+  it('orders by activity, not by when a session was opened', () => {
+    // `visited` was opened last, but `busy` has the newest activity. Viewing a
+    // session must not move it to the top.
     const rows = recentlyOpenedSessions([
       entry([
-        session('busy', { last_message_at: 9_000, last_opened_at: 100 }),
         session('visited', { last_message_at: 10, last_opened_at: 500 }),
+        session('busy', { last_message_at: 9_000, last_opened_at: 100 }),
       ]),
     ])
 
-    expect(rows.map(row => row.session.id)).toEqual(['visited', 'busy'])
+    expect(rows.map(row => row.session.id)).toEqual(['busy', 'visited'])
   })
 
   it('leaves out sessions that were never opened', () => {
@@ -76,13 +77,12 @@ describe('recentlyOpenedSessions', () => {
     expect(rows.map(row => row.session.id)).toEqual(['live'])
   })
 
-  it('shows the open time, the time the list is ordered by', () => {
+  it('shows the activity time, the time the list is ordered by', () => {
     const [row] = recentlyOpenedSessions([
-      entry([session('s', { last_message_at: 1, last_opened_at: 1_700 })]),
+      entry([session('s', { last_message_at: 1_200, last_opened_at: 1_700 })]),
     ])
 
-    // Unix seconds, normalised to milliseconds for the relative-time label.
-    expect(row?.activityAt).toBe(1_700_000)
+    expect(row?.activityAt).toBe(1_200)
   })
 })
 

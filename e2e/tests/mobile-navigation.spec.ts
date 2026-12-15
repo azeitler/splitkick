@@ -345,3 +345,73 @@ test.describe('Phone session menu at true size', () => {
     }
   })
 })
+
+// History and Continue list the sessions you opened, by activity: viewing a
+// session must not move it to the top.
+test.describe('Phone recents follow activity', () => {
+  const busy = createSession({
+    name: 'Busy work',
+    last_message_at: 1_700_000_800,
+    last_opened_at: 1_700_000_100,
+  })
+  const quiet = createSession({
+    name: 'Quiet work',
+    order: 1,
+    last_message_at: 1_700_000_050,
+    last_opened_at: 1_700_000_900,
+  })
+  const tree = createWorktree(project.id, {
+    name: 'calm-otter',
+    sessions: [busy, quiet],
+  })
+
+  test.use({
+    responseOverrides: {
+      ...phoneOverrides,
+      list_worktrees: [tree],
+      get_worktree: tree,
+      list_all_sessions: {
+        entries: [
+          {
+            project_id: project.id,
+            project_name: project.name,
+            worktree_id: tree.id,
+            worktree_name: tree.name,
+            worktree_path: tree.path,
+            sessions: [busy, quiet],
+          },
+        ],
+      },
+    },
+  })
+
+  test.beforeEach(async ({ mockPage }) => {
+    await mockPage.addStyleTag({
+      content: '.tsqd-parent-container { display: none !important; }',
+    })
+  })
+
+  test('viewing a session does not move it in History or Continue', async ({
+    mockPage,
+  }) => {
+    const continueRow = mockPage.getByTestId('mobile-home-continue')
+    await expect(continueRow).toContainText('Busy work')
+
+    await mockPage.getByRole('tab', { name: 'History' }).click()
+    const rows = mockPage
+      .getByTestId('mobile-history-sessions')
+      .getByRole('button')
+    await expect(rows).toHaveText([/Busy work/, /Quiet work/])
+
+    // View the quiet session and come back.
+    await rows.filter({ hasText: 'Quiet work' }).click()
+    await expect(mockPage.getByTestId('session-chat-modal-swipe')).toBeVisible()
+    await mockPage.getByTestId('session-modal-back').click()
+
+    await expect(mockPage.getByTestId('mobile-tab-history')).toBeVisible()
+    await expect(rows).toHaveText([/Busy work/, /Quiet work/])
+
+    await mockPage.getByRole('tab', { name: 'Home' }).click()
+    await expect(continueRow).toContainText('Busy work')
+  })
+})
