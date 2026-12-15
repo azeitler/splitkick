@@ -7,6 +7,56 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.7.3] - 2026-12-15
+
+Built on Jean 0.1.73.
+
+### Added
+
+- **Server look you can change.** The add and edit server form shows the group,
+  color and icon from the connect link or the server. Edit them to set your
+  own, which win in the sidebar and the server view, or reset to the server's
+  values. (#187)
+
+- **Filter for many servers.** The Servers tab and the server connections
+  dialog get a filter by name, address or group when you have more than 8
+  servers. The dialog keeps its title and Manage Servers in view. (#187)
+
+- **1Password item has the connect link.** "Save to 1Password" now adds the
+  full connect link (hidden, with token) and the same link without the token,
+  both with group, color and icon. "From 1Password" fills group, color and
+  icon too. (#189)
+
+### Changed
+
+- **Add server is a dialog again.** "Add server" and connect links open the
+  add form in a modal. The main area and the sidebar stay as they are. (#187)
+
+- **Server connections button is back.** The server button in the sidebar
+  footer lists your servers as in the Servers tab. Manage Servers opens the
+  tab. (#187)
+
+- **History and Continue follow activity.** On the phone layout, the History
+  tab and Home's Continue row sort the sessions you opened by their latest
+  activity, so viewing a session no longer moves it to the top.
+
+### Fixed
+
+- **Claude re-login works in a remote window.** A click on the sign-in link in
+  the login window opens the full URL in the browser on this computer, without
+  a warning, and the code you paste goes to the server's CLI.
+
+- **"Open System Settings" works again.** The Full Disk Access button in
+  Settings opened nothing in the desktop app unless Web Access was running.
+
+- **No run in a deleted worktree.** A message queued in a session no longer
+  starts a run after an agent deletes the session's worktree, and the app log
+  now records who deleted or archived a worktree.
+
+- **No "Setup script failed" for a deleted worktree.** The toast does not show
+  for a worktree that no longer exists, and "Debug in new Session" falls back
+  to the project's base session when the worktree is gone.
+
 ## [1.7.2] - 2026-12-15
 
 Built on Jean 0.1.73.
@@ -4304,7 +4354,8 @@ Built on Jean 0.1.73.
     status now wins over a waiting status. It still does not hide a run that is
     in flight, scheduled, or crashed.
 
-[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.2...HEAD
+[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.3...HEAD
+[1.7.3]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.2...splitkick-v1.7.3
 [1.7.2]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.1...splitkick-v1.7.2
 [1.7.1]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.0...splitkick-v1.7.1
 [1.7.0]: https://github.com/azeitler/splitkick/compare/splitkick-v1.6.6...splitkick-v1.7.0
