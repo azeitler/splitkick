@@ -87,11 +87,12 @@ describe('remote connections', () => {
     )
     expect(link).not.toContain('#')
     expect(link).not.toContain('%23')
-    // The desktop ignores both and still reads the rest.
+    // The add form shows them until the server answers (#187).
     expect(parseConnectionLink(link)).toEqual({
       name: 'Mac 2',
       url: 'http://mac-2:3456',
       token: 'tok',
+      instance: { color: '#3B82F6', group: 'Home Office', icon: null },
     })
     expect(new URL(link).searchParams.get('group')).toBe('Home Office')
   })
@@ -223,6 +224,43 @@ describe('remote connections', () => {
     expect(updated.sshUser).toBe('deploy')
     // Default SSH port is not stored.
     expect(updated.sshPort).toBeUndefined()
+  })
+
+  it('reads color, group and icon from a connect link, and drops bad ones (#187)', () => {
+    expect(
+      parseConnectionLink(
+        'splitkick://connect?url=https%3A%2F%2Fbox.example&color=22c55e&group=Office&icon=building-2'
+      )?.instance
+    ).toEqual({ color: '#22C55E', group: 'Office', icon: 'building-2' })
+    expect(
+      parseConnectionLink(
+        'splitkick://connect?url=https%3A%2F%2Fbox.example&color=nope&icon=Bad%20Icon'
+      )
+    ).not.toHaveProperty('instance')
+  })
+
+  it('saves a style override, and removes it when the form sends none (#187)', async () => {
+    const remote = await addRemoteConnection({
+      name: 'Build server',
+      url: 'https://jean.example.com',
+      token: 't',
+      styleOverride: { color: '#3b82f6', group: ' Office ', icon: 'server' },
+    })
+    expect(remote.styleOverride).toEqual({
+      color: '#3B82F6',
+      group: 'Office',
+      icon: 'server',
+    })
+    expect(getRemoteConnections()[0]?.styleOverride).toEqual(
+      remote.styleOverride
+    )
+
+    const reset = await updateRemoteConnection(remote.id, {
+      name: remote.name,
+      url: remote.url,
+      token: 't',
+    })
+    expect(reset).not.toHaveProperty('styleOverride')
   })
 
   it('tracks the active remote connection reactively', async () => {

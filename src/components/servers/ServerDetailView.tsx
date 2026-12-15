@@ -25,7 +25,7 @@ import { isNativeApp } from '@/lib/environment'
 import {
   instanceInfoKey,
   isOutdatedServerError,
-  rememberedInstanceStyle,
+  effectiveInstanceStyle,
   serverProbeKey,
   serverWarnings,
   useInstanceInfo,
@@ -205,9 +205,7 @@ function ServerInfoView({ serverId }: { serverId: string }) {
   const remoteAppVersion = remote
     ? (probe.data?.appVersion ?? info?.identity.appVersion ?? null)
     : null
-  const style = probe.data
-    ? probe.data.instance
-    : rememberedInstanceStyle(entry.id)
+  const style = effectiveInstanceStyle(entry, probe.data)
   const isActive = native && getActiveConnectionId() === entry.id
 
   if (editing && entry.connection) {

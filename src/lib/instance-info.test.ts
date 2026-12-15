@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   buildServerEntries,
+  effectiveInstanceStyle,
   fetchInstanceInfo,
   isOutdatedServerError,
   localServerEntry,
@@ -32,6 +33,35 @@ describe('instance-info', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.native = true
+  })
+
+  it('the override wins, else the probe, else what the server reported last (#187)', () => {
+    const fromServer = { color: '#3B82F6', group: 'Office', icon: 'server' }
+    const mine = { color: '#22C55E', group: 'Home', icon: null }
+    const probe = {
+      ok: true,
+      appVersion: null,
+      serverVersion: null,
+      webBuildId: null,
+      instanceName: null,
+      instance: fromServer,
+    }
+    vi.mocked(localStorage.getItem).mockReturnValue(
+      JSON.stringify({ r1: { color: '#EF4444', group: 'Old', icon: null } })
+    )
+    expect(
+      effectiveInstanceStyle({ id: 'r1', connection: remote }, probe)
+    ).toEqual(fromServer)
+    expect(
+      effectiveInstanceStyle({ id: 'r1', connection: remote }, undefined)?.group
+    ).toBe('Old')
+    expect(
+      effectiveInstanceStyle(
+        { id: 'r1', connection: { ...remote, styleOverride: mine } },
+        probe
+      )
+    ).toEqual(mine)
+    vi.mocked(localStorage.getItem).mockReset()
   })
 
   it('lists Local and the remotes in the desktop app, only this server in Web Access', () => {

@@ -3,7 +3,7 @@ import { Monitor, Plus, TriangleAlert } from 'lucide-react'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { isNativeApp } from '@/lib/environment'
 import {
-  rememberedInstanceStyle,
+  effectiveInstanceStyle,
   serverWarnings,
   useServerEntries,
   useServerProbes,
@@ -75,9 +75,7 @@ export function SidebarServersSection() {
   const sections = groupServerEntries(
     entries.map((entry, index) => {
       const probe = probes[index]
-      const style = probe?.data
-        ? (probe.data.instance ?? null)
-        : rememberedInstanceStyle(entry.id)
+      const style = effectiveInstanceStyle(entry, probe?.data)
       return {
         entry,
         probe: {

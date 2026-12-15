@@ -239,6 +239,19 @@ export function rememberedInstanceStyle(
   return readInstanceStyles()[id] ?? null
 }
 
+/**
+ * The color, group and icon shown for a server: the user's override on this
+ * machine (#187), else what the server reports (`probe`), else what it
+ * reported last.
+ */
+export function effectiveInstanceStyle(
+  entry: Pick<ServerEntry, 'id' | 'connection'>,
+  probe: RemoteServerInfo | undefined
+): RemoteInstanceStyle | null {
+  if (entry.connection?.styleOverride) return entry.connection.styleOverride
+  return probe ? (probe.instance ?? null) : rememberedInstanceStyle(entry.id)
+}
+
 export interface ServerWarning {
   kind: 'unreachable' | 'no-token' | 'version-mismatch'
   /** Fits one line of the sidebar row. */

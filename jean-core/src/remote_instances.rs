@@ -74,6 +74,46 @@ pub struct RemoteConnection {
     pub ssh_host: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ssh_port: Option<u16>,
+    /// Color, group and icon the user set for this server on this machine
+    /// (#187). Wins over what the server reports; `None` follows the server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style_override: Option<RemoteConnectionStyle>,
+}
+
+/// A local override of a server's look. A `None` field means "none", not
+/// "the server's value": the override replaces the server's style as a whole.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteConnectionStyle {
+    /// `#RRGGBB`
+    #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
+    pub group: Option<String>,
+    /// Lucide icon name in kebab-case.
+    #[serde(default)]
+    pub icon: Option<String>,
+}
+
+/// Drop values in a shape the clients do not expect (same rules as
+/// `parseInstanceStyle` in `src/lib/remote-version.ts`).
+fn clean_style(style: Option<RemoteConnectionStyle>) -> Option<RemoteConnectionStyle> {
+    let style = style?;
+    let color = clean(style.color)
+        .filter(|c| {
+            c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
+        })
+        .map(|c| c.to_uppercase());
+    let group = clean(style.group).map(|g| g.chars().take(40).collect());
+    let icon = clean(style.icon).filter(|i| {
+        i.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .chars()
+                    .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit())
+        })
+    });
+    Some(RemoteConnectionStyle { color, group, icon })
 }
 
 /// What `list_remote_connections` returns: no token, only whether one is set.
@@ -112,6 +152,8 @@ pub struct RemoteConnectionInput {
     pub ssh_host: Option<String>,
     #[serde(default)]
     pub ssh_port: Option<u16>,
+    #[serde(default)]
+    pub style_override: Option<RemoteConnectionStyle>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -183,6 +225,7 @@ fn connection_from_input(input: &RemoteConnectionInput) -> Result<RemoteConnecti
         ssh_user: clean(input.ssh_user.clone()),
         ssh_host: clean(input.ssh_host.clone()),
         ssh_port: input.ssh_port.filter(|port| *port != 0 && *port != 22),
+        style_override: clean_style(input.style_override.clone()),
     })
 }
 
@@ -717,6 +760,7 @@ mod tests {
             ssh_user: Some(" alice ".to_string()),
             ssh_host: None,
             ssh_port: Some(22),
+            style_override: None,
         }
     }
 
@@ -804,6 +848,41 @@ mod tests {
         assert!(save_in(temp.path(), &store, with_query).is_err());
     }
 
+    #[test]
+    fn style_override_is_cleaned_and_old_files_load() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = file_store(temp.path());
+        let mut styled = input("a", None);
+        styled.style_override = Some(RemoteConnectionStyle {
+            color: Some(" #3b82f6 ".into()),
+            group: Some("Office".into()),
+            icon: Some("Not An Icon".into()),
+        });
+        let view = save_in(temp.path(), &store, styled).unwrap();
+        assert_eq!(
+            view.connection.style_override,
+            Some(RemoteConnectionStyle {
+                color: Some("#3B82F6".into()),
+                group: Some("Office".into()),
+                icon: None,
+            })
+        );
+        let listed = serde_json::to_string(&list_in(temp.path(), &store).unwrap()).unwrap();
+        assert!(listed.contains("\"styleOverride\":{\"color\":\"#3B82F6\""));
+
+        // A file written before #187 has no override and still loads.
+        std::fs::write(
+            temp.path().join(CONNECTIONS_FILE),
+            r#"{"connections":[{"id":"b","name":"b","url":"http://box:3460"}]}"#,
+        )
+        .unwrap();
+        let old = list_in(temp.path(), &store).unwrap();
+        assert_eq!(old[0].connection.style_override, None);
+        assert!(!serde_json::to_string(&old)
+            .unwrap()
+            .contains("styleOverride"));
+    }
+
     fn connection(id: &str, name: &str) -> RemoteConnection {
         RemoteConnection {
             id: id.to_string(),
@@ -812,6 +891,7 @@ mod tests {
             ssh_user: None,
             ssh_host: None,
             ssh_port: None,
+            style_override: None,
         }
     }
 
@@ -1013,6 +1093,7 @@ mod tests {
                     ssh_user: None,
                     ssh_host: None,
                     ssh_port: None,
+                    style_override: None,
                 },
             )
             .unwrap();

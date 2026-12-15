@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { generateId } from './uuid'
+import type { RemoteInstanceStyle } from './remote-version'
 
 export const LOCAL_CONNECTION_ID = 'local'
 
@@ -18,6 +19,9 @@ export interface RemoteConnection {
   sshHost?: string
   /** SSH port (default 22 when omitted). */
   sshPort?: number
+  /** Color, group and icon the user set on this machine (#187). Wins over
+   * the server's; absent follows the server. */
+  styleOverride?: RemoteInstanceStyle
 }
 
 export interface RemoteConnectionInput {
@@ -27,6 +31,26 @@ export interface RemoteConnectionInput {
   sshUser?: string
   sshHost?: string
   sshPort?: number
+  styleOverride?: RemoteInstanceStyle
+}
+
+const STYLE_COLOR = /^#[0-9a-f]{6}$/i
+const STYLE_ICON = /^[a-z0-9]+(-[a-z0-9]+)*$/
+
+/** A style in the shape the clients expect; `undefined` for anything else.
+ * Same rules as `parseInstanceStyle` (`remote-version.ts`). */
+export function normalizeInstanceStyle(
+  value: unknown
+): RemoteInstanceStyle | undefined {
+  if (!value || typeof value !== 'object') return undefined
+  const record = value as Record<string, unknown>
+  const color = normalizeOptionalString(record.color)
+  const icon = normalizeOptionalString(record.icon)
+  return {
+    color: color && STYLE_COLOR.test(color) ? color.toUpperCase() : null,
+    group: normalizeOptionalString(record.group)?.slice(0, 40) ?? null,
+    icon: icon && STYLE_ICON.test(icon) ? icon : null,
+  }
 }
 
 /** Parse a user-entered SSH port string; empty → undefined. Throws on invalid. */
@@ -155,6 +179,8 @@ function normalizeConnection(item: unknown): RemoteConnection | null {
   if (sshUser) connection.sshUser = sshUser
   if (sshHost) connection.sshHost = sshHost
   if (sshPort) connection.sshPort = sshPort
+  const styleOverride = normalizeInstanceStyle(record.styleOverride)
+  if (styleOverride) connection.styleOverride = styleOverride
 
   return connection
 }
@@ -174,16 +200,10 @@ function readConnections(): RemoteConnection[] {
   }
 }
 
-function sshFieldsFromInput(input: RemoteConnectionInput): {
-  sshUser?: string
-  sshHost?: string
-  sshPort?: number
-} {
-  const fields: {
-    sshUser?: string
-    sshHost?: string
-    sshPort?: number
-  } = {}
+function sshFieldsFromInput(
+  input: RemoteConnectionInput
+): Partial<RemoteConnection> {
+  const fields: Partial<RemoteConnection> = {}
   const sshUser = normalizeOptionalString(input.sshUser)
   const sshHost = normalizeOptionalString(input.sshHost)
   const sshPort = normalizeOptionalPort(input.sshPort)
@@ -191,6 +211,8 @@ function sshFieldsFromInput(input: RemoteConnectionInput): {
   if (sshHost) fields.sshHost = sshHost
   // Only persist non-default ports; 22 is implied when omitted.
   if (sshPort && sshPort !== 22) fields.sshPort = sshPort
+  const styleOverride = normalizeInstanceStyle(input.styleOverride)
+  if (styleOverride) fields.styleOverride = styleOverride
   return fields
 }
 
@@ -231,6 +253,7 @@ function toBackendInput(connection: RemoteConnection) {
     sshUser: connection.sshUser ?? null,
     sshHost: connection.sshHost ?? null,
     sshPort: connection.sshPort ?? null,
+    styleOverride: connection.styleOverride ?? null,
   }
 }
 
@@ -305,6 +328,8 @@ export interface ConnectionLinkPrefill {
   name: string
   url: string
   token: string
+  /** The link's `color`, `group` and `icon`; absent when it has none. */
+  instance?: RemoteInstanceStyle
 }
 
 /** Instance color and group a connect link carries for remote clients (#167). */
@@ -319,8 +344,8 @@ export interface ConnectionLinkInstance {
 /**
  * A link that opens "Add remote" filled in on another machine:
  * `splitkick://connect?url=<Web Access URL>&token=<token>[&name=<name>][&color=<RRGGBB>][&group=<group>][&icon=<name>]`.
- * The OS hands it to Splitkick (src-tauri/src/deep_link.rs). Splitkick Go
- * (iOS) also reads `color`, `group` and `icon`; the desktop ignores them.
+ * The OS hands it to Splitkick (src-tauri/src/deep_link.rs). The add form
+ * shows `color`, `group` and `icon` until the server answers (#187).
  */
 export function connectionLink(
   url: string,
@@ -367,11 +392,21 @@ export function parseConnectionLink(
     rawUrl,
     parsed.searchParams.get('token')?.trim() ?? ''
   )
-  return {
+  const prefill: ConnectionLinkPrefill = {
     name: parsed.searchParams.get('name')?.trim() ?? '',
     url: fields.url,
     token: fields.token,
   }
+  const rawColor = parsed.searchParams.get('color')?.trim()
+  const instance = normalizeInstanceStyle({
+    color: rawColor ? `#${rawColor.replace(/^#/, '')}` : null,
+    group: parsed.searchParams.get('group'),
+    icon: parsed.searchParams.get('icon'),
+  })
+  if (instance && (instance.color || instance.group || instance.icon)) {
+    prefill.instance = instance
+  }
+  return prefill
 }
 
 export function parseRemoteConnectionInput(

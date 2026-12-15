@@ -1,6 +1,7 @@
 import { REMOTE_INSTALL_ENABLED } from '@/lib/remote-install'
 import { PRODUCT_NAME } from '@/lib/build-info'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { HardDriveDownload, KeyRound, Link2, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -8,6 +9,12 @@ import { Label } from '@/components/ui/label'
 import { Spinner } from '@/components/ui/spinner'
 import { isNativeApp } from '@/lib/environment'
 import { AtsHttpWarning } from '@/components/remote/AtsHttpWarning'
+import {
+  ConnectionStyleFields,
+  type ServerStyleSource,
+} from '@/components/remote/ConnectionStyleFields'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { rememberedInstanceStyle } from '@/lib/instance-info'
 import { cn } from '@/lib/utils'
 import {
   addRemoteConnection,
@@ -29,6 +36,7 @@ import {
   fetchRemoteServerInfo,
   isBlockingProbeError,
   warnRemoteVersionMismatch,
+  type RemoteInstanceStyle,
 } from '@/lib/remote-version'
 import { invoke, listenLocal } from '@/lib/transport'
 import {
@@ -84,7 +92,10 @@ export type ConnectionEditorResult =
   | { kind: 'reloading' }
 
 function urlFormFor(target: ConnectionEditorTarget) {
-  if (target.kind === 'new') return { ...EMPTY_URL_FORM, ...target.prefill }
+  if (target.kind === 'new') {
+    const { name = '', url = '', token = '' } = target.prefill ?? {}
+    return { ...EMPTY_URL_FORM, name, url, token }
+  }
   const { connection } = target
   return {
     name: connection.name,
@@ -93,6 +104,59 @@ function urlFormFor(target: ConnectionEditorTarget) {
     sshUser: connection.sshUser ?? '',
     sshHost: connection.sshHost ?? '',
     sshPort: String(connection.sshPort ?? 22),
+  }
+}
+
+/** The URL and token to probe, or null while the URL is no valid URL. */
+function probeTarget(url: string, token: string) {
+  try {
+    return parseRemoteConnectionInput(url, token)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The server's own group, color and icon for the form (#187): what the
+ * server answers once URL and token are known, else the connect link's
+ * values (new) or what the server reported last (edit).
+ */
+function useServerStyle(
+  target: ConnectionEditorTarget,
+  url: string,
+  token: string
+) {
+  const debounced = useDebouncedValue(probeTarget(url, token), 400)
+  const probe = useQuery({
+    queryKey: ['connection-form-probe', debounced?.url, debounced?.token],
+    queryFn: () =>
+      fetchRemoteServerInfo(
+        (debounced as { url: string }).url,
+        (debounced as { token: string }).token
+      ),
+    enabled: debounced !== null,
+    staleTime: 60_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+  const fallback: RemoteInstanceStyle | null =
+    target.kind === 'new'
+      ? (target.prefill?.instance ?? null)
+      : rememberedInstanceStyle(target.connection.id)
+  const fallbackSource: ServerStyleSource = fallback
+    ? target.kind === 'new'
+      ? 'link'
+      : 'remembered'
+    : null
+  const answered = probe.data !== undefined && !probe.isError
+  return {
+    style: answered ? (probe.data?.instance ?? null) : fallback,
+    source: answered ? ('server' as const) : fallbackSource,
+    status: probe.isError
+      ? ('error' as const)
+      : answered && !probe.isFetching
+        ? ('ok' as const)
+        : ('loading' as const),
   }
 }
 
@@ -135,6 +199,12 @@ export function ConnectionEditor({
       : 'url'
   )
   const [form, setForm] = useState(() => urlFormFor(target))
+  // Null: the server's group, color and icon apply (locked).
+  const [styleOverride, setStyleOverride] =
+    useState<RemoteInstanceStyle | null>(() =>
+      target.kind === 'edit' ? (target.connection.styleOverride ?? null) : null
+    )
+  const serverStyle = useServerStyle(target, form.url, form.token)
   const [installForm, setInstallForm] = useState(EMPTY_INSTALL_FORM)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -198,6 +268,7 @@ export function ConnectionEditor({
       sshUser: form.sshUser.trim() || undefined,
       sshHost: form.sshHost.trim() || undefined,
       sshPort,
+      styleOverride: styleOverride ?? undefined,
     }
   }
 
@@ -555,6 +626,15 @@ export function ConnectionEditor({
           disabled={connectingId !== null}
         />
       </div>
+      <ConnectionStyleFields
+        name={form.name}
+        serverStyle={serverStyle.style}
+        source={serverStyle.source}
+        status={serverStyle.status}
+        override={styleOverride}
+        onChange={setStyleOverride}
+        disabled={connectingId !== null}
+      />
       <div className="space-y-2 rounded-md border p-3">
         <div>
           <p className="text-sm font-medium">SSH for editor (Zed)</p>
