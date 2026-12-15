@@ -84,6 +84,9 @@ The tab replaces the connection dialog on the desktop:
   (`effectiveInstanceStyle`). Reset goes back to the server's values.
 - **Edit** in the detail view swaps the details for the same form.
 - **Delete** asks first, then closes the connection's window and selects Local.
+- The sidebar footer's server button (`RemoteConnectionsTrigger`, desktop
+  app) opens the same dialog with the connections list: switch, edit,
+  delete and add.
 - `ConnectionEditor` is the one form; the dialog still uses it where the tab
   does not exist (Mobile Settings, the connection recovery screen).
 

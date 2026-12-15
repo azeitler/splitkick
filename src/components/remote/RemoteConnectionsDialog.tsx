@@ -459,6 +459,19 @@ export function RemoteConnectionsDialog({
   )
 }
 
+/** The sidebar footer's button: opens the dialog that `MainWindow` mounts. */
+export function RemoteConnectionsTrigger() {
+  const remoteActive = getActiveConnectionId() !== LOCAL_CONNECTION_ID
+  return (
+    <ServerButton
+      remoteActive={remoteActive}
+      onClick={() =>
+        window.dispatchEvent(new CustomEvent('open-remote-connections'))
+      }
+    />
+  )
+}
+
 function ServerButton({
   remoteActive,
   ...props

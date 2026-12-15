@@ -284,6 +284,22 @@ describe('RemoteConnectionsDialog', () => {
     expect(await screen.findByLabelText('Access token')).toBeInTheDocument()
   })
 
+  it('the footer button opens the list; Cancel in Add goes back to it', async () => {
+    render(<RemoteConnectionsDialog reloadApp={vi.fn()} showTrigger={false} />)
+    act(() => {
+      window.dispatchEvent(new CustomEvent('open-remote-connections'))
+    })
+    expect(
+      await screen.findByRole('heading', { name: 'Server connections' })
+    ).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(
+      screen.getByRole('button', { name: 'Add remote' })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
   it('Add server from a connect link: titled Add server, prefilled; Cancel closes it (#187)', async () => {
     render(<RemoteConnectionsDialog reloadApp={vi.fn()} showTrigger={false} />)
     act(() => {

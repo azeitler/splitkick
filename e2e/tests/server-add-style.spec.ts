@@ -180,6 +180,18 @@ test('values from the probe; Edit, change and save', async ({ mockPage }) => {
   ).toContainText('Probe box')
 })
 
+test('the footer button opens the connections dialog', async ({ mockPage }) => {
+  await desktopShell(mockPage)
+  await openServersTab(mockPage)
+  await mockPage.getByRole('button', { name: 'Server connections' }).click()
+  const dialog = mockPage.getByRole('dialog')
+  await expect(
+    dialog.getByRole('heading', { name: 'Server connections' })
+  ).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Add remote' })).toBeVisible()
+  await shot(mockPage, 'server-connections-footer', true)
+})
+
 test('reset goes back to the server values', async ({ mockPage }) => {
   await mockPage.route('https://saved.example/**', route =>
     route.fulfill(
