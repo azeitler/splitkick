@@ -1,5 +1,6 @@
-import { useCallback } from 'react'
-import { Monitor, Plus, TriangleAlert } from 'lucide-react'
+import { useCallback, useState } from 'react'
+import { Monitor, Plus, Search, TriangleAlert, X } from 'lucide-react'
+import { Input } from '@/components/ui/input'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { isNativeApp } from '@/lib/environment'
 import {
@@ -48,6 +49,8 @@ const ROW_IDLE =
 export function SidebarServersSection() {
   const activeServerId = useUIStore(state => state.activeServerId)
   const isMobile = useIsMobile()
+  const serverCount = useServerEntries().length
+  const [query, setQuery] = useState('')
 
   const closeOnPhone = useCallback(() => {
     if (isMobile) useUIStore.getState().setLeftSidebarVisible(false)
@@ -63,7 +66,18 @@ export function SidebarServersSection() {
 
   return (
     <div className="py-1" data-testid="sidebar-servers-section">
-      <ServerList selectedId={activeServerId} onOpen={handleOpen} />
+      {serverCount > SERVER_FILTER_MIN && (
+        <ServerFilterInput
+          value={query}
+          onChange={setQuery}
+          className="mx-2 mb-1"
+        />
+      )}
+      <ServerList
+        selectedId={activeServerId}
+        onOpen={handleOpen}
+        query={query}
+      />
       {isNativeApp() && (
         <button
           type="button"
@@ -87,6 +101,65 @@ export function SidebarServersSection() {
   )
 }
 
+/** From this many servers on, the list gets a filter field. */
+export const SERVER_FILTER_MIN = 8
+
+/** Filter field above a server list: name, address or group. Escape clears
+ * it; with nothing to clear, Escape goes on (closes a dialog). */
+export function ServerFilterInput({
+  value,
+  onChange,
+  className,
+}: {
+  value: string
+  onChange: (value: string) => void
+  className?: string
+}) {
+  return (
+    <div className={cn('relative min-w-0', className)}>
+      <Search className="pointer-events-none absolute left-2 top-1/2 size-3 -translate-y-1/2 text-muted-foreground" />
+      <Input
+        value={value}
+        onChange={event => onChange(event.target.value)}
+        onKeyDown={event => {
+          if (event.key === 'Escape' && value) {
+            event.preventDefault()
+            event.stopPropagation()
+            onChange('')
+          }
+        }}
+        placeholder="Filter servers"
+        aria-label="Filter servers"
+        data-testid="server-filter"
+        className="h-7 pl-7 pr-7 text-xs md:text-xs"
+      />
+      {value && (
+        <button
+          type="button"
+          onClick={() => onChange('')}
+          aria-label="Clear server filter"
+          className="absolute right-1 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent-foreground/10 hover:text-foreground"
+        >
+          <X className="size-3" />
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** Does a server match the filter text (name, address or group)? */
+export function serverMatches(
+  query: string,
+  entry: Pick<ServerEntry, 'name' | 'url'>,
+  group: string | null
+): boolean {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return true
+  return [entry.name, entry.url, group].some(
+    value => value?.toLowerCase().includes(needle) ?? false
+  )
+}
+
 /**
  * The server rows, in group sections: the Servers tab and the Server
  * connections dialog of the footer button (#187).
@@ -95,11 +168,14 @@ export function ServerList({
   selectedId,
   onOpen,
   onlyId,
+  query = '',
 }: {
   selectedId: string | null
   onOpen: (id: string) => void
   /** Show only this server (a connection window's dialog). */
   onlyId?: string
+  /** Filter text (`serverMatches`). */
+  query?: string
 }) {
   const allEntries = useServerEntries()
   const entries = onlyId
@@ -111,21 +187,35 @@ export function ServerList({
 
   // Local stays on top: it has no group, and ungrouped entries come first.
   const sections = groupServerEntries(
-    entries.map((entry, index) => {
-      const probe = probes[index]
-      const style = effectiveInstanceStyle(entry, probe?.data)
-      return {
-        entry,
-        probe: {
-          data: probe?.data,
-          isError: probe?.isError ?? false,
-          error: probe?.error,
-        },
-        style,
-        group: style?.group ?? null,
-      }
-    })
+    entries
+      .map((entry, index) => {
+        const probe = probes[index]
+        const style = effectiveInstanceStyle(entry, probe?.data)
+        return {
+          entry,
+          probe: {
+            data: probe?.data,
+            isError: probe?.isError ?? false,
+            error: probe?.error,
+          },
+          style,
+          group: style?.group ?? null,
+        }
+      })
+      .filter(item => serverMatches(query, item.entry, item.group))
   )
+
+  if (sections.length === 0) {
+    if (!query.trim()) return null
+    return (
+      <div
+        className="px-3 py-2 text-xs text-muted-foreground/70"
+        data-testid="server-filter-empty"
+      >
+        No matching servers
+      </div>
+    )
+  }
 
   return (
     <>

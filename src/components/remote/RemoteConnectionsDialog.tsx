@@ -29,7 +29,13 @@ import {
   type ConnectionEditorResult,
   type ConnectionEditorTarget,
 } from '@/components/remote/ConnectionEditor'
-import { ServerList } from '@/components/projects/SidebarServersSection'
+import {
+  SERVER_FILTER_MIN,
+  ServerFilterInput,
+  ServerList,
+} from '@/components/projects/SidebarServersSection'
+import { useServerEntries } from '@/lib/instance-info'
+import { cn } from '@/lib/utils'
 import { showConnectionsInMainWindow } from '@/lib/connection-windows'
 import { openServerView } from '@/lib/servers-view'
 
@@ -65,11 +71,15 @@ export function RemoteConnectionsDialog({
   // closes the dialog instead of showing the list.
   const [addOnly, setAddOnly] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const serverCount = useServerEntries().length
+  const showFilter = !connectionWindow && serverCount > SERVER_FILTER_MIN
 
   const close = useCallback(() => {
     setOpen(false)
     setEditor(null)
     setAddOnly(false)
+    setQuery('')
   }, [])
 
   useEffect(() => {
@@ -155,10 +165,22 @@ export function RemoteConnectionsDialog({
       )}
       {/* Above RemoteConnectionRecovery (z-100) so Edit connection works while offline. */}
       <DialogContent
-        className="sm:max-w-md z-[110] max-h-[90vh] overflow-y-auto"
+        className={cn(
+          'sm:max-w-md z-[110] max-h-[90vh]',
+          // A form scrolls as a whole; the list scrolls between a pinned
+          // title and a pinned Manage Servers button (#187).
+          editor ? 'overflow-y-auto' : 'flex flex-col overflow-hidden'
+        )}
         overlayClassName="z-[110]"
+        onEscapeKeyDown={event => {
+          // Escape clears the filter first, then closes the dialog.
+          if (!editor && query) {
+            event.preventDefault()
+            setQuery('')
+          }
+        }}
       >
-        <DialogHeader>
+        <DialogHeader className="shrink-0">
           <DialogTitle>
             {addOnly ? 'Add server' : 'Server connections'}
           </DialogTitle>
@@ -185,26 +207,39 @@ export function RemoteConnectionsDialog({
             onCancel={() => (addOnly ? close() : setEditor(null))}
           />
         ) : (
-          <div className="space-y-2">
+          <>
+            {showFilter && (
+              <ServerFilterInput
+                value={query}
+                onChange={setQuery}
+                className="shrink-0"
+              />
+            )}
             {/* The rows of the sidebar's Servers tab (#187). */}
-            <div className="-mx-2" data-testid="connections-dialog-list">
+            <div
+              className="-mx-2 min-h-0 flex-1 overflow-y-auto"
+              data-testid="connections-dialog-list"
+            >
               <ServerList
                 selectedId={null}
                 onlyId={connectionWindow ? activeId : undefined}
                 onOpen={openServer}
+                query={query}
               />
             </div>
-            {error && <p className="text-sm text-destructive">{error}</p>}
+            {error && (
+              <p className="shrink-0 text-sm text-destructive">{error}</p>
+            )}
             <Button
               type="button"
               variant="outline"
-              className="mt-2 w-full"
+              className="w-full shrink-0"
               onClick={() => void manageServers()}
             >
               <Server className="mr-2 size-4" />
               Manage Servers
             </Button>
-          </div>
+          </>
         )}
       </DialogContent>
     </Dialog>

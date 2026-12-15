@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { render, screen, waitFor, within } from '@/test/test-utils'
 import type * as InstanceInfoModule from '@/lib/instance-info'
 import type * as RemoteConnectionsModule from '@/lib/remote-connections'
-import { SidebarServersSection } from './SidebarServersSection'
+import { SidebarServersSection, serverMatches } from './SidebarServersSection'
 
 const LOCAL_VERSION = '1.7.0'
 
@@ -131,6 +131,43 @@ describe('SidebarServersSection', () => {
     expect(screen.queryByTestId('sidebar-server-row-r1')).toBeNull()
     expect(screen.queryByTestId('sidebar-servers-add')).toBeNull()
     expect(screen.queryByTestId('server-connect-local')).toBeNull()
+  })
+
+  it('matches a server by name, address or group (#187)', () => {
+    const entry = { name: 'Acme box', url: 'https://box.example' }
+    expect(serverMatches('', entry, null)).toBe(true)
+    expect(serverMatches('ACME', entry, null)).toBe(true)
+    expect(serverMatches('box.ex', entry, null)).toBe(true)
+    expect(serverMatches('lab', entry, 'Lab')).toBe(true)
+    expect(serverMatches('nope', entry, 'Lab')).toBe(false)
+  })
+
+  it('has no filter with 8 servers or fewer (#187)', async () => {
+    render(<SidebarServersSection />)
+    expect(screen.queryByTestId('server-filter')).toBeNull()
+  })
+
+  it('filters many servers; Escape clears the filter (#187)', async () => {
+    mocks.connections = Array.from({ length: 9 }, (_, n) => ({
+      id: `r${n}`,
+      name: n === 4 ? 'Acme box' : `Server ${n}`,
+      url: `https://s${n}.example`,
+      token: 't',
+    }))
+    render(<SidebarServersSection />)
+    const filter = screen.getByTestId('server-filter')
+    await userEvent.type(filter, 'acme')
+    expect(screen.getByTestId('sidebar-server-row-r4')).toBeInTheDocument()
+    expect(screen.queryByTestId('sidebar-server-row-r1')).toBeNull()
+    expect(screen.queryByTestId('sidebar-server-row-local')).toBeNull()
+
+    await userEvent.type(filter, 'zzz')
+    expect(screen.getByTestId('server-filter-empty')).toHaveTextContent(
+      'No matching servers'
+    )
+    await userEvent.type(filter, '{Escape}')
+    expect(filter).toHaveValue('')
+    expect(screen.getByTestId('sidebar-server-row-r1')).toBeInTheDocument()
   })
 
   it('opens the add dialog', async () => {

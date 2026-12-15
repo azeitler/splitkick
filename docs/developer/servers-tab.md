@@ -89,6 +89,10 @@ The tab replaces the connection dialog on the desktop:
   a row opens that server in the tab, Connect/Show opens its window, and
   "Manage Servers" opens the tab. In a connection window it lists only that
   server; the row edits it and "Manage Servers" goes to the main window.
+- With more than `SERVER_FILTER_MIN` (8) servers, the tab and the dialog
+  show a filter field (`ServerFilterInput`: name, address or group). In the
+  dialog the title, the filter and "Manage Servers" stay put; only the list
+  scrolls. Escape clears the filter before it closes the dialog.
 - `ConnectionEditor` is the one form; the dialog still uses it where the tab
   does not exist (Mobile Settings, the connection recovery screen).
 

@@ -224,6 +224,72 @@ test('the footer button lists the servers, with Manage Servers', async ({
   await expect(mockPage.getByTestId('server-detail')).toBeVisible()
 })
 
+test('many servers: pinned title and button, a filter in the dialog and the sidebar', async ({
+  mockPage,
+}) => {
+  const groups = ['Office', 'Home', 'Lab', null]
+  const icons = ['server', 'house', 'rocket', 'cloud', 'cpu']
+  const colors = ['#3B82F6', '#22C55E', '#8B5CF6', '#F59E0B', '#EC4899']
+  await mockPage.route(/https:\/\/s\d+\.example\/.*/, route => {
+    const n = Number(new URL(route.request().url()).hostname.match(/\d+/)?.[0])
+    return route.fulfill(
+      json({
+        ok: true,
+        appVersion: null,
+        instance: {
+          color: colors[n % 5],
+          group: groups[n % 4],
+          icon: icons[n % 5],
+        },
+      })
+    )
+  })
+  await desktopShell(
+    mockPage,
+    Array.from({ length: 25 }, (_, n) => ({
+      id: `r-${n}`,
+      name: `Server ${n + 1}`,
+      url: `https://s${n}.example`,
+      token: 't',
+    }))
+  )
+  await openServersTab(mockPage)
+  await mockPage.getByRole('button', { name: 'Server connections' }).click()
+  const dialog = mockPage.getByRole('dialog')
+  const title = dialog.getByRole('heading', { name: 'Server connections' })
+  const manage = dialog.getByRole('button', { name: 'Manage Servers' })
+  await expect(dialog.getByTestId('sidebar-server-row-r-24')).toBeAttached()
+  await mockPage.waitForTimeout(400) // the dialog's open animation
+  // Only the list scrolls: title and button stay in view at both ends.
+  await expect(title).toBeInViewport()
+  await expect(manage).toBeInViewport()
+  await shot(mockPage, 'servers-many-dialog', true)
+  const list = dialog.getByTestId('connections-dialog-list')
+  await list.evaluate(el => el.scrollTo(0, el.scrollHeight))
+  await expect(title).toBeInViewport()
+  await expect(manage).toBeInViewport()
+
+  // The filter: by group, then Escape clears it before it closes the dialog.
+  const filter = dialog.getByTestId('server-filter')
+  await filter.fill('lab')
+  await expect(dialog.getByTestId('sidebar-servers-group')).toHaveCount(1)
+  await expect(dialog.getByTestId('sidebar-server-row-r-2')).toBeVisible()
+  await expect(dialog.getByTestId('sidebar-server-row-r-0')).toHaveCount(0)
+  await shot(mockPage, 'servers-many-dialog-filtered', true)
+  await filter.press('Escape')
+  await expect(filter).toHaveValue('')
+  await expect(dialog).toBeVisible()
+  await mockPage.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+
+  // The same filter in the Servers tab.
+  const section = mockPage.getByTestId('sidebar-servers-section')
+  await section.getByTestId('server-filter').fill('Server 12')
+  await expect(section.getByTestId('sidebar-server-row-r-11')).toBeVisible()
+  await expect(section.getByTestId('sidebar-server-row-r-0')).toHaveCount(0)
+  await shot(mockPage, 'servers-many-sidebar-filtered', true)
+})
+
 test('reset goes back to the server values', async ({ mockPage }) => {
   await mockPage.route('https://saved.example/**', route =>
     route.fulfill(
