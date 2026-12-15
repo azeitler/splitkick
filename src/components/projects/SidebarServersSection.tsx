@@ -40,18 +40,14 @@ const ROW_IDLE =
  * app), or just this server (Web Access). A click shows the server's setup,
  * services and accounts in the main area (`ServerDetailView`); Connect or
  * Show opens or focuses the server's window. "Add server" opens the add form
- * in the main area.
+ * in a dialog.
  *
  * A row has two lines: the name, and the address. A warning takes the place
  * of the address; the tooltip has the address, the version and every warning.
  */
 export function SidebarServersSection() {
-  const entries = useServerEntries()
-  const probes = useServerProbes(entries)
   const activeServerId = useUIStore(state => state.activeServerId)
   const isMobile = useIsMobile()
-  const activeConnectionId = getActiveConnectionId()
-  const openIds = useOpenConnectionWindows()
 
   const closeOnPhone = useCallback(() => {
     if (isMobile) useUIStore.getState().setLeftSidebarVisible(false)
@@ -65,50 +61,9 @@ export function SidebarServersSection() {
     [closeOnPhone]
   )
 
-  // Local stays on top: it has no group, and ungrouped entries come first.
-  const sections = groupServerEntries(
-    entries.map((entry, index) => {
-      const probe = probes[index]
-      const style = effectiveInstanceStyle(entry, probe?.data)
-      return {
-        entry,
-        probe: {
-          data: probe?.data,
-          isError: probe?.isError ?? false,
-          error: probe?.error,
-        },
-        style,
-        group: style?.group ?? null,
-      }
-    })
-  )
-
   return (
     <div className="py-1" data-testid="sidebar-servers-section">
-      {sections.map(section => (
-        <div key={section.group ?? ''} data-testid="sidebar-servers-group">
-          {section.group && (
-            <div className="truncate px-3 pb-1 pt-3 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-              {section.group}
-            </div>
-          )}
-          {section.items.map(({ entry, probe, style }) => (
-            <SidebarServerRow
-              key={entry.id}
-              entry={entry}
-              probe={probe}
-              style={style}
-              windowState={
-                isNativeApp()
-                  ? connectActionFor(entry.id, activeConnectionId, openIds)
-                  : null
-              }
-              selected={entry.id === activeServerId}
-              onOpen={handleOpen}
-            />
-          ))}
-        </div>
-      ))}
+      <ServerList selectedId={activeServerId} onOpen={handleOpen} />
       {isNativeApp() && (
         <button
           type="button"
@@ -129,6 +84,76 @@ export function SidebarServersSection() {
         </button>
       )}
     </div>
+  )
+}
+
+/**
+ * The server rows, in group sections: the Servers tab and the Server
+ * connections dialog of the footer button (#187).
+ */
+export function ServerList({
+  selectedId,
+  onOpen,
+  onlyId,
+}: {
+  selectedId: string | null
+  onOpen: (id: string) => void
+  /** Show only this server (a connection window's dialog). */
+  onlyId?: string
+}) {
+  const allEntries = useServerEntries()
+  const entries = onlyId
+    ? allEntries.filter(entry => entry.id === onlyId)
+    : allEntries
+  const probes = useServerProbes(entries)
+  const activeConnectionId = getActiveConnectionId()
+  const openIds = useOpenConnectionWindows()
+
+  // Local stays on top: it has no group, and ungrouped entries come first.
+  const sections = groupServerEntries(
+    entries.map((entry, index) => {
+      const probe = probes[index]
+      const style = effectiveInstanceStyle(entry, probe?.data)
+      return {
+        entry,
+        probe: {
+          data: probe?.data,
+          isError: probe?.isError ?? false,
+          error: probe?.error,
+        },
+        style,
+        group: style?.group ?? null,
+      }
+    })
+  )
+
+  return (
+    <>
+      {sections.map(section => (
+        <div key={section.group ?? ''} data-testid="sidebar-servers-group">
+          {section.group && (
+            <div className="truncate px-3 pb-1 pt-3 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              {section.group}
+            </div>
+          )}
+          {section.items.map(({ entry, probe, style }) => (
+            <SidebarServerRow
+              key={entry.id}
+              entry={entry}
+              probe={probe}
+              style={style}
+              windowState={
+                isNativeApp()
+                  ? connectActionFor(entry.id, activeConnectionId, openIds)
+                  : null
+              }
+              selected={entry.id === selectedId}
+              onOpen={onOpen}
+            />
+          ))}
+        </div>
+      ))}
+    </>
   )
 }
 

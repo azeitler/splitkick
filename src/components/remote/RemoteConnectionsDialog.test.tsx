@@ -5,11 +5,10 @@ import {
   screen,
   waitFor,
   within,
-  confirmDialog,
-  cancelDialog,
 } from '@/test/test-utils'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useUIStore } from '@/store/ui-store'
 import { RemoteConnectionsDialog } from './RemoteConnectionsDialog'
 
 const remoteInstall = vi.hoisted(() => ({ enabled: true }))
@@ -169,6 +168,15 @@ vi.mock('@/lib/transport', () => ({
   listenMenu,
 }))
 
+/** "Add server" (sidebar, link): the dialog's add form. */
+function openAdd() {
+  act(() => {
+    window.dispatchEvent(
+      new CustomEvent('open-remote-connections', { detail: { add: true } })
+    )
+  })
+}
+
 describe('RemoteConnectionsDialog', () => {
   beforeEach(() => {
     remoteInstall.enabled = true
@@ -191,7 +199,7 @@ describe('RemoteConnectionsDialog', () => {
   it('fills the token field from a pasted link with token=', () => {
     render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Server connections' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+    openAdd()
 
     fireEvent.change(screen.getByLabelText('Web Access URL'), {
       target: { value: 'https://jean.example.com/?token=secret' },
@@ -234,17 +242,13 @@ describe('RemoteConnectionsDialog', () => {
       expect(
         screen.getByText('This window is connected to Build box.')
       ).toBeInTheDocument()
-      expect(screen.getByText('https://a.example.com')).toBeInTheDocument()
-      expect(screen.queryByText('Local')).not.toBeInTheDocument()
-      expect(screen.queryByText('Other box')).not.toBeInTheDocument()
-      expect(
-        screen.queryByRole('button', { name: 'Add remote' })
-      ).not.toBeInTheDocument()
-      expect(
-        screen.queryByRole('button', { name: 'Delete Build box' })
-      ).not.toBeInTheDocument()
+      const row = await screen.findByTestId('sidebar-server-row-remote-a')
+      expect(row).toHaveTextContent('a.example.com')
+      expect(screen.queryByTestId('sidebar-server-row-local')).toBeNull()
+      expect(screen.queryByTestId('sidebar-server-row-remote-b')).toBeNull()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Edit Build box' }))
+      // The row edits this window's connection.
+      fireEvent.click(within(row).getAllByRole('button')[0] as HTMLElement)
       expect(screen.getByLabelText('Web Access URL')).toHaveValue(
         'https://a.example.com'
       )
@@ -255,9 +259,7 @@ describe('RemoteConnectionsDialog', () => {
       fireEvent.click(
         screen.getByRole('button', { name: 'Server connections' })
       )
-      fireEvent.click(
-        screen.getByRole('button', { name: 'Manage all connections' })
-      )
+      fireEvent.click(screen.getByRole('button', { name: 'Manage Servers' }))
 
       await waitFor(() => {
         expect(invoke).toHaveBeenCalledWith('focus_main_window', {
@@ -266,7 +268,7 @@ describe('RemoteConnectionsDialog', () => {
       })
       await waitFor(() => {
         expect(
-          screen.queryByRole('button', { name: 'Manage all connections' })
+          screen.queryByRole('button', { name: 'Manage Servers' })
         ).not.toBeInTheDocument()
       })
       // A connection window does not listen for the main window's request.
@@ -284,20 +286,47 @@ describe('RemoteConnectionsDialog', () => {
     expect(await screen.findByLabelText('Access token')).toBeInTheDocument()
   })
 
-  it('the footer button opens the list; Cancel in Add goes back to it', async () => {
-    render(<RemoteConnectionsDialog reloadApp={vi.fn()} showTrigger={false} />)
-    act(() => {
-      window.dispatchEvent(new CustomEvent('open-remote-connections'))
-    })
+  it('the footer button lists the servers as in the sidebar, with Manage Servers (#187)', async () => {
+    isNativeApp.mockReturnValue(true)
+    invoke.mockResolvedValue([])
+    connections.list = [
+      {
+        id: 'remote-1',
+        name: 'Acme box',
+        url: 'https://box.example',
+        token: 't',
+      },
+    ]
+    render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Server connections' }))
     expect(
-      await screen.findByRole('heading', { name: 'Server connections' })
-    ).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Add remote' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(
-      screen.getByRole('button', { name: 'Add remote' })
-    ).toBeInTheDocument()
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
+      await screen.findByTestId('sidebar-server-row-remote-1')
+    ).toHaveTextContent('Acme box')
+    expect(screen.getByTestId('sidebar-server-row-local')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add remote' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Servers' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(useUIStore.getState().activeServerId).toBe('local')
+  })
+
+  it('a row opens that server in the Servers tab and closes the dialog', async () => {
+    isNativeApp.mockReturnValue(true)
+    invoke.mockResolvedValue([])
+    connections.list = [
+      {
+        id: 'remote-1',
+        name: 'Acme box',
+        url: 'https://box.example',
+        token: 't',
+      },
+    ]
+    render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Server connections' }))
+    const row = await screen.findByTestId('sidebar-server-row-remote-1')
+    fireEvent.click(within(row).getAllByRole('button')[0] as HTMLElement)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(useUIStore.getState().activeServerId).toBe('remote-1')
   })
 
   it('Add server from a connect link: titled Add server, prefilled; Cancel closes it (#187)', async () => {
@@ -337,64 +366,12 @@ describe('RemoteConnectionsDialog', () => {
     expect(labels.length).toBeGreaterThan(0)
   })
 
-  // The rows gave no feedback at all: no hover, no press, no focus ring.
-  it('gives a connection row hover, press and focus feedback', () => {
-    render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Server connections' }))
-
-    const select = screen.getByRole('button', { name: /^Local/ })
-    const row = select.closest('[data-connection-row]')
-    expect(row).not.toBeNull()
-    expect(row?.className).toMatch(/has-\[\[data-row-select\]:hover\]:/)
-    expect(row?.className).toMatch(/has-\[\[data-row-select\]:active\]:/)
-    // Local is the connection this window drives.
-    expect(row?.getAttribute('data-active')).toBe('true')
-    expect(select.className).toMatch(/focus-visible:/)
-    expect(select.className).toContain('cursor-pointer')
-  })
-
-  it('marks remotes with and without an access token', () => {
-    connections.list = [
-      { id: 'remote-1', name: 'mac-2', url: 'http://mac-2:3460', token: 't' },
-      { id: 'remote-2', name: 'mac-3', url: 'http://mac-3:3460', token: '' },
-    ]
-    render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Server connections' }))
-
-    const rowOf = (name: string) =>
-      screen
-        .getByRole('button', { name: new RegExp(`^${name}`) })
-        .closest('[data-connection-row]') as HTMLElement
-    expect(
-      within(rowOf('mac-2')).getByRole('img', { name: 'Uses an access token' })
-    ).toBeInTheDocument()
-    expect(
-      within(rowOf('mac-3')).getByRole('img', { name: 'No access token' })
-    ).toBeInTheDocument()
-    // Local has no token concept.
-    expect(within(rowOf('Local')).queryByRole('img')).not.toBeInTheDocument()
-  })
-
-  it('explains the lock in a tooltip', async () => {
-    connections.list = [
-      { id: 'remote-2', name: 'mac-3', url: 'http://mac-3:3460', token: '' },
-    ]
-    render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Server connections' }))
-
-    fireEvent.pointerMove(screen.getByRole('img', { name: 'No access token' }))
-    fireEvent.focus(screen.getByRole('img', { name: 'No access token' }))
-    expect(
-      (await screen.findAllByText(/Anyone who can reach this address/))[0]
-    ).toBeInTheDocument()
-  })
-
   it('adds and selects a remote from a complete Web Access URL', async () => {
     const reloadApp = vi.fn()
     render(<RemoteConnectionsDialog reloadApp={reloadApp} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Server connections' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+    openAdd()
     fireEvent.change(screen.getByLabelText('Name'), {
       target: { value: 'Build server' },
     })
@@ -431,7 +408,7 @@ describe('RemoteConnectionsDialog', () => {
     render(<RemoteConnectionsDialog reloadApp={reloadApp} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Server connections' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+    openAdd()
     fireEvent.change(screen.getByLabelText('Web Access URL'), {
       target: { value: 'https://jean.example.com/?token=secret' },
     })
@@ -442,45 +419,6 @@ describe('RemoteConnectionsDialog', () => {
     ).toBeInTheDocument()
     expect(selectConnection).not.toHaveBeenCalled()
     expect(reloadApp).not.toHaveBeenCalled()
-  })
-
-  it('shows a failed delete', async () => {
-    connections.list = [
-      { id: 'remote-1', name: 'mac-2', url: 'http://mac-2:3460', token: 't' },
-    ]
-    removeRemoteConnection.mockRejectedValueOnce(
-      new Error('Keychain delete failed')
-    )
-    render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Server connections' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Delete mac-2' }))
-    await confirmDialog()
-
-    expect(
-      await screen.findByText('Keychain delete failed')
-    ).toBeInTheDocument()
-    expect(removeRemoteConnection).toHaveBeenCalledWith('remote-1')
-  })
-
-  it('keeps the connection when the delete confirmation is cancelled', async () => {
-    connections.list = [
-      { id: 'remote-1', name: 'mac-2', url: 'http://mac-2:3460', token: 't' },
-    ]
-    removeRemoteConnection.mockClear()
-    render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Server connections' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Delete mac-2' }))
-    expect(
-      await screen.findByText('Delete remote connection “mac-2”?')
-    ).toBeInTheDocument()
-    await cancelDialog()
-
-    await waitFor(() =>
-      expect(screen.queryByText('Delete remote connection “mac-2”?')).toBeNull()
-    )
-    expect(removeRemoteConnection).not.toHaveBeenCalled()
   })
 
   it('shows local version and still connects when remote mismatches', async () => {
@@ -495,9 +433,7 @@ describe('RemoteConnectionsDialog', () => {
     render(<RemoteConnectionsDialog reloadApp={reloadApp} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Server connections' }))
-    expect(screen.getByText('v0.1.69')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+    openAdd()
     fireEvent.change(screen.getByLabelText('Web Access URL'), {
       target: { value: 'https://jean.example.com/?token=secret' },
     })
@@ -515,7 +451,7 @@ describe('RemoteConnectionsDialog', () => {
     render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Server connections' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+    openAdd()
     fireEvent.change(screen.getByLabelText('Name'), {
       target: { value: 'Build server' },
     })
@@ -561,7 +497,7 @@ describe('RemoteConnectionsDialog', () => {
     render(<RemoteConnectionsDialog reloadApp={reloadApp} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Server connections' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+    openAdd()
 
     expect(
       screen.getByRole('tab', { name: /Install via SSH/i })
@@ -630,7 +566,7 @@ describe('RemoteConnectionsDialog', () => {
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith('list_connection_windows')
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+    openAdd()
     fireEvent.click(screen.getByRole('tab', { name: /Existing URL/i }))
 
     expect(screen.getByLabelText('Web Access URL')).toBeInTheDocument()
@@ -649,7 +585,7 @@ describe('RemoteConnectionsDialog', () => {
       fireEvent.click(
         screen.getByRole('button', { name: 'Server connections' })
       )
-      fireEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+      openAdd()
       fireEvent.change(screen.getByLabelText('Web Access URL'), {
         target: { value: url },
       })
@@ -699,7 +635,7 @@ describe('RemoteConnectionsDialog', () => {
     remoteInstall.enabled = false
     render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: 'Server connections' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+    openAdd()
     expect(screen.queryByText('Install via SSH')).toBeNull()
     expect(screen.queryByText('Install & Connect')).toBeNull()
   })
@@ -756,7 +692,7 @@ describe('RemoteConnectionsDialog', () => {
       fireEvent.click(
         screen.getByRole('button', { name: 'Server connections' })
       )
-      fireEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+      openAdd()
       fireEvent.click(
         await screen.findByRole('tab', { name: /From 1Password/i })
       )
@@ -774,7 +710,7 @@ describe('RemoteConnectionsDialog', () => {
       fireEvent.click(
         screen.getByRole('button', { name: 'Server connections' })
       )
-      fireEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+      openAdd()
       await waitFor(() =>
         expect(invoke).toHaveBeenCalledWith('get_onepassword_status')
       )
@@ -789,7 +725,7 @@ describe('RemoteConnectionsDialog', () => {
       fireEvent.click(
         screen.getByRole('button', { name: 'Server connections' })
       )
-      fireEvent.click(screen.getByRole('button', { name: 'Add remote' }))
+      openAdd()
       expect(screen.queryByRole('tab', { name: /From 1Password/i })).toBeNull()
       expect(invoke).not.toHaveBeenCalledWith('get_onepassword_status')
     })

@@ -180,16 +180,48 @@ test('values from the probe; Edit, change and save', async ({ mockPage }) => {
   ).toContainText('Probe box')
 })
 
-test('the footer button opens the connections dialog', async ({ mockPage }) => {
-  await desktopShell(mockPage)
+test('the footer button lists the servers, with Manage Servers', async ({
+  mockPage,
+}) => {
+  await mockPage.route('https://footer.example/**', route =>
+    route.fulfill(
+      json({
+        ok: true,
+        appVersion: null,
+        instance: { color: '#8B5CF6', group: 'Lab', icon: 'rocket' },
+      })
+    )
+  )
+  await desktopShell(mockPage, [
+    {
+      id: 'r-ftr',
+      name: 'Footer box',
+      url: 'https://footer.example',
+      token: 't',
+    },
+  ])
   await openServersTab(mockPage)
   await mockPage.getByRole('button', { name: 'Server connections' }).click()
   const dialog = mockPage.getByRole('dialog')
   await expect(
     dialog.getByRole('heading', { name: 'Server connections' })
   ).toBeVisible()
-  await expect(dialog.getByRole('button', { name: 'Add remote' })).toBeVisible()
+  // The sidebar's rows, then Manage Servers (#187).
+  await expect(dialog.getByTestId('sidebar-server-row-local')).toBeVisible()
+  await expect(dialog.getByTestId('sidebar-server-row-r-ftr')).toContainText(
+    'Footer box'
+  )
+  await expect(
+    dialog.getByTestId('sidebar-server-row-r-ftr').locator('svg.lucide-rocket')
+  ).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Add remote' })).toHaveCount(
+    0
+  )
+  await mockPage.waitForTimeout(400) // the dialog's open animation
   await shot(mockPage, 'server-connections-footer', true)
+  await dialog.getByRole('button', { name: 'Manage Servers' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(mockPage.getByTestId('server-detail')).toBeVisible()
 })
 
 test('reset goes back to the server values', async ({ mockPage }) => {

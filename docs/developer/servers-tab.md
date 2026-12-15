@@ -85,8 +85,10 @@ The tab replaces the connection dialog on the desktop:
 - **Edit** in the detail view swaps the details for the same form.
 - **Delete** asks first, then closes the connection's window and selects Local.
 - The sidebar footer's server button (`RemoteConnectionsTrigger`, desktop
-  app) opens the same dialog with the connections list: switch, edit,
-  delete and add.
+  app) opens the same dialog with the Servers tab's rows (`ServerList`):
+  a row opens that server in the tab, Connect/Show opens its window, and
+  "Manage Servers" opens the tab. In a connection window it lists only that
+  server; the row edits it and "Manage Servers" goes to the main window.
 - `ConnectionEditor` is the one form; the dialog still uses it where the tab
   does not exist (Mobile Settings, the connection recovery screen).
 
