@@ -17,6 +17,7 @@ import {
   editDescription,
   openApp,
   openGraphFoldouts,
+  runCommand,
   showSidebarTab,
 } from './ui'
 
@@ -476,8 +477,16 @@ test('Remove from list keeps the file; opening it again works', async ({
 
   await header(page).getByRole('button', { name: 'Remove from list' }).click()
   await expect(toast(page, 'Graph removed from the list')).toBeVisible()
-  await expect(graphRow(page, g.id)).toHaveCount(0)
   await expect(page.getByTestId('graph-view')).toHaveCount(0)
+  // Nothing else is open: Home, which has no sidebar panel. The Graphs tab
+  // shows its list again without the graph.
+  await expect(page.getByTestId('vertical-nav-home').first()).toHaveAttribute(
+    'aria-current',
+    'page'
+  )
+  await showSidebarTab(page, 'graphs')
+  await expect(page.getByTestId('sidebar-graphs-section')).toBeVisible()
+  await expect(graphRow(page, g.id)).toHaveCount(0)
   expect(existsSync(path)).toBe(true)
   expect((await listGraphs(a)).some(s => s.id === g.id)).toBe(false)
 
@@ -958,26 +967,35 @@ test('sidebar: collapse persists, counts, selected row', async ({ page }) => {
     page.locator('[data-testid^="sidebar-graph-row-"][aria-current="page"]')
   ).toHaveCount(1)
 
-  // The Graphs tab counts the requests that wait for the user.
+  // The Graphs tab counts all graphs; an open request turns the count blue
+  // and goes into its label.
   const graphsTab = page.getByTestId('vertical-nav-graphs').first()
-  await expect(
-    page.getByTestId('vertical-nav-count-graphs').first()
-  ).toHaveText('1')
+  const total = (await listGraphs(a)).length
+  const count = page.getByTestId('vertical-nav-count-graphs').first()
+  await expect(count).toHaveText(String(total))
+  await expect(count).toHaveClass(/text-blue-600/)
+  await expect(graphsTab).toHaveAttribute(
+    'aria-label',
+    new RegExp(`^Graphs, ${total} graphs?, \\d+ open requests?$`)
+  )
 
-  // The selected tab persists across a reload, and so does Projects.
-  await new Promise(done => setTimeout(done, 1000)) // debounced UI-state save
+  // The selected tab is saved in the UI state, and so is Projects. A reload
+  // comes back on Home (the open graph is not saved), and Home shows no
+  // sidebar panel.
+  const savedTab = () =>
+    JSON.parse(readFileSync(join(a.data, 'ui-state.json'), 'utf8')).sidebar_tab
+  await expect.poll(savedTab).toBe('graphs')
   await page.reload()
   await expect(page.getByText('Go to…').first()).toBeVisible()
-  await expect(graphsTab).toHaveAttribute('aria-current', 'page')
-  await expect(row).toBeVisible()
+  await expect(page.getByTestId('vertical-nav-home').first()).toHaveAttribute(
+    'aria-current',
+    'page'
+  )
+  await expect(row).toHaveCount(0)
+  expect(savedTab()).toBe('graphs')
   await showSidebarTab(page, 'projects')
   await expect(row).toHaveCount(0)
-  await new Promise(done => setTimeout(done, 1000))
-  await page.reload()
-  await expect(page.getByText('Go to…').first()).toBeVisible()
-  await expect(
-    page.getByTestId('vertical-nav-projects').first()
-  ).toHaveAttribute('aria-current', 'page')
+  await expect.poll(savedTab).toBe('projects')
 })
 
 // ---------------------------------------------------------------------------
@@ -1002,7 +1020,8 @@ test('navigation: Home, back/forward, project, worktree, Archived, reload', asyn
   await settle()
   await page.getByTestId('vertical-nav-home').first().click()
   await expect(view).toHaveCount(0)
-  await expect(row).not.toHaveAttribute('aria-current', 'page')
+  // Home has no sidebar panel, so no graph row either.
+  await expect(row).toHaveCount(0)
   await settle()
 
   // Back returns to the graph, forward to Home.
@@ -1036,10 +1055,12 @@ test('navigation: Home, back/forward, project, worktree, Archived, reload', asyn
   await worktree.click()
   await expect(view).toHaveCount(0)
 
-  // Archived clears it.
+  // Archived clears it. The nav item only picks the Archived tab (its rows
+  // open the view, and nothing is archived here): "Open Archive" opens it.
   await openGraph(page, g.id, title)
-  await showSidebarTab(page, 'projects')
   await page.getByTestId('vertical-nav-archived').first().click()
+  await expect(view).toBeVisible()
+  await runCommand(page, 'Open Archive')
   await expect(view).toHaveCount(0)
   await showSidebarTab(page, 'graphs')
   await expect(row).not.toHaveAttribute('aria-current', 'page')

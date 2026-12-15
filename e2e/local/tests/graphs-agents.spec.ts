@@ -868,7 +868,8 @@ test('start dialog: every entry point, permission choice, serves, place, first m
   await expect(dialog.getByLabel('Serves graph')).toHaveValue('')
   await expect(dialog.getByLabel('Serves node')).toHaveCount(0)
   await expect(dialog.getByRole('radio', { name: 'write' })).toBeChecked()
-  await expect(dialog.getByRole('radio', { name: 'manage' })).toBeDisabled()
+  // Every level stays selectable (#178).
+  await expect(dialog.getByRole('radio', { name: 'manage' })).toBeEnabled()
   await dialog.getByRole('button', { name: 'Start session' }).click()
   await expect(dialog).toBeHidden()
   m = await newSession()
@@ -1592,7 +1593,10 @@ test('requests: accept, send back with note, decision options, other answer, no 
   // The requesting session got the note and the decisions as follow-ups.
   await goToSession(page, askerName)
   await expect(page.getByTestId('follow-ups-badge')).toHaveText('4')
-  await page.getByRole('button', { name: /^Follow-ups/ }).click()
+  // Each added follow-up opened the list by itself (follow-ups:added).
+  await expect(
+    page.getByRole('button', { name: /^Follow-ups/ })
+  ).toHaveAttribute('aria-pressed', 'true')
   const followUps = page.getByLabel('Follow-up items')
   await expect(followUps).toContainText(
     'Graph request "Polish is done" was sent back: E2E note: add tests'
@@ -1952,8 +1956,8 @@ test('session graph panel: hidden without agent and serves, worker, manager, two
       .getByRole('button', { name: g2.title, exact: true })
   ).toBeVisible()
   await expect(two).toContainText('Only node')
-  // No agent: read.
-  await expect(two.getByLabel('Graph permission')).toHaveValue('read')
+  // No agent and no level of its own: the default write (#178).
+  await expect(two.getByLabel('Graph permission')).toHaveValue('write')
 
   // The side panel stays on its Graph tab for a plain session: it offers
   // the link. The worker shows its node again.
@@ -2052,7 +2056,7 @@ test('agent badges: glyph vs renamed badge in sidebar, header chip, node detail,
   await expect(renamedRow.getByTestId('agent-glyph')).toHaveCount(0)
 
   // The Recent tab rows carry the same marks.
-  await page.getByRole('tab', { name: 'Recent' }).click()
+  await showSidebarTab(page, 'recent')
   const recent = page.locator('#sidebar-panel-recent')
   await expect(
     recent
@@ -2066,7 +2070,7 @@ test('agent badges: glyph vs renamed badge in sidebar, header chip, node detail,
       .filter({ hasText: agent.name })
       .filter({ has: page.getByTestId('agent-glyph') })
   ).toHaveCount(1)
-  await page.getByRole('tab', { name: 'Projects' }).click()
+  await showSidebarTab(page, 'projects')
 
   // Header chip: "Name · level"; it opens Settings → Agents on the agent.
   await goToSession(page, renamed)

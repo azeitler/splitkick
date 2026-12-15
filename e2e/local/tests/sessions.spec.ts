@@ -52,7 +52,8 @@ test('MCP add_follow_up fills the follow-up list (#46)', async ({ page }) => {
 
   const button = page.getByRole('button', { name: /^Follow-ups/ })
   await expect(page.getByTestId('follow-ups-badge')).toHaveText('1')
-  await button.click()
+  // A new follow-up opens the list by itself (follow-ups:added).
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
   const panel = page.getByLabel('Follow-up items')
   await expect(panel).toContainText('E2E follow-up')
 
@@ -163,6 +164,10 @@ test('MCP add_artifact fills the Artifacts tab (#107)', async ({ page }) => {
   await compare.getByRole('button', { name: 'Close' }).click()
 
   await list.getByRole('button', { name: 'Remove E2E notes' }).click()
+  // Removing asks first (shared confirm dialog for destructive actions).
+  const confirm = page.getByRole('alertdialog')
+  await expect(confirm).toContainText('Remove artifact')
+  await confirm.getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(page.getByTestId('artifacts-badge')).toHaveText('2')
 
   await page.reload()
