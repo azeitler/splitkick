@@ -92,6 +92,7 @@ pub use claude_cli::{
     claude_usage_renews_settled, get_claude_accounts_usage, refresh_claude_accounts_usage,
     ClaudeAccountUsage, ClaudeUsageLimitSnapshot, ClaudeUsageSnapshot, ClaudeUsageWindowSnapshot,
 };
+pub use platform::open_full_disk_access_settings;
 pub use platform::open_url_in_browser;
 pub use projects::open_path_in_default_app;
 pub use projects::open_worktree_in_editor;

@@ -506,6 +506,28 @@ describe('transport bootstrap', () => {
     expect(tauriInvoke).toHaveBeenCalledWith('relaunch_app', undefined)
   })
 
+  // Through dispatch_core_command the native-open guard refused it while Web
+  // Access was off, so "Open System Settings" only showed an error.
+  it('opens Full Disk Access settings on this Mac, also from a remote window', async () => {
+    const tauriInvoke = vi.fn().mockResolvedValue('denied')
+    const transport = await loadRemoteNativeTransportModule(
+      undefined,
+      tauriInvoke
+    )
+
+    await transport.invoke('open_full_disk_access_settings')
+    await transport.invoke('get_full_disk_access_status')
+
+    expect(tauriInvoke).toHaveBeenCalledWith(
+      'open_full_disk_access_settings',
+      undefined
+    )
+    expect(tauriInvoke).toHaveBeenCalledWith('dispatch_core_command', {
+      command: 'get_full_disk_access_status',
+      args: {},
+    })
+  })
+
   it('opens remote worktrees in local Zed via ssh:// targets', async () => {
     const tauriInvoke = vi.fn().mockResolvedValue(undefined)
     const transport = await loadRemoteNativeTransportModule(

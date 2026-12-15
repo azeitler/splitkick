@@ -205,6 +205,7 @@ const DESKTOP_ONLY_COMMANDS = new Set([
   'save_dropped_image',
   'open_file_in_default_app',
   'open_worktree_in_finder',
+  'open_full_disk_access_settings',
   'reveal_path_in_file_manager',
   'open_path_in_default_app',
   'open_project_worktrees_folder',
@@ -261,6 +262,9 @@ const LOCAL_SHELL_COMMANDS = new Set([
   'take_background_resume',
   'get_open_at_login',
   'set_open_at_login',
+  // Full Disk Access is this Mac's, also in a window of a remote server.
+  'get_full_disk_access_status',
+  'open_full_disk_access_settings',
   // Windows belong to this desktop shell, so a connection window opening
   // another connection must reach the local process, not its remote.
   'open_connection_window',

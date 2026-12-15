@@ -298,6 +298,14 @@ pub async fn open_file_in_default_app(
     jean_core::open_file_in_default_app(path, editor, line, column).await
 }
 
+/// System Settings → Privacy & Security → Full Disk Access. Not through
+/// `dispatch_core_command`: its native-open guard is for Web Access clients and
+/// is off until Web Access starts, so the button failed in the desktop app.
+#[tauri::command]
+pub async fn open_full_disk_access_settings() -> Result<(), String> {
+    jean_core::open_full_disk_access_settings()
+}
+
 #[tauri::command]
 pub async fn open_worktree_in_finder(worktree_path: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
