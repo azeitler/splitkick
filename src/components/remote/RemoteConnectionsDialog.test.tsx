@@ -792,6 +792,38 @@ describe('RemoteConnectionsDialog', () => {
       consoleSpies.forEach(spy => spy.mockRestore())
     })
 
+    it('shows the item’s group, color and icon locked until the server answers (#189)', async () => {
+      // The server does not answer yet.
+      fetchRemoteServerInfo.mockReturnValue(new Promise(() => undefined))
+      backend({
+        get_onepassword_status: { installed: true },
+        list_onepassword_connections: ITEMS,
+        read_onepassword_connection: {
+          ...ONE_URL,
+          instance: { color: '#3B82F6', group: 'Office', icon: 'server' },
+        },
+      })
+      await openFromOnePassword()
+      fireEvent.click(
+        await screen.findByRole('button', { name: /Splitkick – Mac 1/ })
+      )
+      await waitFor(() =>
+        expect(screen.getByTestId('connection-style-group')).toHaveTextContent(
+          'Office'
+        )
+      )
+      expect(screen.getByTestId('connection-style')).toHaveAttribute(
+        'data-locked',
+        'true'
+      )
+      expect(screen.getByTestId('connection-style-color')).toHaveTextContent(
+        'Blue'
+      )
+      expect(screen.getByTestId('connection-style-source')).toHaveTextContent(
+        'From the 1Password item'
+      )
+    })
+
     it('lets the user choose a URL when the item has several', async () => {
       backend({
         get_onepassword_status: { installed: true },

@@ -20,11 +20,17 @@ const InstanceIconPicker = lazy(
 )
 
 /** Where the server's style in the form comes from. */
-export type ServerStyleSource = 'server' | 'link' | 'remembered' | null
+export type ServerStyleSource =
+  | 'server'
+  | 'link'
+  | 'onepassword'
+  | 'remembered'
+  | null
 
 const SOURCE_TEXT: Record<Exclude<ServerStyleSource, null>, string> = {
   server: 'From the server.',
   link: 'From the connect link, until the server answers.',
+  onepassword: 'From the 1Password item, until the server answers.',
   remembered: 'As the server reported last.',
 }
 

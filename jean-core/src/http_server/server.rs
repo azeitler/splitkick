@@ -528,6 +528,15 @@ fn instance_json(prefs: &crate::AppPreferences) -> serde_json::Value {
     })
 }
 
+/// The instance's group, color and icon for its connect link (#189).
+pub(crate) fn instance_style(prefs: &crate::AppPreferences) -> crate::onepassword::InstanceStyle {
+    crate::onepassword::InstanceStyle {
+        color: instance_color(prefs),
+        group: instance_group(prefs),
+        icon: instance_icon(prefs),
+    }
+}
+
 /// The stored Lucide icon name when it is kebab-case (`server`,
 /// `building-2`), else `None`. Clients ignore names they do not know.
 fn instance_icon(prefs: &crate::AppPreferences) -> Option<String> {

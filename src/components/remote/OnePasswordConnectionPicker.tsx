@@ -15,6 +15,7 @@ import { KeyRound, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { isLocalBackend } from '@/lib/environment'
+import type { RemoteInstanceStyle } from '@/lib/remote-version'
 import { invoke } from '@/lib/transport'
 import { cn } from '@/lib/utils'
 
@@ -30,6 +31,9 @@ export interface OnePasswordConnection {
   name: string
   urls: { label: string; href: string }[]
   token: string | null
+  /** Group, color and icon from the item's connect link (#189), checked in
+   * Rust; null for an older item without it. */
+  instance?: RemoteInstanceStyle | null
 }
 
 /** What the picker puts into the Add connection form. */
@@ -37,6 +41,9 @@ export interface OnePasswordPrefill {
   name: string
   url: string
   token: string
+  /** The server's group, color and icon from the item, shown locked in the
+   * form until the server answers; null when the item has none. */
+  instance: RemoteInstanceStyle | null
   /** A note for the form, e.g. that the item has no access token. */
   notice: string
 }
@@ -69,7 +76,7 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function toPrefill(
+export function toPrefill(
   connection: OnePasswordConnection,
   url: string
 ): OnePasswordPrefill {
@@ -77,6 +84,8 @@ function toPrefill(
     name: connection.name,
     url,
     token: connection.token ?? '',
+    // Rust checked the values and sends null for an item without them.
+    instance: connection.instance ?? null,
     notice: connection.token ? FILLED_NOTICE : NO_TOKEN_NOTICE,
   }
 }

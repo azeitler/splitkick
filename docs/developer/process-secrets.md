@@ -67,10 +67,19 @@ the access token is written to `op`'s stdin; argv holds only fixed flags and
 the item id. Test: `argv_never_holds_the_token` and
 `creates_item_with_token_on_stdin_only` (a fake `op` records argv and stdin).
 
-"From 1Password" (Server connections → Add remote) reads in the other
+The item also holds the `splitkick://connect` link for the primary URL
+(#189): "connect link" (concealed, with the token; only when a token is
+required) and "connect link (no token)" (text). Both are built in Rust
+(`connection_link`) with the rules of `connectionLink()` in
+`src/lib/remote-connections.ts`; `connection_link_matches_the_typescript_builder`
+uses the TypeScript test cases. Like the token, they go only through stdin.
+
+"From 1Password" (Servers tab → Add server) reads in the other
 direction: `op item list --tags splitkick` (no `--reveal`, titles only), then
 `op item get <id> --reveal` for the one item the user picks. The token comes
-back on `op`'s stdout and goes only into the Add connection form; the user
+back on `op`'s stdout and goes only into the Add connection form, with the
+group, color and icon read from the item's connect link (shown locked until
+the server answers; an older item has none); the user
 saves it with Save & Connect, like a typed token. The item id is checked to be
 alphanumeric, so it can never be a flag, and parse errors never quote the
 item. `OnePasswordConnection`'s `Debug` hides the token. Every `op` call has a

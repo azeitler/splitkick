@@ -124,7 +124,8 @@ function probeTarget(url: string, token: string) {
 function useServerStyle(
   target: ConnectionEditorTarget,
   url: string,
-  token: string
+  token: string,
+  onePasswordStyle: RemoteInstanceStyle | null
 ) {
   const debounced = useDebouncedValue(probeTarget(url, token), 400)
   const probe = useQuery({
@@ -139,15 +140,19 @@ function useServerStyle(
     retry: false,
     refetchOnWindowFocus: false,
   })
+  const linkStyle =
+    target.kind === 'new' ? (target.prefill?.instance ?? null) : null
   const fallback: RemoteInstanceStyle | null =
     target.kind === 'new'
-      ? (target.prefill?.instance ?? null)
+      ? (onePasswordStyle ?? linkStyle)
       : rememberedInstanceStyle(target.connection.id)
-  const fallbackSource: ServerStyleSource = fallback
-    ? target.kind === 'new'
-      ? 'link'
-      : 'remembered'
-    : null
+  const fallbackSource: ServerStyleSource = !fallback
+    ? null
+    : target.kind === 'edit'
+      ? 'remembered'
+      : onePasswordStyle
+        ? 'onepassword'
+        : 'link'
   const answered = probe.data !== undefined && !probe.isError
   return {
     style: answered ? (probe.data?.instance ?? null) : fallback,
@@ -204,7 +209,15 @@ export function ConnectionEditor({
     useState<RemoteInstanceStyle | null>(() =>
       target.kind === 'edit' ? (target.connection.styleOverride ?? null) : null
     )
-  const serverStyle = useServerStyle(target, form.url, form.token)
+  // Group, color and icon of the item "From 1Password" filled in (#189).
+  const [onePasswordStyle, setOnePasswordStyle] =
+    useState<RemoteInstanceStyle | null>(null)
+  const serverStyle = useServerStyle(
+    target,
+    form.url,
+    form.token,
+    onePasswordStyle
+  )
   const [installForm, setInstallForm] = useState(EMPTY_INSTALL_FORM)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -254,6 +267,7 @@ export function ConnectionEditor({
       url: prefill.url,
       token: prefill.token,
     })
+    setOnePasswordStyle(prefill.instance)
     setAddMode('url')
     setError(null)
     setNotice(prefill.notice)

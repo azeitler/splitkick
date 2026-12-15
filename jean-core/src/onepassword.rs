@@ -75,6 +75,25 @@ pub struct OnePasswordConnection {
     pub urls: Vec<ItemUrl>,
     /// `None` when the item has no access token (a server without one).
     pub token: Option<String>,
+    /// Group, color and icon from the item's connect link (#189); `None` for
+    /// an older item without the link, or a link without them.
+    pub instance: Option<InstanceStyle>,
+}
+
+/// The instance's group, color and icon that a connect link carries (#167).
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct InstanceStyle {
+    /// `#RRGGBB`.
+    pub color: Option<String>,
+    pub group: Option<String>,
+    /// Lucide icon name in kebab-case.
+    pub icon: Option<String>,
+}
+
+impl InstanceStyle {
+    fn is_empty(&self) -> bool {
+        self.color.is_none() && self.group.is_none() && self.icon.is_none()
+    }
 }
 
 /// Never print the token, also not in a debug log.
@@ -84,6 +103,7 @@ impl std::fmt::Debug for OnePasswordConnection {
             .field("name", &self.name)
             .field("urls", &self.urls)
             .field("token", &self.token.as_ref().map(|_| "<redacted>"))
+            .field("instance", &self.instance)
             .finish()
     }
 }
@@ -125,13 +145,98 @@ pub fn item_title(instance_name: &str) -> String {
     format!("{} – {instance_name}", crate::brand::PRODUCT_NAME)
 }
 
+/// `RRGGBB` (upper case, no `#`) when `color` is a 6-digit hex color.
+fn link_color(color: &str) -> Option<String> {
+    let hex = color.trim();
+    let hex = hex.strip_prefix('#').unwrap_or(hex);
+    (hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit())).then(|| hex.to_ascii_uppercase())
+}
+
+/// True for a kebab-case Lucide icon name (`server`, `building-2`).
+fn is_icon_name(icon: &str) -> bool {
+    !icon.is_empty()
+        && icon.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
+}
+
+/// The `splitkick://connect` link that the QR code and "Copy connection link"
+/// in Settings → Web Access show. Same rules as `connectionLink()` in
+/// `src/lib/remote-connections.ts`; the tests use the same cases.
+pub fn connection_link(
+    url: &str,
+    token: Option<&str>,
+    name: &str,
+    style: &InstanceStyle,
+) -> String {
+    let mut link = reqwest::Url::parse("splitkick://connect").expect("static URL");
+    {
+        let mut query = link.query_pairs_mut();
+        query.append_pair("url", url);
+        if let Some(token) = token.filter(|token| !token.is_empty()) {
+            query.append_pair("token", token);
+        }
+        if !name.is_empty() {
+            query.append_pair("name", name);
+        }
+        if let Some(color) = style.color.as_deref().and_then(link_color) {
+            query.append_pair("color", &color);
+        }
+        if let Some(group) = style
+            .group
+            .as_deref()
+            .map(str::trim)
+            .filter(|g| !g.is_empty())
+        {
+            query.append_pair("group", group);
+        }
+        if let Some(icon) = style
+            .icon
+            .as_deref()
+            .map(str::trim)
+            .filter(|i| is_icon_name(i))
+        {
+            query.append_pair("icon", icon);
+        }
+    }
+    // `%20`, not `+`, for a space: iOS `URLComponents` reads `+` literally.
+    // A literal `+` is already `%2B`, so every `+` left here is a space.
+    link.to_string().replace('+', "%20")
+}
+
+/// Group, color and icon of a connect link; `None` when it has none.
+fn style_from_link(link: &str) -> Option<InstanceStyle> {
+    let link = reqwest::Url::parse(link.trim()).ok()?;
+    let mut style = InstanceStyle::default();
+    for (key, value) in link.query_pairs() {
+        let value = value.trim();
+        match key.as_ref() {
+            "color" => style.color = link_color(value).map(|hex| format!("#{hex}")),
+            "group" if !value.is_empty() => style.group = Some(value.chars().take(40).collect()),
+            "icon" if is_icon_name(value) => style.icon = Some(value.to_string()),
+            _ => {}
+        }
+    }
+    (!style.is_empty()).then_some(style)
+}
+
+/// Field ids of the two connect links on the item (#189).
+const CONNECT_LINK_ID: &str = "connectLink";
+const CONNECT_LINK_NO_TOKEN_ID: &str = "connectLinkNoToken";
+
 /// The Login item `op` reads on stdin. The token is the concealed `password`
-/// field; the first URL is the primary one.
+/// field; the first URL is the primary one. "connect link" (concealed, only
+/// with a token) and "connect link (no token)" hold the `splitkick://connect`
+/// link for the primary URL.
 pub fn build_item_template(
     title: &str,
     instance_name: &str,
     urls: &[ItemUrl],
     token: Option<&str>,
+    style: &InstanceStyle,
 ) -> Value {
     let urls: Vec<Value> = urls
         .iter()
@@ -148,13 +253,30 @@ pub fn build_item_template(
             "value": token,
         }));
     }
+    if let Some(primary) = urls.first() {
+        let href = primary["href"].as_str().unwrap_or_default();
+        if let Some(token) = token.filter(|token| !token.is_empty()) {
+            fields.push(json!({
+                "id": CONNECT_LINK_ID,
+                "type": "CONCEALED",
+                "label": "connect link",
+                "value": connection_link(href, Some(token), instance_name, style),
+            }));
+        }
+        fields.push(json!({
+            "id": CONNECT_LINK_NO_TOKEN_ID,
+            "type": "STRING",
+            "label": "connect link (no token)",
+            "value": connection_link(href, None, instance_name, style),
+        }));
+    }
     fields.push(json!({
         "id": "notesPlain",
         "type": "STRING",
         "purpose": "NOTES",
         "label": "notesPlain",
         "value": format!(
-            "{} Web Access of \"{instance_name}\". The password is the access token. To connect another {}, use Settings → Remote connections → Add.",
+            "{} Web Access of \"{instance_name}\". The password is the access token. To connect another {}, use Add server in the Servers tab, then From 1Password, or open the connect link there.",
             crate::brand::PRODUCT_NAME,
             crate::brand::PRODUCT_NAME,
         ),
@@ -375,11 +497,28 @@ pub fn parse_connection_item(item_json: &str) -> Result<OnePasswordConnection, S
         .and_then(|field| field.get("value").and_then(Value::as_str))
         .filter(|value| !value.is_empty() && !is_reveal_placeholder(value))
         .map(str::to_string);
+    // The text link has the same group, color and icon as the concealed one.
+    let instance = [CONNECT_LINK_NO_TOKEN_ID, CONNECT_LINK_ID]
+        .iter()
+        .filter_map(|id| field_value(&item, id))
+        .find_map(style_from_link);
     Ok(OnePasswordConnection {
         name: instance_name_from_title(title),
         urls: urls.into_iter().map(|(_, url)| url).collect(),
         token,
+        instance,
     })
+}
+
+/// The value of the field with `id`, unless empty or hidden by `op`.
+fn field_value<'a>(item: &'a Value, id: &str) -> Option<&'a str> {
+    item.get("fields")?
+        .as_array()?
+        .iter()
+        .find(|field| field.get("id").and_then(Value::as_str) == Some(id))?
+        .get("value")?
+        .as_str()
+        .filter(|value| !value.is_empty() && !is_reveal_placeholder(value))
 }
 
 /// Turn `op`'s stderr into a message for a toast, with a hint for the usual
@@ -556,8 +695,9 @@ pub async fn save_web_access_to_onepassword(
         .then(|| status.token.or(prefs.http_server_token.clone()))
         .flatten();
     let instance_name = crate::session_backup::device_name(&prefs);
+    let style = crate::http_server::server::instance_style(&prefs);
     let title = item_title(&instance_name);
-    let template = build_item_template(&title, &instance_name, &urls, token.as_deref());
+    let template = build_item_template(&title, &instance_name, &urls, token.as_deref(), &style);
 
     tokio::task::spawn_blocking(move || save_item(&op, &title, &template))
         .await
@@ -604,6 +744,179 @@ mod tests {
 
     const TOKEN: &str = "SECRET-TOKEN-123";
 
+    fn style() -> InstanceStyle {
+        InstanceStyle {
+            color: Some("#3b82f6".into()),
+            group: Some("Home Office".into()),
+            icon: Some("building-2".into()),
+        }
+    }
+
+    fn field<'a>(template: &'a Value, id: &str) -> Option<&'a Value> {
+        template["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|field| field["id"] == id)
+    }
+
+    // The same cases as `connectionLink()` in src/lib/remote-connections.test.ts.
+    #[test]
+    fn connection_link_matches_the_typescript_builder() {
+        let none = InstanceStyle::default();
+        assert_eq!(
+            connection_link("http://mac-2:3456", Some("se cret"), "mac-2", &none),
+            "splitkick://connect?url=http%3A%2F%2Fmac-2%3A3456&token=se%20cret&name=mac-2"
+        );
+        let color_group = InstanceStyle {
+            color: Some("#3b82f6".into()),
+            group: Some("  Home Office ".into()),
+            icon: None,
+        };
+        assert_eq!(
+            connection_link("http://mac-2:3456", Some("tok"), "Mac 2", &color_group),
+            "splitkick://connect?url=http%3A%2F%2Fmac-2%3A3456&token=tok&name=Mac%202&color=3B82F6&group=Home%20Office"
+        );
+        let all = InstanceStyle {
+            color: Some("#3B82F6".into()),
+            group: Some("Office".into()),
+            icon: Some("building-2".into()),
+        };
+        assert_eq!(
+            connection_link("http://mac-2:3456", Some("tok"), "Mac 2", &all),
+            "splitkick://connect?url=http%3A%2F%2Fmac-2%3A3456&token=tok&name=Mac%202&color=3B82F6&group=Office&icon=building-2"
+        );
+        let plain = "splitkick://connect?url=http%3A%2F%2Fmac-2%3A3456&token=tok&name=Mac%202";
+        let invalid = [
+            InstanceStyle {
+                color: None,
+                group: Some("   ".into()),
+                icon: None,
+            },
+            InstanceStyle {
+                color: Some("red".into()),
+                group: None,
+                icon: None,
+            },
+            InstanceStyle {
+                color: None,
+                group: None,
+                icon: Some("".into()),
+            },
+            InstanceStyle {
+                color: None,
+                group: None,
+                icon: Some("Server".into()),
+            },
+            InstanceStyle {
+                color: None,
+                group: None,
+                icon: Some("a b".into()),
+            },
+            InstanceStyle {
+                color: None,
+                group: None,
+                icon: Some("x--y".into()),
+            },
+        ];
+        for style in &invalid {
+            assert_eq!(
+                connection_link("http://mac-2:3456", Some("tok"), "Mac 2", style),
+                plain
+            );
+        }
+        let plus = connection_link("http://mac-2:3456", Some("a+b"), "C++ box", &none);
+        assert!(plus.contains("token=a%2Bb&name=C%2B%2B%20box"), "{plus}");
+        // No token: no `token=` at all.
+        assert_eq!(
+            connection_link("http://mac-2:3456", None, "Mac 2", &none),
+            "splitkick://connect?url=http%3A%2F%2Fmac-2%3A3456&name=Mac%202"
+        );
+    }
+
+    #[test]
+    fn template_has_both_connect_links_for_the_primary_url() {
+        let template = build_item_template("t", "Mac 1", &urls(), Some(TOKEN), &style());
+        let secret = field(&template, "connectLink").unwrap();
+        assert_eq!(secret["type"], "CONCEALED");
+        assert_eq!(secret["label"], "connect link");
+        assert_eq!(
+            secret["value"],
+            "splitkick://connect?url=http%3A%2F%2F192.168.1.20%3A3456&token=SECRET-TOKEN-123&name=Mac%201&color=3B82F6&group=Home%20Office&icon=building-2"
+        );
+        let plain = field(&template, "connectLinkNoToken").unwrap();
+        assert_eq!(plain["type"], "STRING");
+        assert_eq!(plain["label"], "connect link (no token)");
+        assert_eq!(
+            plain["value"],
+            "splitkick://connect?url=http%3A%2F%2F192.168.1.20%3A3456&name=Mac%201&color=3B82F6&group=Home%20Office&icon=building-2"
+        );
+        // The token is only in the concealed fields.
+        for field in template["fields"].as_array().unwrap() {
+            if field["value"].as_str().unwrap().contains(TOKEN) {
+                assert_eq!(field["type"], "CONCEALED", "{field}");
+            }
+        }
+        let notes = field(&template, "notesPlain").unwrap()["value"]
+            .as_str()
+            .unwrap();
+        assert!(notes.contains("Add server in the Servers tab"), "{notes}");
+        assert!(!notes.contains("Remote connections"), "{notes}");
+    }
+
+    #[test]
+    fn template_without_token_has_only_the_plain_connect_link() {
+        let template = build_item_template("t", "Mac 1", &urls(), None, &InstanceStyle::default());
+        assert!(field(&template, "connectLink").is_none());
+        assert_eq!(
+            field(&template, "connectLinkNoToken").unwrap()["value"],
+            "splitkick://connect?url=http%3A%2F%2F192.168.1.20%3A3456&name=Mac%201"
+        );
+    }
+
+    #[test]
+    fn item_with_connect_links_gives_group_color_and_icon() {
+        let template =
+            build_item_template("Splitkick – Mac 1", "Mac 1", &urls(), Some(TOKEN), &style());
+        let connection = parse_connection_item(&template.to_string()).unwrap();
+        assert_eq!(connection.token.as_deref(), Some(TOKEN));
+        assert_eq!(
+            connection.instance,
+            Some(InstanceStyle {
+                color: Some("#3B82F6".into()),
+                group: Some("Home Office".into()),
+                icon: Some("building-2".into()),
+            })
+        );
+        let json = serde_json::to_value(&connection).unwrap();
+        assert_eq!(json["instance"]["color"], "#3B82F6");
+        // Only the concealed link (e.g. the text field was deleted) works too.
+        let only_secret = format!(
+            r#"[{{"id":"connectLink","type":"CONCEALED","value":"splitkick://connect?url=http%3A%2F%2Fh%3A1&token={TOKEN}&group=Lab"}}]"#
+        );
+        let connection = parse_connection_item(&item_json(TWO_URLS, &only_secret)).unwrap();
+        assert_eq!(connection.instance.unwrap().group.as_deref(), Some("Lab"));
+    }
+
+    #[test]
+    fn older_item_or_link_without_style_has_no_instance() {
+        let connection = parse_connection_item(&item_json(TWO_URLS, &token_fields())).unwrap();
+        assert_eq!(connection.instance, None);
+        let template = build_item_template(
+            "t",
+            "Mac 1",
+            &urls(),
+            Some(TOKEN),
+            &InstanceStyle::default(),
+        );
+        assert_eq!(
+            parse_connection_item(&template.to_string())
+                .unwrap()
+                .instance,
+            None
+        );
+    }
+
     fn urls() -> Vec<ItemUrl> {
         vec![
             ItemUrl {
@@ -619,7 +932,8 @@ mod tests {
 
     #[test]
     fn template_holds_token_as_concealed_password_and_urls() {
-        let template = build_item_template("Splitkick – Mac 1", "Mac 1", &urls(), Some(TOKEN));
+        let template =
+            build_item_template("Splitkick – Mac 1", "Mac 1", &urls(), Some(TOKEN), &style());
         assert_eq!(template["title"], "Splitkick – Mac 1");
         assert_eq!(template["category"], "LOGIN");
         assert_eq!(template["urls"][0]["href"], "http://192.168.1.20:3456");
@@ -634,7 +948,7 @@ mod tests {
 
     #[test]
     fn template_without_token_has_no_password_field() {
-        let template = build_item_template("t", "Mac 1", &urls(), None);
+        let template = build_item_template("t", "Mac 1", &urls(), None, &style());
         let fields = template["fields"].as_array().unwrap();
         assert!(fields.iter().all(|field| field["id"] != "password"));
     }
@@ -749,7 +1063,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let op = fake_op(dir.path(), "[]");
         let title = "Splitkick – Mac 1";
-        let template = build_item_template(title, "Mac 1", &urls(), Some(TOKEN));
+        let template = build_item_template(title, "Mac 1", &urls(), Some(TOKEN), &style());
         let result = save_item(&op, title, &template).unwrap();
         assert!(!result.updated);
         let log = std::fs::read_to_string(dir.path().join("calls.log")).unwrap();
@@ -778,7 +1092,7 @@ mod tests {
             false,
         );
         let title = "Splitkick – Mac 1";
-        let template = build_item_template(title, "Mac 1", &urls(), Some(TOKEN));
+        let template = build_item_template(title, "Mac 1", &urls(), Some(TOKEN), &style());
         assert!(!save_item(&op, title, &template).unwrap().updated);
         let log = std::fs::read_to_string(dir.path().join("calls.log")).unwrap();
         assert!(
@@ -805,7 +1119,7 @@ mod tests {
             r#"[{"id":"vs2","name":"Shared A"},{"id":"vs3","name":"Shared B"}]"#,
             true,
         );
-        let template = build_item_template("t", "Mac 1", &urls(), Some(TOKEN));
+        let template = build_item_template("t", "Mac 1", &urls(), Some(TOKEN), &style());
         let error = save_item(&op, "t", &template).unwrap_err();
         assert!(error.starts_with("vault not found"), "{error}");
         assert!(error.contains("no default vault"), "{error}");
@@ -847,7 +1161,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let op = fake_op(dir.path(), r#"[{"id":"old9","title":"Splitkick – Mac 1"}]"#);
         let title = "Splitkick – Mac 1";
-        let template = build_item_template(title, "Mac 1", &urls(), Some(TOKEN));
+        let template = build_item_template(title, "Mac 1", &urls(), Some(TOKEN), &style());
         let result = save_item(&op, title, &template).unwrap();
         assert!(result.updated);
         let log = std::fs::read_to_string(dir.path().join("calls.log")).unwrap();
@@ -856,6 +1170,10 @@ mod tests {
             "{log}"
         );
         assert!(!log.contains("item create"));
+        // An update writes the connect links too.
+        let stdin = log.lines().find(|l| l.starts_with("STDIN")).unwrap();
+        assert!(stdin.contains("connectLinkNoToken"), "{stdin}");
+        assert!(stdin.contains("\"connectLink\""), "{stdin}");
     }
 
     #[cfg(unix)]
@@ -870,7 +1188,7 @@ mod tests {
         )
         .unwrap();
         std::fs::set_permissions(&op, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let template = build_item_template("t", "Mac 1", &urls(), Some(TOKEN));
+        let template = build_item_template("t", "Mac 1", &urls(), Some(TOKEN), &style());
         let error = save_item(&op, "t", &template).unwrap_err();
         assert!(
             error.starts_with("You are not currently signed in."),
