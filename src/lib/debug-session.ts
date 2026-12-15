@@ -23,6 +23,8 @@ export interface DebugSessionRequest {
   exitLabel?: string | null
   /** Raw output / error text. ANSI codes and size are handled here. */
   output: string
+  /** Extra context for the prompt, e.g. that the worktree is gone. */
+  note?: string
 }
 
 export const DEBUG_SESSION_EVENT = 'debug-in-new-session'
@@ -82,6 +84,7 @@ export function buildDebugPrompt(request: DebugSessionRequest): string {
   if (request.command) lines.push(`Command: \`${request.command}\``)
   if (request.workdir) lines.push(`Working directory: \`${request.workdir}\``)
   if (request.exitLabel) lines.push(`Result: ${request.exitLabel}`)
+  if (request.note) lines.push(request.note)
   const output = cleanDebugOutput(request.output)
   // Fence must be longer than any backtick run in the log.
   const longestRun = Math.max(

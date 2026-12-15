@@ -1353,9 +1353,10 @@ export function useWorktreeEvents() {
         )
 
         // Get worktree info from cache for the setup result display
-        const cachedWorktree = queryClient
-          .getQueryData<Worktree[]>(projectsQueryKeys.worktrees(project_id))
-          ?.find(w => w.id === id)
+        const listedWorktrees = queryClient.getQueryData<Worktree[]>(
+          projectsQueryKeys.worktrees(project_id)
+        )
+        const cachedWorktree = listedWorktrees?.find(w => w.id === id)
 
         // Add setup script output to chat store
         const { addSetupScriptResult } = useChatStore.getState()
@@ -1367,7 +1368,11 @@ export function useWorktreeEvents() {
           success: setup_success,
         })
 
-        if (!setup_success) {
+        // A worktree deleted while its script ran is gone from the list
+        // (worktree:deleting). Its folder went away under the script, so the
+        // failure means nothing and there is nothing left to debug in.
+        const worktreeGone = !!listedWorktrees && !cachedWorktree
+        if (!setup_success && !worktreeGone) {
           toast.error('Setup script failed', {
             description:
               'Worktree is ready but the setup script exited with an error.',
@@ -1377,6 +1382,7 @@ export function useWorktreeEvents() {
                 requestDebugSession({
                   kind: 'setup-script',
                   worktreeId: id,
+                  projectId: project_id,
                   command: setup_script,
                   workdir: cachedWorktree?.path,
                   output: setup_output,

@@ -14,19 +14,34 @@ import { projectsQueryKeys } from '@/services/projects'
 import { useChatStore } from '@/store/chat-store'
 import type { Worktree } from '@/types/projects'
 
-async function resolveTarget(
+/** Worktree to debug in; exported for tests. */
+export async function resolveTarget(
   request: DebugSessionRequest
-): Promise<Worktree | null> {
+): Promise<{ worktree: Worktree; request: DebugSessionRequest } | null> {
   if (request.worktreeId) {
-    return invoke<Worktree>('get_worktree', {
-      worktreeId: request.worktreeId,
-    })
+    try {
+      const worktree = await invoke<Worktree>('get_worktree', {
+        worktreeId: request.worktreeId,
+      })
+      return { worktree, request }
+    } catch (error) {
+      // Deleted since the failure was reported: debug in the base session,
+      // with the saved output, instead of failing.
+      if (!request.projectId || !String(error).includes('Worktree not found'))
+        throw error
+      request = {
+        ...request,
+        worktreeId: undefined,
+        note: 'The worktree this happened in has been deleted since. You are in the base session of its project.',
+      }
+    }
   }
   if (request.projectId) {
     // Returns the existing base session when there is one.
-    return invoke<Worktree>('create_base_session', {
+    const worktree = await invoke<Worktree>('create_base_session', {
       projectId: request.projectId,
     })
+    return { worktree, request }
   }
   return null
 }
@@ -42,11 +57,12 @@ export function useDebugSessionListener() {
   const sendMessage = useSendMessage()
 
   const startDebugSession = useEffectEvent(
-    async (request: DebugSessionRequest) => {
+    async (requested: DebugSessionRequest) => {
       const toastId = toast.loading('Starting debug session')
       try {
-        const worktree = await resolveTarget(request)
-        if (!worktree) throw new Error('No worktree to debug in')
+        const target = await resolveTarget(requested)
+        if (!target) throw new Error('No worktree to debug in')
+        const { worktree, request } = target
         if (!request.worktreeId) {
           // A new base session must show up in the sidebar.
           queryClient.invalidateQueries({

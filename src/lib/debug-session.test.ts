@@ -23,6 +23,17 @@ describe('cleanDebugOutput', () => {
 })
 
 describe('buildDebugPrompt', () => {
+  it('adds the note, e.g. that the worktree is gone', () => {
+    const prompt = buildDebugPrompt({
+      kind: 'setup-script',
+      projectId: 'p1',
+      output: 'boom',
+      note: 'The worktree is gone.',
+    })
+    expect(prompt).toContain('The worktree setup script failed.')
+    expect(prompt).toContain('The worktree is gone.')
+  })
+
   it('includes kind, command, workdir, result and output', () => {
     const prompt = buildDebugPrompt({
       kind: 'run-script',

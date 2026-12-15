@@ -2352,22 +2352,24 @@ pub async fn create_worktree(
                     }
                 };
 
-                // Update worktree in storage with setup results
-                let saved = update_projects_data(&app_clone, |data| {
-                    let Some(wt) = data
-                        .worktrees
-                        .iter_mut()
-                        .find(|w| w.id == worktree_id_clone)
-                    else {
-                        return false;
-                    };
-                    wt.setup_output = Some(setup_output.clone());
-                    wt.setup_script = Some(script.clone());
-                    wt.setup_success = Some(setup_success);
-                    true
-                });
-                if let Err(e) = saved {
-                    log::warn!("Background: Failed to save setup results: {e}");
+                match save_setup_result(
+                    &app_clone,
+                    &worktree_id_clone,
+                    &setup_output,
+                    &script,
+                    setup_success,
+                ) {
+                    Ok(true) => {}
+                    // Deleted while the script ran: the deletion removed the
+                    // folder under it, so a failure here says nothing about
+                    // the script. No toast for a worktree that is gone.
+                    Ok(false) => {
+                        log::info!(
+                            "Background: Worktree {worktree_id_clone} was removed during its setup script; not reporting the result"
+                        );
+                        return;
+                    }
+                    Err(e) => log::warn!("Background: Failed to save setup results: {e}"),
                 }
 
                 // Emit setup complete event
@@ -2397,6 +2399,26 @@ pub async fn create_worktree(
 
     log::trace!("Returning pending worktree: {}", pending_worktree.name);
     Ok(pending_worktree)
+}
+
+/// Store a setup script's result on its worktree. Returns false when the
+/// worktree is no longer saved (deleted while the script ran).
+fn save_setup_result(
+    app: &AppHandle,
+    worktree_id: &str,
+    output: &str,
+    script: &str,
+    success: bool,
+) -> Result<bool, String> {
+    update_projects_data(app, |data| {
+        let Some(wt) = data.find_worktree_mut(worktree_id) else {
+            return false;
+        };
+        wt.setup_output = Some(output.to_string());
+        wt.setup_script = Some(script.to_string());
+        wt.setup_success = Some(success);
+        true
+    })
 }
 
 /// Fork an existing Jean session into a new worktree and continue from there.
@@ -16468,6 +16490,36 @@ mod plain_project_tests {
         let plain = block_on(set_project_is_git(app.clone(), project.id.clone(), false)).unwrap();
         assert!(plain.is_plain());
         assert!(plain.git_detected);
+    }
+
+    /// A worktree deleted while its setup script ran gets no result: the
+    /// caller then skips the "setup failed" event for a worktree that is gone.
+    #[test]
+    fn setup_result_is_only_saved_for_an_existing_worktree() {
+        let (_temp, app, folder) = app_with_folder();
+        let project = block_on(add_project(app.clone(), folder, None, true)).unwrap();
+        block_on(create_base_session(app.clone(), project.id.clone())).unwrap();
+        update_projects_data(&app, |data| {
+            let mut worktree = data.find_base_session(&project.id).unwrap().clone();
+            worktree.id = "wt".to_string();
+            worktree.session_type = SessionType::Worktree;
+            data.add_worktree(worktree);
+            true
+        })
+        .unwrap();
+
+        assert!(save_setup_result(&app, "wt", "boom", "exit 1", false).unwrap());
+        let saved = load_projects_data(&app).unwrap();
+        let wt = saved.find_worktree("wt").unwrap();
+        assert_eq!(wt.setup_success, Some(false));
+        assert_eq!(wt.setup_output.as_deref(), Some("boom"));
+
+        update_projects_data(&app, |data| data.remove_worktree("wt").is_some()).unwrap();
+        assert!(!save_setup_result(&app, "wt", "boom", "exit 1", false).unwrap());
+        assert!(load_projects_data(&app)
+            .unwrap()
+            .find_worktree("wt")
+            .is_none());
     }
 }
 
