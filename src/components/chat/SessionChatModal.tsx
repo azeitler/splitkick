@@ -122,6 +122,7 @@ import {
   SessionContextMenuItems,
   closeOpenSessionContextMenus,
 } from './SessionContextMenuItems'
+import { SessionActionsMenuButton } from './SessionActionsMenuButton'
 import { SessionNetworkGlyph } from './SessionNetworkIndicator'
 import { useSessionRename } from './hooks/useSessionRename'
 import { WorktreeDropdownMenu } from '@/components/projects/WorktreeDropdownMenu'
@@ -776,6 +777,7 @@ export function SessionChatModal({
     () => sortedCards.map(c => c.session),
     [sortedCards]
   )
+  const currentCard = sortedCards.find(c => c.session.id === currentSessionId)
 
   // Keep ref in sync for selectVisualNeighbor (declared above sortedSessions)
   useEffect(() => {
@@ -1412,6 +1414,22 @@ export function SessionChatModal({
                         </kbd>
                       </TooltipContent>
                     </Tooltip>
+                  )}
+                  {/* A phone has no right-click: the session menu opens
+                      from here. */}
+                  {isMobile && currentCard && (
+                    <SessionActionsMenuButton
+                      card={currentCard}
+                      worktreeId={worktreeId}
+                      projectId={worktree?.project_id}
+                      onRename={handleStartRename}
+                      onManageLabels={sessionId => {
+                        setLabelTargetSessionId(sessionId)
+                        setLabelModalOpen(true)
+                      }}
+                      onArchive={handleArchiveSession}
+                      onDelete={handleDeleteSession}
+                    />
                   )}
                   {!zenMode && (
                     <>
