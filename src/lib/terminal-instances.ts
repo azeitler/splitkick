@@ -18,6 +18,7 @@ import {
 } from 'ghostty-web'
 import { toast } from 'sonner'
 import { openExternal } from '@/lib/platform'
+import { terminalLinkHandler } from '@/lib/terminal-link-handler'
 import { requestDebugSession } from '@/lib/debug-session'
 import { attachOrphanCompositionEndGuard } from '@/lib/terminal-composition-guard'
 import { LocalTerminalLinkProvider } from '@/lib/terminal-local-links'
@@ -772,6 +773,7 @@ async function createTerminalForRenderer(
   const terminal = new XtermTerminal({
     ...terminalOptions,
     allowProposedApi: true,
+    linkHandler: terminalLinkHandler,
   })
   terminal.attachCustomKeyEventHandler(event => {
     if (shouldLetAppHandleShortcut(event)) return false
