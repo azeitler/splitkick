@@ -97,13 +97,17 @@ test.describe('with a connect link', () => {
     await expect(mockPage.getByTestId('connection-style-color')).toHaveText(
       'Green'
     )
-    await expect(mockPage.getByTestId('connection-style-icon')).toHaveText(
-      'flask-conical'
-    )
+    await expect(
+      mockPage
+        .getByTestId('connection-style-icon')
+        .locator('svg.lucide-flask-conical')
+    ).toBeVisible()
     await expect(mockPage.getByTestId('connection-style-source')).toContainText(
       'From the connect link'
     )
-    await expect(style.locator('svg.lucide-flask-conical')).toBeVisible()
+    await expect(
+      style.getByTestId('server-tile').locator('svg.lucide-flask-conical')
+    ).toBeVisible()
   })
 })
 
@@ -139,9 +143,11 @@ test('values from the probe; Edit, change and save', async ({ mockPage }) => {
   await expect(mockPage.getByTestId('connection-style-color')).toHaveText(
     'Blue'
   )
-  await expect(mockPage.getByTestId('connection-style-icon')).toHaveText(
-    'building-2'
-  )
+  await expect(
+    mockPage
+      .getByTestId('connection-style-icon')
+      .locator('svg.lucide-building-2')
+  ).toBeVisible()
   await shot(mockPage, 'server-add-style-locked')
   await shot(mockPage, 'server-add-modal', true)
 

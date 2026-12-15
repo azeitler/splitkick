@@ -37,9 +37,10 @@ describe('ConnectionStyleFields (#187)', () => {
     expect(screen.getByTestId('connection-style-color')).toHaveTextContent(
       'Blue'
     )
-    expect(screen.getByTestId('connection-style-icon')).toHaveTextContent(
-      'server'
-    )
+    // The icon itself, not its name.
+    const icon = screen.getByTestId('connection-style-icon')
+    expect(icon).toHaveAttribute('data-icon', 'server')
+    expect(icon).not.toHaveTextContent('server')
     expect(screen.getByTestId('connection-style-source')).toHaveTextContent(
       'From the connect link'
     )

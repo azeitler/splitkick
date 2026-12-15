@@ -10,6 +10,10 @@ import {
 import { ServerTile, type ServerStatus } from '@/components/servers/ServerTile'
 import type { RemoteInstanceStyle } from '@/lib/remote-version'
 
+// Lazy: both import every Lucide icon (the picker also the Lucide tags).
+const ServerIconGlyph = lazy(
+  () => import('@/components/servers/server-icon-glyph')
+)
 // Lazy: the picker imports every Lucide icon and the Lucide tags.
 const InstanceIconPicker = lazy(
   () => import('@/components/preferences/panes/InstanceIconPicker')
@@ -130,7 +134,25 @@ export function ConnectionStyleFields({
               {colorLabel(shown.color)}
             </dd>
             <dt className="text-muted-foreground">Icon</dt>
-            <dd data-testid="connection-style-icon">{shown.icon ?? 'None'}</dd>
+            <dd
+              data-testid="connection-style-icon"
+              data-icon={shown.icon ?? ''}
+              title={shown.icon ?? undefined}
+              className="flex items-center"
+            >
+              {shown.icon ? (
+                <Suspense fallback={null}>
+                  <ServerIconGlyph
+                    name={shown.icon}
+                    fallback={shown.icon}
+                    className="size-4"
+                    aria-label={shown.icon}
+                  />
+                </Suspense>
+              ) : (
+                'None'
+              )}
+            </dd>
           </dl>
         )}
         {locked && <Lock className="ml-auto size-3.5 text-muted-foreground" />}
