@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { Lock, LockOpen, RotateCcw } from 'lucide-react'
+import { Lock, Pencil, RotateCcw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -38,7 +38,7 @@ function colorLabel(hex: string | null): string {
  * Group, color and icon of a server in the add/edit form (#187).
  *
  * Locked (`override` null): shows the server's values, which keep following
- * the server. Unlocked: the user's values, saved on the connection as a local
+ * the server. Edit: the user's values, saved on the connection as a local
  * override. Reset goes back to the server's values.
  */
 export function ConnectionStyleFields({
@@ -88,10 +88,10 @@ export function ConnectionStyleFields({
             size="sm"
             disabled={disabled}
             onClick={() => onChange({ ...(serverStyle ?? NO_STYLE) })}
-            data-testid="connection-style-unlock"
+            data-testid="connection-style-edit"
           >
-            <LockOpen className="mr-1.5 size-3.5" />
-            Unlock
+            <Pencil className="mr-1.5 size-3.5" />
+            Edit
           </Button>
         ) : (
           <Button

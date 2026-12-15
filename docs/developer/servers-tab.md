@@ -79,7 +79,7 @@ The tab replaces the connection dialog on the desktop:
   once (#187). The main area and the sidebar stay as they are. A
   `splitkick://connect` link fills the form in; nothing is saved until the
   user saves. Opened this way, Cancel closes the dialog.
-- The form shows the server's group, color and icon, locked; Unlock saves
+- The form shows the server's group, color and icon, locked; Edit saves
   them on the connection as `styleOverride`, which wins everywhere
   (`effectiveInstanceStyle`). Reset goes back to the server's values.
 - **Edit** in the detail view swaps the details for the same form.

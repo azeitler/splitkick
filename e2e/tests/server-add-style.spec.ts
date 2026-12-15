@@ -2,7 +2,7 @@ import { test, expect, asDesktopApp } from '../fixtures/tauri-mock'
 import type { Page } from '@playwright/test'
 
 // The add/edit server form shows the group, color and icon (#187): from the
-// connect link, else from the server's probe, locked by default. Unlock
+// connect link, else from the server's probe, locked by default. Edit
 // saves them on the connection as a local override; Reset goes back to the
 // server's values. Set CAPTURE_DIR to save screenshots.
 
@@ -107,7 +107,7 @@ test.describe('with a connect link', () => {
   })
 })
 
-test('values from the probe; unlock, change and save', async ({ mockPage }) => {
+test('values from the probe; Edit, change and save', async ({ mockPage }) => {
   await mockPage.route('https://probe.example/**', route =>
     route.fulfill(
       json({
@@ -145,7 +145,7 @@ test('values from the probe; unlock, change and save', async ({ mockPage }) => {
   await shot(mockPage, 'server-add-style-locked')
   await shot(mockPage, 'server-add-modal', true)
 
-  await mockPage.getByTestId('connection-style-unlock').click()
+  await mockPage.getByTestId('connection-style-edit').click()
   await expect(mockPage.getByTestId('connection-style')).toHaveAttribute(
     'data-locked',
     'false'
@@ -158,7 +158,7 @@ test('values from the probe; unlock, change and save', async ({ mockPage }) => {
   )
   await mockPage.mouse.move(0, 0)
   await mockPage.waitForTimeout(300)
-  await shot(mockPage, 'server-add-style-unlocked')
+  await shot(mockPage, 'server-add-style-edit')
 
   await mockPage.getByRole('button', { name: 'Save & Connect' }).click()
   await expect(dialog).toHaveCount(0)

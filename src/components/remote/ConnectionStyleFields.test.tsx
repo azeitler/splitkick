@@ -46,9 +46,9 @@ describe('ConnectionStyleFields (#187)', () => {
     expect(screen.queryByLabelText('Group')).toBeNull()
   })
 
-  it('unlock starts from the server values; changes go into the override; reset locks again', () => {
+  it('Edit starts from the server values; changes go into the override; reset locks again', () => {
     render(<Harness source="server" />)
-    fireEvent.click(screen.getByTestId('connection-style-unlock'))
+    fireEvent.click(screen.getByTestId('connection-style-edit'))
     expect(
       JSON.parse(screen.getByTestId('override').textContent ?? 'null')
     ).toEqual(SERVER)
