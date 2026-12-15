@@ -503,14 +503,17 @@ function readSessionFiles(dir: string): string {
   return all
 }
 
-test('a session without an agent only reads: create_node is refused', async ({
-  page,
-}) => {
+test('a read-only session: create_node is refused', async ({ page }) => {
   const { a, alphaA } = readEnv()
   const graphId = state.roadmapId
   // Created before the page loads: "Go to…" lists the sessions it loaded.
   const readerName = uniqueName('Reader')
   const readerId = await createSession(a, alphaA, readerName)
+  // Without a level of its own a session has write (#178): set read.
+  await api(a, 'set_session_graph_permission', {
+    sessionId: readerId,
+    permission: 'read',
+  })
   await openWithSidebar(page)
   await goToSession(page, readerName)
   await send(
