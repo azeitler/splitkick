@@ -15,15 +15,68 @@ import { KeyRound, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { isLocalBackend } from '@/lib/environment'
+import {
+  findConnectionForUrls,
+  useRemoteConnections,
+  type RemoteConnection,
+} from '@/lib/remote-connections'
 import type { RemoteInstanceStyle } from '@/lib/remote-version'
 import { invoke } from '@/lib/transport'
 import { cn } from '@/lib/utils'
 
-/** `list_onepassword_connections`: no secrets. */
+/** One item of `list_onepassword_connections`: no secrets. */
 export interface OnePasswordConnectionItem {
   id: string
   title: string
   vault: string | null
+  vaultId?: string | null
+  /** Account id for the read; null when `op` has no account list. */
+  account?: string | null
+  /** The account's sign-in address. */
+  accountName?: string | null
+  /** The item's URLs, primary first. */
+  urls?: string[]
+}
+
+/** `list_onepassword_connections`: items of every account that answered,
+ * a note per account that did not (#190). */
+export interface OnePasswordConnectionList {
+  items: OnePasswordConnectionItem[]
+  notes: string[]
+}
+
+/** A picker row: the item, where it is, and the saved connection for the
+ * same server (matched by URL, not by title). */
+export interface OnePasswordPickerRow {
+  item: OnePasswordConnectionItem
+  /** "Account · Vault", only the parts that differ between items. */
+  location: string | null
+  added: RemoteConnection | null
+}
+
+/**
+ * The rows of the picker. The account shows when the items come from more
+ * than one account, the vault when they come from more than one vault.
+ */
+export function pickerRows(
+  items: readonly OnePasswordConnectionItem[],
+  connections: readonly RemoteConnection[]
+): OnePasswordPickerRow[] {
+  const accounts = new Set(items.map(item => item.account ?? ''))
+  const vaults = new Set(
+    items.map(item => `${item.account ?? ''}/${item.vaultId ?? item.vault}`)
+  )
+  return items.map(item => {
+    const parts = [
+      accounts.size > 1 ? item.accountName : null,
+      vaults.size > 1 ? item.vault : null,
+    ].filter((part): part is string => Boolean(part))
+    return {
+      item,
+      location: parts.length > 0 ? parts.join(' · ') : null,
+      added: findConnectionForUrls(item.urls ?? [], connections),
+    }
+  })
 }
 
 /** `read_onepassword_connection`: primary URL first. */
@@ -98,6 +151,8 @@ export function OnePasswordConnectionPicker({
   disabled?: boolean
 }) {
   const [items, setItems] = useState<OnePasswordConnectionItem[] | null>(null)
+  const [notes, setNotes] = useState<string[]>([])
+  const connections = useRemoteConnections()
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [readingId, setReadingId] = useState<string | null>(null)
@@ -118,10 +173,13 @@ export function OnePasswordConnectionPicker({
     setLoading(true)
     setError(null)
     try {
-      const list = await invoke<OnePasswordConnectionItem[]>(
+      const list = await invoke<OnePasswordConnectionList>(
         'list_onepassword_connections'
       )
-      if (mounted.current) setItems(list ?? [])
+      if (mounted.current) {
+        setItems(list?.items ?? [])
+        setNotes(list?.notes ?? [])
+      }
     } catch (listError) {
       if (mounted.current) setError(errorText(listError))
     } finally {
@@ -139,7 +197,7 @@ export function OnePasswordConnectionPicker({
     try {
       const connection = await invoke<OnePasswordConnection>(
         'read_onepassword_connection',
-        { itemId: item.id }
+        { itemId: item.id, account: item.account ?? null }
       )
       if (!mounted.current) return
       const first = connection.urls[0]?.href
@@ -245,29 +303,48 @@ export function OnePasswordConnectionPicker({
       )}
       {items && items.length > 0 && (
         <div className="space-y-1.5">
-          {items.map(item => (
+          {pickerRows(items, connections).map(({ item, location, added }) => (
             <button
-              key={item.id}
+              key={`${item.account ?? ''}/${item.id}`}
               type="button"
               onClick={() => void pickItem(item)}
-              disabled={busy}
-              className="flex w-full items-center gap-2 rounded-md border p-2 text-left text-sm hover:bg-accent disabled:opacity-60"
+              // A server that is already a connection: edit that one instead
+              // of adding it twice.
+              disabled={busy || added !== null}
+              title={
+                added
+                  ? `Already added as “${added.name}”. Edit it in the server list.`
+                  : undefined
+              }
+              className="flex w-full items-center gap-2 rounded-md border p-2 text-left text-sm hover:bg-accent disabled:opacity-60 disabled:hover:bg-transparent"
             >
               <KeyRound className="size-3.5 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{item.title}</span>
-                {item.vault && (
+                {location && (
                   <span className="block truncate text-xs text-muted-foreground">
-                    {item.vault}
+                    {location}
                   </span>
                 )}
               </span>
+              {added && (
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  Already added
+                </span>
+              )}
               {readingId === item.id && (
                 <Loader2 className="size-3.5 shrink-0 animate-spin text-muted-foreground" />
               )}
             </button>
           ))}
         </div>
+      )}
+      {notes.length > 0 && (
+        <ul className="space-y-1 text-xs text-muted-foreground">
+          {notes.map(note => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
       )}
       {error && (
         <div className="space-y-2">

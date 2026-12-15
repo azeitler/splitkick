@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useUIStore } from '@/store/ui-store'
 import { RemoteConnectionsDialog } from './RemoteConnectionsDialog'
+import type * as RemoteConnectionsModule from '@/lib/remote-connections'
 
 const remoteInstall = vi.hoisted(() => ({ enabled: true }))
 vi.mock('@/lib/remote-install', () => ({
@@ -70,7 +71,10 @@ const {
   }),
 }))
 
-vi.mock('@/lib/remote-connections', () => ({
+vi.mock('@/lib/remote-connections', async importOriginal => ({
+  findConnectionForUrls: (
+    await importOriginal<typeof RemoteConnectionsModule>()
+  ).findConnectionForUrls,
   parseConnectionLink: (link: string) => {
     const parsed = new URL(link)
     if (parsed.host !== 'connect') return null
@@ -663,10 +667,13 @@ describe('RemoteConnectionsDialog', () => {
 
   describe('From 1Password', () => {
     const TOKEN = 'SECRET-TOKEN-123'
-    const ITEMS = [
-      { id: 'aa1', title: 'Splitkick – Mac 1', vault: 'Private' },
-      { id: 'bb2', title: 'Splitkick – Mac 2', vault: 'Private' },
-    ]
+    const ITEMS = {
+      items: [
+        { id: 'aa1', title: 'Splitkick – Mac 1', vault: 'Private' },
+        { id: 'bb2', title: 'Splitkick – Mac 2', vault: 'Private' },
+      ],
+      notes: [],
+    }
     const ONE_URL = {
       name: 'Mac 1',
       urls: [{ label: 'Web Access', href: 'http://192.168.1.20:3456' }],
@@ -761,6 +768,7 @@ describe('RemoteConnectionsDialog', () => {
       )
       expect(invoke).toHaveBeenCalledWith('read_onepassword_connection', {
         itemId: 'aa1',
+        account: null,
       })
       expect(screen.getByLabelText('Name')).toHaveValue('Mac 1')
       expect(screen.getByLabelText('Access token')).toHaveValue(TOKEN)
@@ -872,7 +880,7 @@ describe('RemoteConnectionsDialog', () => {
       ],
       [
         'no items',
-        { list_onepassword_connections: [] },
+        { list_onepassword_connections: { items: [], notes: [] } },
         /No 1Password items have the tag “splitkick”/,
       ],
       [
@@ -895,6 +903,74 @@ describe('RemoteConnectionsDialog', () => {
       }
       expect(await screen.findByText(message)).toBeInTheDocument()
       expect(addRemoteConnection).not.toHaveBeenCalled()
+    })
+
+    it('lists every account, marks added servers and notes a locked account (#190)', async () => {
+      connections.list = [
+        {
+          id: 'remote-9',
+          name: 'Box',
+          url: 'https://box.tail1234.ts.net',
+          token: TOKEN,
+        },
+      ]
+      backend({
+        get_onepassword_status: { installed: true },
+        list_onepassword_connections: {
+          items: [
+            {
+              id: 'aa1',
+              title: 'Splitkick – Mac 1',
+              vault: 'Vault B',
+              vaultId: 'vb',
+              account: 'AA',
+              accountName: 'account-a.1password.com',
+              urls: ['http://192.168.1.20:3456'],
+            },
+            {
+              id: 'cc3',
+              title: 'Splitkick – Box',
+              vault: 'Vault C',
+              vaultId: 'vc',
+              account: 'AC',
+              accountName: 'account-c.1password.com',
+              urls: ['https://BOX.tail1234.ts.net/'],
+            },
+          ],
+          notes: [
+            'Could not read the 1Password account account-d.1password.com: 1Password app is locked.',
+          ],
+        },
+        read_onepassword_connection: ONE_URL,
+      })
+      try {
+        await openFromOnePassword()
+        const added = await screen.findByRole('button', {
+          name: /Splitkick – Box/,
+        })
+        expect(added).toBeDisabled()
+        expect(added).toHaveTextContent('Already added')
+        expect(added).toHaveAttribute(
+          'title',
+          'Already added as “Box”. Edit it in the server list.'
+        )
+        expect(added).toHaveTextContent('account-c.1password.com · Vault C')
+        const fresh = screen.getByRole('button', { name: /Splitkick – Mac 1/ })
+        expect(fresh).toBeEnabled()
+        expect(fresh).not.toHaveTextContent('Already added')
+        expect(
+          screen.getByText(/account-d\.1password\.com: 1Password app is locked/)
+        ).toBeInTheDocument()
+        fireEvent.click(fresh)
+        await waitFor(() =>
+          expect(invoke).toHaveBeenCalledWith('read_onepassword_connection', {
+            itemId: 'aa1',
+            account: 'AA',
+          })
+        )
+      } finally {
+        connections.list = []
+      }
     })
 
     it('tells the user when the item has no access token', async () => {

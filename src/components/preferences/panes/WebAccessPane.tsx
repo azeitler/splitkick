@@ -379,6 +379,38 @@ export function onePasswordItemUrls(
   return urls
 }
 
+/** `save_web_access_to_onepassword` (#190). */
+export interface OnePasswordSaveResult {
+  title: string
+  updated: boolean
+  /** Sign-in address of the account written to. */
+  account?: string | null
+  vault?: string | null
+  /** Other items for this server that were left as they are. */
+  otherMatches?: number
+}
+
+/** Toast text after a save: what was written, and where. */
+export function onePasswordSaveMessage(result: OnePasswordSaveResult): {
+  title: string
+  description: string | undefined
+} {
+  const title = result.updated
+    ? `Updated “${result.title}” in 1Password`
+    : `Added “${result.title}” to 1Password`
+  const place = [result.account, result.vault].filter(Boolean).join(' › ')
+  const lines = place ? [`In ${place}.`] : []
+  const others = result.otherMatches ?? 0
+  if (others > 0) {
+    lines.push(
+      others === 1
+        ? '1 other item for this server was left as it is.'
+        : `${others} other items for this server were left as they are.`
+    )
+  }
+  return { title, description: lines.join(' ') || undefined }
+}
+
 const OnePasswordButton: React.FC<{ urls: OnePasswordItemUrl[] }> = ({
   urls,
 }) => {
@@ -389,16 +421,15 @@ const OnePasswordButton: React.FC<{ urls: OnePasswordItemUrl[] }> = ({
       description: 'Approve the 1Password prompt if it shows.',
     })
     try {
-      const result = await invoke<{ title: string; updated: boolean }>(
+      const result = await invoke<OnePasswordSaveResult>(
         'save_web_access_to_onepassword',
         { urls }
       )
-      toast.success(
-        result.updated
-          ? `Updated “${result.title}” in 1Password`
-          : `Added “${result.title}” to 1Password`,
-        { id: toastId, description: undefined }
-      )
+      const message = onePasswordSaveMessage(result)
+      toast.success(message.title, {
+        id: toastId,
+        description: message.description,
+      })
     } catch (error) {
       toast.error('Could not save to 1Password', {
         id: toastId,

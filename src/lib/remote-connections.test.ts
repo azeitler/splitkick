@@ -554,3 +554,35 @@ describe('connection windows', () => {
     expect(localStorage.getItem('jean-active-connection')).toBe('remote-1')
   })
 })
+
+describe('server URL matching (#190)', () => {
+  it('normalizes like normalize_server_url in onepassword.rs', async () => {
+    const { normalizeServerUrl } = await import('./remote-connections')
+    expect(normalizeServerUrl(' HTTP://Box.tail1234.ts.net:80/ ')).toBe(
+      'http://box.tail1234.ts.net'
+    )
+    expect(
+      normalizeServerUrl('https://box.tail1234.ts.net/app/?token=x#y')
+    ).toBe('https://box.tail1234.ts.net/app')
+    expect(normalizeServerUrl('http://192.168.1.20:3456')).toBe(
+      'http://192.168.1.20:3456'
+    )
+    expect(normalizeServerUrl('splitkick://connect?url=x')).toBeNull()
+    expect(normalizeServerUrl('not a url')).toBeNull()
+  })
+
+  it('finds the saved connection for any of the URLs', async () => {
+    const { findConnectionForUrls } = await import('./remote-connections')
+    const saved = [
+      { id: 'r1', name: 'Box', url: 'https://box.tail1234.ts.net', token: '' },
+    ]
+    expect(
+      findConnectionForUrls(
+        ['http://10.0.0.9:1', 'https://box.tail1234.ts.net/'],
+        saved
+      )?.id
+    ).toBe('r1')
+    expect(findConnectionForUrls(['http://10.0.0.9:1'], saved)).toBeNull()
+    expect(findConnectionForUrls([], saved)).toBeNull()
+  })
+})

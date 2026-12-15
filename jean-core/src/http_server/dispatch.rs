@@ -1554,7 +1554,8 @@ pub async fn dispatch_command(
         }
         "read_onepassword_connection" => {
             let item_id: String = field(&args, "itemId", "item_id")?;
-            to_value(crate::onepassword::read_onepassword_connection(item_id).await?)
+            let account: Option<String> = from_field_opt(&args, "account")?;
+            to_value(crate::onepassword::read_onepassword_connection(item_id, account).await?)
         }
         "start_background_investigation" => {
             let worktree_id: String = field(&args, "worktreeId", "worktree_id")?;

@@ -433,6 +433,41 @@ export function parseRemoteConnectionInput(
   return { url: parsed.toString().replace(/\/$/, ''), token }
 }
 
+/**
+ * `scheme://host[:port]/path` without query, fragment, default port and
+ * trailing slash, so two spellings of one server compare equal. Same rules
+ * as `normalize_server_url()` in jean-core `onepassword.rs`. Null for
+ * anything but an HTTP(S) URL.
+ */
+export function normalizeServerUrl(raw: string): string | null {
+  let parsed: URL
+  try {
+    parsed = new URL(raw.trim())
+  } catch {
+    return null
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null
+  if (!parsed.hostname) return null
+  return `${parsed.protocol}//${parsed.host.toLowerCase()}${parsed.pathname.replace(/\/+$/, '')}`
+}
+
+/** The saved connection for one of `urls`, if any. */
+export function findConnectionForUrls(
+  urls: readonly string[],
+  connections: readonly RemoteConnection[]
+): RemoteConnection | null {
+  const wanted = new Set(
+    urls.map(normalizeServerUrl).filter((url): url is string => url !== null)
+  )
+  if (wanted.size === 0) return null
+  return (
+    connections.find(connection => {
+      const url = normalizeServerUrl(connection.url)
+      return url !== null && wanted.has(url)
+    }) ?? null
+  )
+}
+
 export function getRemoteConnections(): RemoteConnection[] {
   return connectionsSnapshot
 }

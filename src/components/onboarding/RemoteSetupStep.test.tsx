@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RemoteSetupStep } from './RemoteSetupStep'
+import type * as RemoteConnectionsModule from '@/lib/remote-connections'
 
 const remoteInstall = vi.hoisted(() => ({ enabled: true }))
 vi.mock('@/lib/remote-install', () => ({
@@ -37,7 +38,11 @@ const {
   markConnectionSwitch: vi.fn(),
 }))
 
-vi.mock('@/lib/remote-connections', () => ({
+vi.mock('@/lib/remote-connections', async importOriginal => ({
+  findConnectionForUrls: (
+    await importOriginal<typeof RemoteConnectionsModule>()
+  ).findConnectionForUrls,
+  useRemoteConnections: () => [],
   withTokenFromUrl: (rawUrl: string, currentToken: string) => {
     let parsed: URL
     try {
@@ -253,7 +258,10 @@ describe('RemoteSetupStep', () => {
     invoke.mockImplementation(async (command: string) => {
       if (command === 'get_onepassword_status') return { installed: true }
       if (command === 'list_onepassword_connections')
-        return [{ id: 'aa1', title: 'Splitkick – Mac 1', vault: null }]
+        return {
+          items: [{ id: 'aa1', title: 'Splitkick – Mac 1', vault: null }],
+          notes: [],
+        }
       if (command === 'read_onepassword_connection')
         return {
           name: 'Mac 1',

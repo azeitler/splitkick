@@ -10,7 +10,12 @@ import {
 import userEvent from '@testing-library/user-event'
 import QRCode from 'qrcode'
 import { connectionLink } from '@/lib/remote-connections'
-import { WebAccessPane, onePasswordItemUrls } from './WebAccessPane'
+import { toast } from 'sonner'
+import {
+  WebAccessPane,
+  onePasswordItemUrls,
+  onePasswordSaveMessage,
+} from './WebAccessPane'
 import { defaultPreferences } from '@/types/preferences'
 
 const invokeMock = vi.fn()
@@ -353,7 +358,13 @@ describe('WebAccessPane Instance Name and 1Password', () => {
       if (command === 'get_onepassword_status')
         return Promise.resolve({ installed: options.opInstalled ?? false })
       if (command === 'save_web_access_to_onepassword')
-        return Promise.resolve({ title: 'Splitkick – Mac 1', updated: false })
+        return Promise.resolve({
+          title: 'Splitkick – Mac 1',
+          updated: true,
+          account: 'account-b.1password.com',
+          vault: 'Vault B',
+          otherMatches: 1,
+        })
       return Promise.resolve(null)
     })
   }
@@ -581,6 +592,44 @@ describe('WebAccessPane Instance Name and 1Password', () => {
       ([command]) => command === 'save_web_access_to_onepassword'
     )
     expect(JSON.stringify(call)).not.toContain('secret-token')
+    // The toast names the account and vault it wrote to (#190).
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        'Updated “Splitkick – Mac 1” in 1Password',
+        {
+          id: 'toast',
+          description:
+            'In account-b.1password.com › Vault B. 1 other item for this server was left as it is.',
+        }
+      )
+    )
+  })
+
+  it('says where a save went and what it left alone (#190)', () => {
+    expect(
+      onePasswordSaveMessage({
+        title: 'Splitkick – Mac 1',
+        updated: false,
+        account: 'account-a.1password.com',
+        vault: 'Vault A',
+        otherMatches: 0,
+      })
+    ).toEqual({
+      title: 'Added “Splitkick – Mac 1” to 1Password',
+      description: 'In account-a.1password.com › Vault A.',
+    })
+    expect(
+      onePasswordSaveMessage({
+        title: 't',
+        updated: true,
+        account: null,
+        vault: 'Vault B',
+        otherMatches: 2,
+      }).description
+    ).toBe('In Vault B. 2 other items for this server were left as they are.')
+    expect(
+      onePasswordSaveMessage({ title: 't', updated: true }).description
+    ).toBeUndefined()
   })
 
   it('hides the 1Password button when op is not installed', async () => {

@@ -17,6 +17,16 @@
 //! comes back on `op`'s stdout, never through argv, a log or an error text.
 //! `--reveal` shows concealed values since `op` 2.30.0:
 //! <https://releases.1password.com/developers/cli/2.30.0/>.
+//!
+//! Both directions cover every account in `op account list` (#190): one
+//! `op item list --account <id>` per account. `--account` takes the account's
+//! sign-in address or id
+//! (<https://developer.1password.com/docs/cli/use-multiple-accounts>), and
+//! `op item list` without `--vault` returns the items of every vault the
+//! account can read. An account that fails (locked, signed out) becomes a
+//! note; the others still show. A save updates the Splitkick item whose URLs
+//! match this instance, in its own account and vault, instead of adding a
+//! second one.
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write;
@@ -45,8 +55,26 @@ pub struct OnePasswordStatus {
 #[serde(rename_all = "camelCase")]
 pub struct OnePasswordSaveResult {
     pub title: String,
-    /// True when an earlier Splitkick item with this title was updated.
+    /// True when an earlier Splitkick item for this server was updated.
     pub updated: bool,
+    /// Sign-in address of the account written to; `None` when `op` has no
+    /// account list (one account, `op`'s default).
+    pub account: Option<String>,
+    /// Name of the vault written to, when `op` said it.
+    pub vault: Option<String>,
+    /// Other Splitkick items for this server that were left as they are.
+    pub other_matches: usize,
+    /// Where the item is now, for the next save.
+    #[serde(skip)]
+    pub location: SaveLocation,
+}
+
+/// Account and vault ids of the item the last save wrote (#190): with several
+/// matching items, the next save updates the one there.
+#[derive(Debug, Clone, Default, PartialEq, serde::Deserialize, Serialize)]
+pub struct SaveLocation {
+    pub account: Option<String>,
+    pub vault: Option<String>,
 }
 
 /// An access URL and the label 1Password shows next to it.
@@ -62,7 +90,35 @@ pub struct ItemUrl {
 pub struct OnePasswordConnectionItem {
     pub id: String,
     pub title: String,
+    /// Vault name.
     pub vault: Option<String>,
+    pub vault_id: Option<String>,
+    /// Account id for `--account`; `None` without an account list.
+    pub account: Option<String>,
+    /// The account's sign-in address, for the picker row.
+    pub account_name: Option<String>,
+    /// The item's URLs (no secrets), primary first: the picker marks servers
+    /// that are already saved connections. The connect link holds the
+    /// primary URL, so it adds nothing to match on.
+    pub urls: Vec<String>,
+}
+
+/// "From 1Password": the items of every account that answered, and a note
+/// per account that did not.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OnePasswordConnectionList {
+    pub items: Vec<OnePasswordConnectionItem>,
+    pub notes: Vec<String>,
+}
+
+/// An account in `op account list --format json`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Account {
+    /// What `--account` gets: the account id, else the sign-in address.
+    pub id: String,
+    /// Sign-in address, shown to the user.
+    pub name: String,
 }
 
 /// One item read for "From 1Password": fills the Add connection form.
@@ -289,24 +345,82 @@ pub fn build_item_template(
     })
 }
 
-pub fn list_args() -> Vec<String> {
-    ["item", "list", "--tags", ITEM_TAG, "--format", "json"]
+/// `<a> <b> --account <id> <rest>`: the account flag after the two command
+/// words, so a trailing `-` (template on stdin) stays last.
+fn scoped(mut args: Vec<String>, account: Option<&str>) -> Vec<String> {
+    if let Some(account) = account {
+        args.splice(2..2, ["--account".to_string(), account.to_string()]);
+    }
+    args
+}
+
+pub fn list_args(account: Option<&str>) -> Vec<String> {
+    scoped(
+        ["item", "list", "--tags", ITEM_TAG, "--format", "json"]
+            .map(String::from)
+            .to_vec(),
+        account,
+    )
+}
+
+pub fn account_list_args() -> Vec<String> {
+    ["account", "list", "--format", "json"]
         .map(String::from)
         .to_vec()
+}
+
+/// An account id or sign-in address that can never be read as a flag.
+pub fn is_valid_account_ref(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 128
+        && !value.starts_with('-')
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+}
+
+/// The accounts in `op account list`. The JSON keys are not documented;
+/// `op` 2 writes `url`, `email`, `user_uuid` and `account_uuid`.
+pub fn parse_account_list(list_json: &str) -> Vec<Account> {
+    let accounts: Vec<Value> = serde_json::from_str(list_json).unwrap_or_default();
+    let text = |account: &Value, key: &str| {
+        account
+            .get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+    };
+    let mut seen = std::collections::HashSet::new();
+    accounts
+        .iter()
+        .filter_map(|account| {
+            let url = text(account, "url");
+            let id = text(account, "account_uuid")
+                .or_else(|| text(account, "user_uuid"))
+                .or_else(|| url.clone())?;
+            let name = url.or_else(|| text(account, "email")).unwrap_or(id.clone());
+            Some(Account { id, name })
+        })
+        .filter(|account| is_valid_account_ref(&account.id) && seen.insert(account.id.clone()))
+        .collect()
 }
 
 /// `op item get <id> --reveal`: the one call that reads a token. `--reveal`
 /// is needed for concealed values since `op` 2.30.0. The id comes from
 /// `op item list` and is checked first, so it can never be a flag.
-pub fn get_args(item_id: &str) -> Vec<String> {
-    vec![
-        "item".into(),
-        "get".into(),
-        item_id.into(),
-        "--reveal".into(),
-        "--format".into(),
-        "json".into(),
-    ]
+pub fn get_args(item_id: &str, account: Option<&str>) -> Vec<String> {
+    scoped(
+        vec![
+            "item".into(),
+            "get".into(),
+            item_id.into(),
+            "--reveal".into(),
+            "--format".into(),
+            "json".into(),
+        ],
+        account,
+    )
 }
 
 /// 1Password item ids are short alphanumeric strings.
@@ -317,7 +431,7 @@ pub fn is_valid_item_id(id: &str) -> bool {
 /// `op item create … -`: `-` makes `op` read the template from stdin.
 /// `vault_id` adds `--vault <id>` (an id, not a secret); without it `op`
 /// uses the account's default vault.
-pub fn create_args(vault_id: Option<&str>) -> Vec<String> {
+pub fn create_args(account: Option<&str>, vault_id: Option<&str>) -> Vec<String> {
     let mut args: Vec<String> = ["item", "create", "--tags", ITEM_TAG, "--format", "json"]
         .map(String::from)
         .to_vec();
@@ -325,13 +439,16 @@ pub fn create_args(vault_id: Option<&str>) -> Vec<String> {
         args.extend(["--vault".to_string(), id.to_string()]);
     }
     args.push("-".to_string());
-    args
+    scoped(args, account)
 }
 
-pub fn vault_list_args() -> Vec<String> {
-    ["vault", "list", "--format", "json"]
-        .map(String::from)
-        .to_vec()
+pub fn vault_list_args(account: Option<&str>) -> Vec<String> {
+    scoped(
+        ["vault", "list", "--format", "json"]
+            .map(String::from)
+            .to_vec(),
+        account,
+    )
 }
 
 /// A vault in `op vault list --format json`.
@@ -382,9 +499,10 @@ pub fn create_error_with_vaults(error: String, vaults: &[Vault]) -> String {
     )
 }
 
-/// `op item edit <id>` replaces the item with the template piped on stdin.
-pub fn edit_args(item_id: &str) -> Vec<String> {
-    vec![
+/// `op item edit <id>` replaces the item with the template piped on stdin,
+/// in the item's own account and vault.
+pub fn edit_args(item_id: &str, account: Option<&str>, vault_id: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = vec![
         "item".into(),
         "edit".into(),
         item_id.into(),
@@ -392,17 +510,69 @@ pub fn edit_args(item_id: &str) -> Vec<String> {
         ITEM_TAG.into(),
         "--format".into(),
         "json".into(),
-    ]
+    ];
+    if let Some(id) = vault_id {
+        args.extend(["--vault".to_string(), id.to_string()]);
+    }
+    scoped(args, account)
 }
 
-/// Id of the Splitkick item with exactly this title in `op item list` output.
-pub fn find_item_id(list_json: &str, title: &str) -> Option<String> {
-    let items: Vec<Value> = serde_json::from_str(list_json).ok()?;
-    items
+/// `scheme://host[:port]/path` without query, fragment, default port and
+/// trailing slash, so `http://Box:80/` and `http://box` are the same server.
+/// Same rules as `normalizeServerUrl()` in `src/lib/remote-connections.ts`.
+pub fn normalize_server_url(href: &str) -> Option<String> {
+    let url = reqwest::Url::parse(href.trim()).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = url.host_str()?.to_ascii_lowercase();
+    let port = url
+        .port()
+        .map(|port| format!(":{port}"))
+        .unwrap_or_default();
+    let path = url.path().trim_end_matches('/');
+    Some(format!("{}://{host}{port}{path}", url.scheme()))
+}
+
+/// The Splitkick items for this server: those with one of `urls`, else
+/// (an item without URLs in the list) those with exactly `title`.
+pub fn matching_items<'a>(
+    items: &'a [OnePasswordConnectionItem],
+    urls: &[ItemUrl],
+    title: &str,
+) -> Vec<&'a OnePasswordConnectionItem> {
+    let wanted: Vec<String> = urls
         .iter()
-        .find(|item| item.get("title").and_then(Value::as_str) == Some(title))
-        .and_then(|item| item.get("id").and_then(Value::as_str))
-        .map(str::to_string)
+        .filter_map(|url| normalize_server_url(&url.href))
+        .collect();
+    let by_url: Vec<_> = items
+        .iter()
+        .filter(|item| {
+            item.urls
+                .iter()
+                .filter_map(|href| normalize_server_url(href))
+                .any(|href| wanted.contains(&href))
+        })
+        .collect();
+    if !by_url.is_empty() {
+        return by_url;
+    }
+    items.iter().filter(|item| item.title == title).collect()
+}
+
+/// The match to update: the one in the account and vault of the last save,
+/// else the first.
+pub fn best_match<'a>(
+    matches: &[&'a OnePasswordConnectionItem],
+    last: Option<&SaveLocation>,
+) -> Option<&'a OnePasswordConnectionItem> {
+    last.and_then(|last| {
+        matches
+            .iter()
+            .find(|item| item.account == last.account && item.vault_id == last.vault)
+    })
+    .or(matches.first())
+    .copied()
 }
 
 /// The Splitkick items in `op item list` output, by title. Reads only ids,
@@ -415,13 +585,31 @@ pub fn parse_item_list(list_json: &str) -> Result<Vec<OnePasswordConnectionItem>
         .filter_map(|item| {
             let id = item.get("id").and_then(Value::as_str)?;
             let title = item.get("title").and_then(Value::as_str)?;
+            let mut urls: Vec<(bool, String)> = item
+                .get("urls")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|url| {
+                    let href = url.get("href").and_then(Value::as_str)?.trim();
+                    let primary = url.get("primary").and_then(Value::as_bool) == Some(true);
+                    (!href.is_empty()).then(|| (primary, href.to_string()))
+                })
+                .collect();
+            urls.sort_by_key(|(primary, _)| !primary);
+            let text = |pointer: &str| {
+                item.pointer(pointer)
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            };
             Some(OnePasswordConnectionItem {
                 id: id.to_string(),
                 title: title.to_string(),
-                vault: item
-                    .pointer("/vault/name")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
+                vault: text("/vault/name"),
+                vault_id: text("/vault/id").filter(|id| is_valid_item_id(id)),
+                account: None,
+                account_name: None,
+                urls: urls.into_iter().map(|(_, href)| href).collect(),
             })
         })
         .filter(|item| is_valid_item_id(&item.id))
@@ -640,34 +828,147 @@ fn run_op_with_timeout(
     }
 }
 
-/// Create the item, or update the Splitkick item with the same title, so a
-/// second click after "Regenerate token" replaces the old token instead of
-/// leaving two items with different tokens.
+/// The first sentence of an error, for a one-line note in the picker.
+fn first_sentence(error: &str) -> &str {
+    error.split_once(". ").map_or(error, |(first, _)| first)
+}
+
+/// The accounts in `op account list`; empty when `op` cannot list them
+/// (an old `op`, a service account): then every call uses `op`'s default.
+fn list_accounts(op: &Path) -> Vec<Account> {
+    run_op(op, &account_list_args(), None)
+        .map(|out| parse_account_list(&out))
+        .unwrap_or_default()
+}
+
+/// The Splitkick items of every account. An account that fails becomes a
+/// note; only when every account fails is the whole list an error.
+pub fn list_all_items(op: &Path) -> Result<(Vec<Account>, OnePasswordConnectionList), String> {
+    let accounts = list_accounts(op);
+    if accounts.is_empty() {
+        let items = parse_item_list(&run_op(op, &list_args(None), None)?)?;
+        return Ok((
+            accounts,
+            OnePasswordConnectionList {
+                items,
+                notes: vec![],
+            },
+        ));
+    }
+    let mut items = Vec::new();
+    let mut notes = Vec::new();
+    let mut errors = Vec::new();
+    for account in &accounts {
+        match run_op(op, &list_args(Some(&account.id)), None).and_then(|out| parse_item_list(&out))
+        {
+            Ok(list) => items.extend(list.into_iter().map(|item| OnePasswordConnectionItem {
+                account: Some(account.id.clone()),
+                account_name: Some(account.name.clone()),
+                ..item
+            })),
+            Err(error) => {
+                notes.push(format!(
+                    "Could not read the 1Password account {}: {}.",
+                    account.name,
+                    first_sentence(&error).trim_end_matches('.')
+                ));
+                errors.push(error);
+            }
+        }
+    }
+    if errors.len() == accounts.len() {
+        // Every account failed: the full message with its hint.
+        return Err(errors.swap_remove(0));
+    }
+    items.sort_by_key(|item| (item.title.to_lowercase(), item.account_name.clone()));
+    Ok((accounts, OnePasswordConnectionList { items, notes }))
+}
+
+/// Update the Splitkick item for this server, in whichever account and vault
+/// it is, or create one. Matching by URL means a renamed instance or a
+/// regenerated token updates the old item instead of adding a second one.
+/// `last` is where the previous save wrote: with several matches, that item
+/// wins; a new item goes to that account too.
 pub fn save_item(
     op: &Path,
     title: &str,
+    urls: &[ItemUrl],
     template: &Value,
+    last: Option<&SaveLocation>,
 ) -> Result<OnePasswordSaveResult, String> {
     let bytes = serde_json::to_vec(template).map_err(|e| e.to_string())?;
-    let existing = find_item_id(&run_op(op, &list_args(), None)?, title);
-    match existing {
-        Some(id) => {
-            run_op(op, &edit_args(&id), Some(&bytes))?;
-            Ok(OnePasswordSaveResult {
-                title: title.to_string(),
-                updated: true,
-            })
-        }
-        None => {
-            let vaults = parse_vault_list(&run_op(op, &vault_list_args(), None)?);
-            run_op(op, &create_args(create_vault(&vaults)), Some(&bytes))
-                .map_err(|error| create_error_with_vaults(error, &vaults))?;
-            Ok(OnePasswordSaveResult {
-                title: title.to_string(),
-                updated: false,
-            })
-        }
+    let (accounts, list) = list_all_items(op)?;
+    let matches = matching_items(&list.items, urls, title);
+    if let Some(item) = best_match(&matches, last) {
+        let output = run_op(
+            op,
+            &edit_args(&item.id, item.account.as_deref(), item.vault_id.as_deref()),
+            Some(&bytes),
+        )?;
+        let written = written_vault(&output);
+        return Ok(OnePasswordSaveResult {
+            title: title.to_string(),
+            updated: true,
+            account: item.account_name.clone(),
+            vault: item
+                .vault
+                .clone()
+                .or_else(|| written.as_ref().map(|v| v.name.clone())),
+            other_matches: matches.len() - 1,
+            location: SaveLocation {
+                account: item.account.clone(),
+                vault: item.vault_id.clone().or(written.map(|v| v.id)),
+            },
+        });
     }
+    // A new item: the account of the last save, else the first one listed.
+    let account = last
+        .and_then(|last| last.account.as_deref())
+        .and_then(|id| accounts.iter().find(|account| account.id == id))
+        .or(accounts.first());
+    let account_id = account.map(|account| account.id.as_str());
+    let vaults = parse_vault_list(&run_op(op, &vault_list_args(account_id), None)?);
+    let output = run_op(
+        op,
+        &create_args(account_id, create_vault(&vaults)),
+        Some(&bytes),
+    )
+    .map_err(|error| create_error_with_vaults(error, &vaults))?;
+    let written = written_vault(&output);
+    Ok(OnePasswordSaveResult {
+        title: title.to_string(),
+        updated: false,
+        account: account.map(|account| account.name.clone()),
+        vault: written.as_ref().map(|vault| vault.name.clone()),
+        other_matches: 0,
+        location: SaveLocation {
+            account: account_id.map(str::to_string),
+            vault: written.map(|vault| vault.id),
+        },
+    })
+}
+
+/// The vault in `op item create/edit --format json` output.
+fn written_vault(output: &str) -> Option<Vault> {
+    let item: Value = serde_json::from_str(output).ok()?;
+    let id = item.pointer("/vault/id").and_then(Value::as_str)?;
+    let name = item
+        .pointer("/vault/name")
+        .and_then(Value::as_str)
+        .unwrap_or(id);
+    Some(Vault {
+        id: id.to_string(),
+        name: name.to_string(),
+    })
+}
+
+const LAST_SAVE_FILE: &str = "onepassword-last-save.json";
+
+fn last_save_path(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_data_dir()
+        .ok()
+        .map(|dir| dir.join(LAST_SAVE_FILE))
 }
 
 /// Tauri/dispatch command. The UI sends the access URLs it shows; the name and
@@ -698,29 +999,50 @@ pub async fn save_web_access_to_onepassword(
     let style = crate::http_server::server::instance_style(&prefs);
     let title = item_title(&instance_name);
     let template = build_item_template(&title, &instance_name, &urls, token.as_deref(), &style);
+    let last_path = last_save_path(&app);
 
-    tokio::task::spawn_blocking(move || save_item(&op, &title, &template))
-        .await
-        .map_err(|e| format!("1Password task failed: {e}"))?
+    tokio::task::spawn_blocking(move || {
+        let last: Option<SaveLocation> = last_path
+            .as_ref()
+            .and_then(|path| std::fs::read_to_string(path).ok())
+            .and_then(|text| serde_json::from_str(&text).ok());
+        let result = save_item(&op, &title, &urls, &template, last.as_ref())?;
+        if let Some(path) = last_path {
+            // Only ids; a failed write only loses the preference.
+            if let Ok(text) = serde_json::to_string(&result.location) {
+                let _ = std::fs::write(path, text);
+            }
+        }
+        Ok(result)
+    })
+    .await
+    .map_err(|e| format!("1Password task failed: {e}"))?
 }
 
-/// List the Splitkick items with `op item list`. Titles only, no secrets.
-pub fn list_connection_items(op: &Path) -> Result<Vec<OnePasswordConnectionItem>, String> {
-    parse_item_list(&run_op(op, &list_args(), None)?)
+/// List the Splitkick items of every account. Titles and URLs, no secrets.
+pub fn list_connection_items(op: &Path) -> Result<OnePasswordConnectionList, String> {
+    list_all_items(op).map(|(_, list)| list)
 }
 
-/// Read one picked item with `op item get --reveal`.
-pub fn read_connection_item(op: &Path, item_id: &str) -> Result<OnePasswordConnection, String> {
+/// Read one picked item with `op item get --reveal`, in its account.
+pub fn read_connection_item(
+    op: &Path,
+    item_id: &str,
+    account: Option<&str>,
+) -> Result<OnePasswordConnection, String> {
     if !is_valid_item_id(item_id) {
         return Err("Not a 1Password item id".to_string());
     }
-    parse_connection_item(&run_op(op, &get_args(item_id), None)?)
+    if account.is_some_and(|account| !is_valid_account_ref(account)) {
+        return Err("Not a 1Password account".to_string());
+    }
+    parse_connection_item(&run_op(op, &get_args(item_id, account), None)?)
 }
 
 /// Tauri/dispatch command for "From 1Password" in Remote Connections. `op`
 /// runs on the backend's machine, so the UI offers this only with a local
 /// backend; a headless server refuses it.
-pub async fn list_onepassword_connections() -> Result<Vec<OnePasswordConnectionItem>, String> {
+pub async fn list_onepassword_connections() -> Result<OnePasswordConnectionList, String> {
     crate::platform::ensure_native_open_allowed("1Password")?;
     let op = find_op().ok_or("The 1Password CLI (op) is not installed")?;
     tokio::task::spawn_blocking(move || list_connection_items(&op))
@@ -730,10 +1052,13 @@ pub async fn list_onepassword_connections() -> Result<Vec<OnePasswordConnectionI
 
 /// Tauri/dispatch command: read the item the user picked. The result holds
 /// the token for the Add connection form; nothing is saved here.
-pub async fn read_onepassword_connection(item_id: String) -> Result<OnePasswordConnection, String> {
+pub async fn read_onepassword_connection(
+    item_id: String,
+    account: Option<String>,
+) -> Result<OnePasswordConnection, String> {
     crate::platform::ensure_native_open_allowed("1Password")?;
     let op = find_op().ok_or("The 1Password CLI (op) is not installed")?;
-    tokio::task::spawn_blocking(move || read_connection_item(&op, &item_id))
+    tokio::task::spawn_blocking(move || read_connection_item(&op, &item_id, account.as_deref()))
         .await
         .map_err(|e| format!("1Password task failed: {e}"))?
 }
@@ -961,31 +1286,176 @@ mod tests {
     #[test]
     fn argv_never_holds_the_token() {
         for args in [
-            list_args(),
-            vault_list_args(),
-            create_args(None),
-            create_args(Some("v1")),
-            edit_args("abc123"),
+            list_args(None),
+            list_args(Some("acc1")),
+            account_list_args(),
+            vault_list_args(Some("acc1")),
+            create_args(None, None),
+            create_args(Some("acc1"), Some("v1")),
+            edit_args("abc123", Some("acc1"), Some("v1")),
         ] {
             assert!(args.iter().all(|arg| !arg.contains(TOKEN)), "{args:?}");
         }
-        assert_eq!(create_args(None).last().map(String::as_str), Some("-"));
         assert_eq!(
-            create_args(Some("v1")).last().map(String::as_str),
+            create_args(None, None).last().map(String::as_str),
             Some("-")
+        );
+        assert_eq!(
+            create_args(Some("acc1"), Some("v1")),
+            [
+                "item",
+                "create",
+                "--account",
+                "acc1",
+                "--tags",
+                "splitkick",
+                "--format",
+                "json",
+                "--vault",
+                "v1",
+                "-"
+            ]
+        );
+        assert_eq!(
+            edit_args("abc123", Some("acc1"), Some("v1")),
+            [
+                "item",
+                "edit",
+                "--account",
+                "acc1",
+                "abc123",
+                "--tags",
+                "splitkick",
+                "--format",
+                "json",
+                "--vault",
+                "v1"
+            ]
         );
     }
 
+    fn summary(
+        id: &str,
+        title: &str,
+        account: &str,
+        vault: &str,
+        urls: &[&str],
+    ) -> OnePasswordConnectionItem {
+        OnePasswordConnectionItem {
+            id: id.into(),
+            title: title.into(),
+            vault: Some(format!("Vault {vault}")),
+            vault_id: Some(format!("v{vault}")),
+            account: Some(format!("acc{account}")),
+            account_name: Some(format!("account-{account}.1password.com")),
+            urls: urls.iter().map(|url| url.to_string()).collect(),
+        }
+    }
+
     #[test]
-    fn finds_item_by_exact_title() {
-        let list =
-            r#"[{"id":"a1","title":"Splitkick – Mac 2"},{"id":"b2","title":"Splitkick – Mac 1"}]"#;
+    fn server_urls_are_normalized() {
         assert_eq!(
-            find_item_id(list, "Splitkick – Mac 1").as_deref(),
-            Some("b2")
+            normalize_server_url(" HTTP://Box.tail1234.ts.net:80/ ").as_deref(),
+            Some("http://box.tail1234.ts.net")
         );
-        assert_eq!(find_item_id(list, "Splitkick – Mac"), None);
-        assert_eq!(find_item_id("not json", "x"), None);
+        assert_eq!(
+            normalize_server_url("https://box.tail1234.ts.net/app/?token=x#y").as_deref(),
+            Some("https://box.tail1234.ts.net/app")
+        );
+        assert_eq!(
+            normalize_server_url("http://192.168.1.20:3456").as_deref(),
+            Some("http://192.168.1.20:3456")
+        );
+        assert_eq!(normalize_server_url("splitkick://connect?url=x"), None);
+        assert_eq!(normalize_server_url("not a url"), None);
+    }
+
+    #[test]
+    fn matches_by_url_then_by_title() {
+        let items = [
+            summary(
+                "a1",
+                "Splitkick – Old name",
+                "A",
+                "1",
+                &["https://box.tail1234.ts.net/"],
+            ),
+            summary(
+                "b2",
+                "Splitkick – Mac 1",
+                "B",
+                "2",
+                &["http://10.0.0.9:3456"],
+            ),
+            summary("c3", "Splitkick – Mac 1", "B", "3", &[]),
+        ];
+        // A URL match wins over the title, also after a rename.
+        let found = matching_items(&items, &urls(), "Splitkick – Mac 1");
+        assert_eq!(
+            found.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+            ["a1"]
+        );
+        // No URL matches: the title is the fallback.
+        let other = [ItemUrl {
+            label: "x".into(),
+            href: "http://10.9.9.9:1".into(),
+        }];
+        let found = matching_items(&items, &other, "Splitkick – Mac 1");
+        assert_eq!(
+            found.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+            ["b2", "c3"]
+        );
+        assert!(matching_items(&items, &other, "Splitkick – Nope").is_empty());
+    }
+
+    #[test]
+    fn best_match_prefers_the_last_location() {
+        let items = [
+            summary("a1", "t", "A", "1", &[]),
+            summary("b2", "t", "B", "2", &[]),
+        ];
+        let matches: Vec<_> = items.iter().collect();
+        assert_eq!(best_match(&matches, None).unwrap().id, "a1");
+        let last = SaveLocation {
+            account: Some("accB".into()),
+            vault: Some("v2".into()),
+        };
+        assert_eq!(best_match(&matches, Some(&last)).unwrap().id, "b2");
+        let gone = SaveLocation {
+            account: Some("accC".into()),
+            vault: None,
+        };
+        assert_eq!(best_match(&matches, Some(&gone)).unwrap().id, "a1");
+        assert!(best_match(&[], Some(&last)).is_none());
+    }
+
+    #[test]
+    fn account_list_is_parsed() {
+        let accounts = parse_account_list(
+            r#"[
+                {"url":"account-a.1password.com","email":"a@example.com","user_uuid":"UA","account_uuid":"AA"},
+                {"url":"account-b.1password.com","user_uuid":"UB"},
+                {"email":"c@example.com","account_uuid":"--bad"},
+                {"url":"account-a.1password.com","account_uuid":"AA"}
+            ]"#,
+        );
+        assert_eq!(
+            accounts,
+            vec![
+                Account {
+                    id: "AA".into(),
+                    name: "account-a.1password.com".into()
+                },
+                Account {
+                    id: "UB".into(),
+                    name: "account-b.1password.com".into()
+                },
+            ]
+        );
+        assert!(parse_account_list("not json").is_empty());
+        assert!(is_valid_account_ref("my.1password.com"));
+        assert!(!is_valid_account_ref("--help"));
+        assert!(!is_valid_account_ref("a b"));
     }
 
     #[test]
@@ -1064,13 +1534,14 @@ mod tests {
         let op = fake_op(dir.path(), "[]");
         let title = "Splitkick – Mac 1";
         let template = build_item_template(title, "Mac 1", &urls(), Some(TOKEN), &style());
-        let result = save_item(&op, title, &template).unwrap();
+        let result = save_item(&op, title, &urls(), &template, None).unwrap();
         assert!(!result.updated);
         let log = std::fs::read_to_string(dir.path().join("calls.log")).unwrap();
         let args: Vec<&str> = log.lines().filter(|l| l.starts_with("ARGS")).collect();
         assert_eq!(
             args,
             [
+                "ARGS account list --format json",
                 "ARGS item list --tags splitkick --format json",
                 "ARGS vault list --format json",
                 "ARGS item create --tags splitkick --format json -"
@@ -1093,7 +1564,11 @@ mod tests {
         );
         let title = "Splitkick – Mac 1";
         let template = build_item_template(title, "Mac 1", &urls(), Some(TOKEN), &style());
-        assert!(!save_item(&op, title, &template).unwrap().updated);
+        assert!(
+            !save_item(&op, title, &urls(), &template, None)
+                .unwrap()
+                .updated
+        );
         let log = std::fs::read_to_string(dir.path().join("calls.log")).unwrap();
         assert!(
             log.contains("ARGS item create --tags splitkick --format json --vault vs2 -\n"),
@@ -1120,7 +1595,7 @@ mod tests {
             true,
         );
         let template = build_item_template("t", "Mac 1", &urls(), Some(TOKEN), &style());
-        let error = save_item(&op, "t", &template).unwrap_err();
+        let error = save_item(&op, "t", &urls(), &template, None).unwrap_err();
         assert!(error.starts_with("vault not found"), "{error}");
         assert!(error.contains("no default vault"), "{error}");
         assert!(error.contains("Shared A, Shared B"), "{error}");
@@ -1162,7 +1637,7 @@ mod tests {
         let op = fake_op(dir.path(), r#"[{"id":"old9","title":"Splitkick – Mac 1"}]"#);
         let title = "Splitkick – Mac 1";
         let template = build_item_template(title, "Mac 1", &urls(), Some(TOKEN), &style());
-        let result = save_item(&op, title, &template).unwrap();
+        let result = save_item(&op, title, &urls(), &template, None).unwrap();
         assert!(result.updated);
         let log = std::fs::read_to_string(dir.path().join("calls.log")).unwrap();
         assert!(
@@ -1189,7 +1664,7 @@ mod tests {
         .unwrap();
         std::fs::set_permissions(&op, std::fs::Permissions::from_mode(0o755)).unwrap();
         let template = build_item_template("t", "Mac 1", &urls(), Some(TOKEN), &style());
-        let error = save_item(&op, "t", &template).unwrap_err();
+        let error = save_item(&op, "t", &urls(), &template, None).unwrap_err();
         assert!(
             error.starts_with("You are not currently signed in."),
             "{error}"
@@ -1201,7 +1676,7 @@ mod tests {
 
     const LIST_JSON: &str = r#"[
         {"id":"zz2","title":"Splitkick – Mac 2","vault":{"id":"v1","name":"Private"},"tags":["splitkick"]},
-        {"id":"aa1","title":"Splitkick – Mac 1","vault":{"id":"v1","name":"Private"},"tags":["splitkick"]},
+        {"id":"aa1","title":"Splitkick – Mac 1","vault":{"id":"v1","name":"Private"},"tags":["splitkick"],"urls":[{"href":"http://192.168.1.20:3456"},{"primary":true,"href":"https://box.tail1234.ts.net"}]},
         {"id":"--reveal","title":"Bad id"},
         {"title":"No id"}
     ]"#;
@@ -1233,11 +1708,22 @@ mod tests {
                     id: "aa1".into(),
                     title: "Splitkick – Mac 1".into(),
                     vault: Some("Private".into()),
+                    vault_id: Some("v1".into()),
+                    account: None,
+                    account_name: None,
+                    urls: vec![
+                        "https://box.tail1234.ts.net".into(),
+                        "http://192.168.1.20:3456".into()
+                    ],
                 },
                 OnePasswordConnectionItem {
                     id: "zz2".into(),
                     title: "Splitkick – Mac 2".into(),
                     vault: Some("Private".into()),
+                    vault_id: Some("v1".into()),
+                    account: None,
+                    account_name: None,
+                    urls: vec![],
                 },
             ]
         );
@@ -1247,13 +1733,26 @@ mod tests {
 
     #[test]
     fn list_args_never_reveal_secrets() {
-        let args = list_args();
+        let args = list_args(None);
         assert!(!args.iter().any(|arg| arg == "--reveal"), "{args:?}");
         assert_eq!(
             args,
             ["item", "list", "--tags", "splitkick", "--format", "json"]
         );
-        assert!(get_args("aa1").iter().any(|arg| arg == "--reveal"));
+        assert_eq!(
+            list_args(Some("AA")),
+            [
+                "item",
+                "list",
+                "--account",
+                "AA",
+                "--tags",
+                "splitkick",
+                "--format",
+                "json"
+            ]
+        );
+        assert!(get_args("aa1", None).iter().any(|arg| arg == "--reveal"));
     }
 
     #[test]
@@ -1368,19 +1867,321 @@ mod tests {
     fn lists_then_reads_the_picked_item_with_mocked_op() {
         let dir = tempfile::tempdir().unwrap();
         let op = fake_reader_op(dir.path(), LIST_JSON, &item_json(TWO_URLS, &token_fields()));
-        let items = list_connection_items(&op).unwrap();
+        let items = list_connection_items(&op).unwrap().items;
         assert_eq!(items.len(), 2);
-        let connection = read_connection_item(&op, &items[0].id).unwrap();
+        let connection = read_connection_item(&op, &items[0].id, None).unwrap();
         assert_eq!(connection.token.as_deref(), Some(TOKEN));
         let log = std::fs::read_to_string(dir.path().join("calls.log")).unwrap();
         assert_eq!(
             log.lines().collect::<Vec<_>>(),
             [
+                "ARGS account list --format json",
                 "ARGS item list --tags splitkick --format json",
                 "ARGS item get aa1 --reveal --format json"
             ]
         );
-        assert!(read_connection_item(&op, "--help").is_err());
+        assert!(read_connection_item(&op, "--help", None).is_err());
+        assert!(read_connection_item(&op, "aa1", Some("--help")).is_err());
+    }
+
+    // ── Several accounts (#190) ─────────────────────────────────────────
+
+    const ACCOUNTS: &str = r#"[
+        {"url":"account-a.1password.com","email":"a@example.com","user_uuid":"UA","account_uuid":"AA"},
+        {"url":"account-b.1password.com","email":"b@example.com","user_uuid":"UB","account_uuid":"AB"}
+    ]"#;
+
+    /// A fake `op` with accounts: `items-<account>.json` answers `item list
+    /// --account <account>`, a `locked-<account>` file makes it fail like a
+    /// locked account, `vaults-<account>.json` answers `vault list`. Create
+    /// and edit log their stdin.
+    #[cfg(unix)]
+    fn fake_accounts_op(dir: &Path, files: &[(&str, &str)]) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        for (name, content) in files {
+            std::fs::write(dir.join(name), content).unwrap();
+        }
+        let op = dir.join("op");
+        let script = format!(
+            r#"#!/bin/sh
+D='{d}'
+echo "ARGS $*" >> "$D/calls.log"
+acct=""
+if [ "$3" = --account ]; then acct="$4"; fi
+case "$1 $2" in
+  "account list") cat "$D/accounts.json" ;;
+  "item list")
+    if [ -f "$D/locked-$acct" ]; then echo '[ERROR] 2026/12/15 10:00:00 error initializing client: 1Password app is locked' >&2; exit 1; fi
+    cat "$D/items-$acct.json" ;;
+  "vault list") cat "$D/vaults-$acct.json" ;;
+  "item get") cat "$D/item.json" ;;
+  *) echo "STDIN $(cat)" >> "$D/calls.log"; echo '{{"id":"new1","vault":{{"id":"vX","name":"Vault X"}}}}' ;;
+esac
+"#,
+            d = dir.display()
+        );
+        std::fs::write(&op, script).unwrap();
+        std::fs::set_permissions(&op, std::fs::Permissions::from_mode(0o755)).unwrap();
+        op
+    }
+
+    fn calls(dir: &Path) -> Vec<String> {
+        std::fs::read_to_string(dir.join("calls.log"))
+            .unwrap()
+            .lines()
+            .filter(|line| line.starts_with("ARGS"))
+            .map(str::to_string)
+            .collect()
+    }
+
+    fn list_item(id: &str, title: &str, vault: &str, href: &str) -> String {
+        format!(
+            r#"{{"id":"{id}","title":"{title}","vault":{{"id":"v{vault}","name":"Vault {vault}"}},"urls":[{{"primary":true,"href":"{href}"}}]}}"#
+        )
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lists_items_of_every_account_and_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = format!(
+            "[{},{}]",
+            list_item("a1", "Splitkick – Mac 1", "1", "http://192.168.1.20:3456"),
+            list_item("a2", "Splitkick – Mac 3", "2", "http://10.0.0.3:3456")
+        );
+        let b = format!(
+            "[{}]",
+            list_item(
+                "b1",
+                "Splitkick – Mac 2",
+                "3",
+                "https://box.tail1234.ts.net"
+            )
+        );
+        let op = fake_accounts_op(
+            dir.path(),
+            &[
+                ("accounts.json", ACCOUNTS),
+                ("items-AA.json", &a),
+                ("items-AB.json", &b),
+            ],
+        );
+        let list = list_connection_items(&op).unwrap();
+        assert!(list.notes.is_empty());
+        let rows: Vec<(&str, &str, &str)> = list
+            .items
+            .iter()
+            .map(|item| {
+                (
+                    item.id.as_str(),
+                    item.account_name.as_deref().unwrap(),
+                    item.vault.as_deref().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("a1", "account-a.1password.com", "Vault 1"),
+                ("b1", "account-b.1password.com", "Vault 3"),
+                ("a2", "account-a.1password.com", "Vault 2"),
+            ]
+        );
+        assert_eq!(list.items[1].account.as_deref(), Some("AB"));
+        assert_eq!(list.items[1].urls, ["https://box.tail1234.ts.net"]);
+        assert_eq!(
+            calls(dir.path()),
+            [
+                "ARGS account list --format json",
+                "ARGS item list --account AA --tags splitkick --format json",
+                "ARGS item list --account AB --tags splitkick --format json",
+            ]
+        );
+        // The picked item is read in its own account.
+        std::fs::write(
+            dir.path().join("item.json"),
+            item_json(TWO_URLS, &token_fields()),
+        )
+        .unwrap();
+        read_connection_item(&op, "b1", Some("AB")).unwrap();
+        assert_eq!(
+            calls(dir.path()).last().unwrap(),
+            "ARGS item get --account AB b1 --reveal --format json"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_locked_account_becomes_a_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = format!(
+            "[{}]",
+            list_item("a1", "Splitkick – Mac 1", "1", "http://192.168.1.20:3456")
+        );
+        let op = fake_accounts_op(
+            dir.path(),
+            &[
+                ("accounts.json", ACCOUNTS),
+                ("items-AA.json", &a),
+                ("locked-AB", ""),
+            ],
+        );
+        let list = list_connection_items(&op).unwrap();
+        assert_eq!(list.items.len(), 1);
+        assert_eq!(
+            list.notes,
+            ["Could not read the 1Password account account-b.1password.com: error initializing client: 1Password app is locked."]
+        );
+        // Every account locked: the list fails, with the unlock hint.
+        std::fs::write(dir.path().join("locked-AA"), "").unwrap();
+        let error = list_connection_items(&op).unwrap_err();
+        assert!(error.contains("Unlock the 1Password app"), "{error}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_updates_the_matching_item_in_its_account_and_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        // Same server under an old name in account B, vault 2.
+        let b = format!(
+            "[{}]",
+            list_item(
+                "b1",
+                "Splitkick – Old name",
+                "2",
+                "https://box.tail1234.ts.net/"
+            )
+        );
+        let op = fake_accounts_op(
+            dir.path(),
+            &[
+                ("accounts.json", ACCOUNTS),
+                ("items-AA.json", "[]"),
+                ("items-AB.json", &b),
+            ],
+        );
+        let title = "Splitkick – Mac 1";
+        let template = build_item_template(title, "Mac 1", &urls(), Some(TOKEN), &style());
+        let result = save_item(&op, title, &urls(), &template, None).unwrap();
+        assert!(result.updated);
+        assert_eq!(result.account.as_deref(), Some("account-b.1password.com"));
+        assert_eq!(result.vault.as_deref(), Some("Vault 2"));
+        assert_eq!(result.other_matches, 0);
+        assert_eq!(
+            result.location,
+            SaveLocation {
+                account: Some("AB".into()),
+                vault: Some("v2".into())
+            }
+        );
+        let args = calls(dir.path());
+        assert_eq!(
+            args.last().unwrap(),
+            "ARGS item edit --account AB b1 --tags splitkick --format json --vault v2"
+        );
+        assert!(args
+            .iter()
+            .all(|line| !line.contains("item create") && !line.contains(TOKEN)));
+        let log = std::fs::read_to_string(dir.path().join("calls.log")).unwrap();
+        let stdin = log.lines().find(|l| l.starts_with("STDIN")).unwrap();
+        assert!(stdin.contains(TOKEN) && stdin.contains(title), "{stdin}");
+        let json = serde_json::to_value(&result).unwrap();
+        assert_eq!(json["otherMatches"], 0);
+        assert!(json.get("location").is_none(), "{json}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn several_matches_update_the_one_saved_last() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = format!(
+            "[{}]",
+            list_item("a1", "Splitkick – Mac 1", "1", "http://192.168.1.20:3456")
+        );
+        let b = format!(
+            "[{}]",
+            list_item(
+                "b1",
+                "Splitkick – Mac 1",
+                "2",
+                "https://box.tail1234.ts.net"
+            )
+        );
+        let op = fake_accounts_op(
+            dir.path(),
+            &[
+                ("accounts.json", ACCOUNTS),
+                ("items-AA.json", &a),
+                ("items-AB.json", &b),
+            ],
+        );
+        let title = "Splitkick – Mac 1";
+        let template = build_item_template(title, "Mac 1", &urls(), Some(TOKEN), &style());
+        let last = SaveLocation {
+            account: Some("AB".into()),
+            vault: Some("v2".into()),
+        };
+        let result = save_item(&op, title, &urls(), &template, Some(&last)).unwrap();
+        assert!(result.updated);
+        assert_eq!(result.other_matches, 1);
+        assert_eq!(result.account.as_deref(), Some("account-b.1password.com"));
+        assert!(calls(dir.path())
+            .last()
+            .unwrap()
+            .starts_with("ARGS item edit --account AB b1 "));
+        // Without a last location, the first match.
+        let result = save_item(&op, title, &urls(), &template, None).unwrap();
+        assert_eq!(result.account.as_deref(), Some("account-a.1password.com"));
+        assert!(calls(dir.path())
+            .last()
+            .unwrap()
+            .starts_with("ARGS item edit --account AA a1 "));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn no_match_creates_in_the_last_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let other = format!(
+            "[{}]",
+            list_item("a9", "Splitkick – Other", "1", "http://10.9.9.9:1")
+        );
+        let op = fake_accounts_op(
+            dir.path(),
+            &[
+                ("accounts.json", ACCOUNTS),
+                ("items-AA.json", &other),
+                ("items-AB.json", "[]"),
+                ("vaults-AA.json", PRIVATE_AND_SHARED),
+                ("vaults-AB.json", r#"[{"id":"vX","name":"Vault X"}]"#),
+            ],
+        );
+        let title = "Splitkick – Mac 1";
+        let template = build_item_template(title, "Mac 1", &urls(), Some(TOKEN), &style());
+        let last = SaveLocation {
+            account: Some("AB".into()),
+            vault: None,
+        };
+        let result = save_item(&op, title, &urls(), &template, Some(&last)).unwrap();
+        assert!(!result.updated);
+        assert_eq!(result.account.as_deref(), Some("account-b.1password.com"));
+        assert_eq!(result.vault.as_deref(), Some("Vault X"));
+        assert_eq!(result.location.vault.as_deref(), Some("vX"));
+        let args = calls(dir.path());
+        assert_eq!(
+            &args[args.len() - 2..],
+            [
+                "ARGS vault list --account AB --format json",
+                "ARGS item create --account AB --tags splitkick --format json --vault vX -",
+            ]
+        );
+        // No last location: the first account, its default vault (#172).
+        let result = save_item(&op, title, &urls(), &template, None).unwrap();
+        assert_eq!(result.account.as_deref(), Some("account-a.1password.com"));
+        assert_eq!(
+            calls(dir.path()).last().unwrap(),
+            "ARGS item create --account AA --tags splitkick --format json -"
+        );
     }
 
     #[cfg(unix)]
@@ -1392,8 +2193,8 @@ mod tests {
         std::fs::write(&op, "#!/bin/sh\nsleep 5\n").unwrap();
         std::fs::set_permissions(&op, std::fs::Permissions::from_mode(0o755)).unwrap();
         let started = Instant::now();
-        let error =
-            run_op_with_timeout(&op, &list_args(), None, Duration::from_millis(200)).unwrap_err();
+        let error = run_op_with_timeout(&op, &list_args(None), None, Duration::from_millis(200))
+            .unwrap_err();
         assert!(error.contains("did not answer in time"), "{error}");
         assert!(started.elapsed() < Duration::from_secs(3));
     }

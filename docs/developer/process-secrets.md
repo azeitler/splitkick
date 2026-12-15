@@ -87,6 +87,21 @@ two-minute timeout (the Touch ID / unlock prompt). The UI offers this only
 with a local backend: `op` runs on the backend's machine. Tests:
 `list_args_never_reveal_secrets`, `lists_then_reads_the_picked_item_with_mocked_op`.
 
+Both directions cover every account (#190): `op account list`, then one
+`op item list --account <id>` per account (without `--vault` it covers every
+vault the account can read). The account id is checked like the item id
+(`is_valid_account_ref`), so it can never be a flag. A failing account becomes
+a note; the list fails only when all accounts fail. The list carries each
+item's URLs (no secrets), so the picker marks servers that are already
+connections and a save updates the item whose URLs match this instance
+(`op item edit --account … --vault …`, the title is the fallback match)
+instead of adding a second one. The account and vault ids of the last save
+are kept in `onepassword-last-save.json` (app data, ids only) to pick between
+several matches. Tests: `lists_items_of_every_account_and_vault`,
+`a_locked_account_becomes_a_note`,
+`save_updates_the_matching_item_in_its_account_and_vault`,
+`several_matches_update_the_one_saved_last`, `no_match_creates_in_the_last_account`.
+
 ## Remote server install over SSH (#105)
 
 `remote_install.rs` runs the installer on another host, so `ps` there is the

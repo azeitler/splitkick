@@ -13,10 +13,13 @@ test.use({
   viewport: { width: 1280, height: 900 },
   responseOverrides: {
     get_onepassword_status: { installed: true },
-    list_onepassword_connections: [
-      { id: 'aa1', title: 'Splitkick – Mac 1', vault: 'Private' },
-      { id: 'bb2', title: 'Splitkick – Mac 2', vault: 'Private' },
-    ],
+    list_onepassword_connections: {
+      items: [
+        { id: 'aa1', title: 'Splitkick – Mac 1', vault: 'Private' },
+        { id: 'bb2', title: 'Splitkick – Mac 2', vault: 'Private' },
+      ],
+      notes: [],
+    },
     read_onepassword_connection: {
       name: 'Mac 1',
       urls: [
