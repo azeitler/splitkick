@@ -284,6 +284,27 @@ describe('RemoteConnectionsDialog', () => {
     expect(await screen.findByLabelText('Access token')).toBeInTheDocument()
   })
 
+  it('Add server from a connect link: titled Add server, prefilled; Cancel closes it (#187)', async () => {
+    render(<RemoteConnectionsDialog reloadApp={vi.fn()} showTrigger={false} />)
+    act(() => {
+      window.dispatchEvent(
+        new CustomEvent('open-remote-connections', {
+          detail: {
+            prefill: { name: 'Mac 2', url: 'http://mac-2:3456', token: 'tok' },
+          },
+        })
+      )
+    })
+    expect(
+      await screen.findByRole('heading', { name: 'Add server' })
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText('Web Access URL')).toHaveValue(
+      'http://mac-2:3456'
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
   it('uses the title bar tooltip instead of the native browser tooltip', async () => {
     const user = userEvent.setup()
     render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)

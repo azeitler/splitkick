@@ -16,11 +16,7 @@ import {
   type RemoteInstanceStyle,
   type RemoteServerInfo,
 } from '@/lib/remote-version'
-import {
-  NEW_SERVER_ID,
-  openAddServer,
-  openServerView,
-} from '@/lib/servers-view'
+import { openAddServer, openServerView } from '@/lib/servers-view'
 import { cn } from '@/lib/utils'
 import { useUIStore } from '@/store/ui-store'
 import {
@@ -68,8 +64,6 @@ export function SidebarServersSection() {
     },
     [closeOnPhone]
   )
-
-  const addSelected = activeServerId === NEW_SERVER_ID
 
   // Local stays on top: it has no group, and ungrouped entries come first.
   const sections = groupServerEntries(
@@ -122,13 +116,12 @@ export function SidebarServersSection() {
             openAddServer()
             closeOnPhone()
           }}
-          aria-current={addSelected ? 'page' : undefined}
           data-testid="sidebar-servers-add"
           className={cn(
             'mt-1 flex cursor-pointer items-center gap-1.5 py-1.5 text-left text-sm transition-colors duration-150',
             SIDEBAR_ROW_SHAPE,
             SIDEBAR_PROJECT_ROW_PADDING,
-            addSelected ? SIDEBAR_ROW_SELECTED : ROW_IDLE
+            ROW_IDLE
           )}
         >
           <Plus className="size-3.5 shrink-0" aria-hidden="true" />

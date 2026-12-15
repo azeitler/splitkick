@@ -94,6 +94,9 @@ export function RemoteConnectionsDialog({
     : undefined
   const [open, setOpen] = useState(false)
   const [editor, setEditor] = useState<ConnectionEditorTarget | null>(null)
+  // Opened only to add a server ("Add server", a connect link): Cancel
+  // closes the dialog instead of showing the list.
+  const [addOnly, setAddOnly] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [connectingId, setConnectingId] = useState<string | null>(null)
   const [versions, setVersions] = useState<Record<string, VersionState>>({})
@@ -183,6 +186,7 @@ export function RemoteConnectionsDialog({
     const handleOpen = (event: Event) => {
       setOpen(true)
       setError(null)
+      setAddOnly(false)
       const detail = (
         event as CustomEvent<{
           id?: string
@@ -193,10 +197,12 @@ export function RemoteConnectionsDialog({
       if (detail?.prefill) {
         // From a splitkick://connect link: fill in "Add remote", never save.
         setEditor({ kind: 'new', prefill: detail.prefill })
+        setAddOnly(true)
         return
       }
       if (detail?.add) {
         setEditor({ kind: 'new' })
+        setAddOnly(true)
         return
       }
       const connection = connections.find(item => item.id === detail?.id)
@@ -233,6 +239,7 @@ export function RemoteConnectionsDialog({
     setEditor(null)
     if (result.kind === 'added') {
       setOpen(false)
+      setAddOnly(false)
       return
     }
     // Probe after save so the list shows the new version promptly.
@@ -332,30 +339,54 @@ export function RemoteConnectionsDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={next => {
+        setOpen(next)
+        if (!next) setAddOnly(false)
+      }}
+    >
       {showTrigger && (
         <DialogTrigger asChild>
           <ServerButton remoteActive={remoteActive} />
         </DialogTrigger>
       )}
       {/* Above RemoteConnectionRecovery (z-100) so Edit connection works while offline. */}
-      <DialogContent className="sm:max-w-md z-[110]" overlayClassName="z-[110]">
+      <DialogContent
+        className="sm:max-w-md z-[110] max-h-[90vh] overflow-y-auto"
+        overlayClassName="z-[110]"
+      >
         <DialogHeader>
-          <DialogTitle>Server connections</DialogTitle>
+          <DialogTitle>
+            {addOnly ? 'Add server' : 'Server connections'}
+          </DialogTitle>
           <DialogDescription>
-            {connectionWindow
-              ? `This window is connected to ${thisConnection?.name ?? 'a remote server'}.`
-              : 'Connect this client to Local or a remote Web Access server.'}
+            {addOnly
+              ? 'Connect this client to a remote Web Access server.'
+              : connectionWindow
+                ? `This window is connected to ${thisConnection?.name ?? 'a remote server'}.`
+                : 'Connect this client to Local or a remote Web Access server.'}
           </DialogDescription>
         </DialogHeader>
 
         {editor ? (
           <ConnectionEditor
-            key={editor.kind === 'edit' ? editor.connection.id : 'new'}
+            // A new splitkick://connect link refills the form.
+            key={
+              editor.kind === 'edit'
+                ? editor.connection.id
+                : JSON.stringify(editor.prefill ?? null)
+            }
             target={editor}
             reloadApp={reloadApp}
             onDone={handleEditorDone}
-            onCancel={() => setEditor(null)}
+            onCancel={() => {
+              setEditor(null)
+              if (addOnly) {
+                setOpen(false)
+                setAddOnly(false)
+              }
+            }}
           />
         ) : connectionWindow ? (
           <div className="space-y-2">

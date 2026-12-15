@@ -43,7 +43,7 @@ import {
   formatJeanVersionLabel,
   getLocalJeanVersion,
 } from '@/lib/remote-version'
-import { NEW_SERVER_ID, openServerView } from '@/lib/servers-view'
+import { openServerView } from '@/lib/servers-view'
 import { reloadApp as reloadWebApp } from '@/lib/web-reload-log'
 import { ConnectionEditor } from '@/components/remote/ConnectionEditor'
 import { ServerTile } from './ServerTile'
@@ -86,11 +86,7 @@ function errorText(error: unknown): string {
  * The server collects the details once; Refresh collects them again.
  */
 export function ServerDetailView({ serverId }: { serverId: string }) {
-  return serverId === NEW_SERVER_ID ? (
-    <AddServerView />
-  ) : (
-    <ServerInfoView serverId={serverId} />
-  )
+  return <ServerInfoView serverId={serverId} />
 }
 
 function useBackButton() {
@@ -111,52 +107,6 @@ function useBackButton() {
 }
 
 const reloadForConnectionSwitch = () => reloadWebApp('connection-switch')
-
-/** The Servers tab's "Add server" form (desktop app). */
-function AddServerView() {
-  const hasToolbar = useHasWindowToolbar()
-  const back = useBackButton()
-  const prefill = useUIStore(state => state.serverAddPrefill)
-  const queryClient = useQueryClient()
-
-  const close = (nextId: string | null) => {
-    useUIStore.getState().setServerAddPrefill(null)
-    if (nextId) openServerView(nextId)
-    else useUIStore.getState().setActiveServerId(null)
-  }
-
-  return (
-    <div
-      className="flex min-h-0 flex-1 flex-col overflow-y-auto"
-      data-testid="server-add"
-    >
-      {hasToolbar && (
-        <ToolbarContent
-          title="Servers"
-          subtitle="Add server"
-          search={<ToolbarPaletteSearch />}
-        />
-      )}
-      {back}
-      <div className="mx-auto flex w-full max-w-xl flex-col gap-4 p-4 sm:p-6">
-        <h1 className="text-lg font-semibold">Add server</h1>
-        <ConnectionEditor
-          // A new splitkick://connect link refills the form.
-          key={prefill ? JSON.stringify(prefill) : 'empty'}
-          target={{ kind: 'new', prefill: prefill ?? undefined }}
-          reloadApp={reloadForConnectionSwitch}
-          onCancel={() => close(null)}
-          onDone={result => {
-            void queryClient.invalidateQueries({
-              queryKey: connectionWindowsKey,
-            })
-            if (result.kind === 'added') close(result.id)
-          }}
-        />
-      </div>
-    </div>
-  )
-}
 
 function ServerInfoView({ serverId }: { serverId: string }) {
   const entries = useServerEntries()

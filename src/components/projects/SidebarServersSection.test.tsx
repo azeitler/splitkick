@@ -56,7 +56,6 @@ vi.mock('@/lib/connection-windows', () => ({
   activateConnection: mocks.activateConnection,
 }))
 vi.mock('@/lib/servers-view', () => ({
-  NEW_SERVER_ID: 'new-server',
   openServerView: mocks.openServerView,
   openAddServer: mocks.openAddServer,
 }))
@@ -134,7 +133,7 @@ describe('SidebarServersSection', () => {
     expect(screen.queryByTestId('server-connect-local')).toBeNull()
   })
 
-  it('opens the add form in the main area', async () => {
+  it('opens the add dialog', async () => {
     render(<SidebarServersSection />)
     await userEvent.click(screen.getByTestId('sidebar-servers-add'))
     expect(mocks.openAddServer).toHaveBeenCalled()

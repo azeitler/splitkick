@@ -1,4 +1,3 @@
-import type { ConnectionLinkPrefill } from '@/lib/remote-connections'
 import type { SortDirection } from '@/types/projects'
 import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
@@ -279,9 +278,6 @@ interface UIState {
   /** Report whose detail the main area shows (#176), picked in the
    *  sidebar's Reports tab. Not persisted. */
   activeReportId: string | null
-  /** Values a `splitkick://connect` link fills into the Servers tab's
-   *  "Add server" form. Not persisted. */
-  serverAddPrefill: ConnectionLinkPrefill | null
   /** Graph shown in the main area (graph layer, #79). Like the Archived view
    *  it needs no project and no worktree selected; not persisted. */
   activeGraphId: string | null
@@ -459,7 +455,6 @@ interface UIState {
   setActiveServerId: (serverId: string | null) => void
   setActiveAutomationId: (automationId: string | null) => void
   setActiveReportId: (reportId: string | null) => void
-  setServerAddPrefill: (prefill: ConnectionLinkPrefill | null) => void
   setActiveGraphId: (graphId: string | null) => void
   setGraphFocusNodeId: (nodeId: string | null) => void
   /** Open Settings → Agents on one agent (or the first when null). */
@@ -620,7 +615,6 @@ export const useUIStore = create<UIState>()(
       activeServerId: null,
       activeAutomationId: null,
       activeReportId: null,
-      serverAddPrefill: null,
       activeGraphId: null,
       graphFocusNodeId: null,
       editingRoleId: null,
@@ -1372,9 +1366,6 @@ export const useUIStore = create<UIState>()(
           undefined,
           'setActiveReportId'
         ),
-
-      setServerAddPrefill: prefill =>
-        set({ serverAddPrefill: prefill }, undefined, 'setServerAddPrefill'),
 
       setActiveGraphId: graphId =>
         set(

@@ -54,7 +54,7 @@ async function capture(page: Page, name: string) {
   if (!dir) return
   const stamp = process.env.CAPTURE_STAMP ?? String(Date.now())
   await page
-    .getByTestId('server-add')
+    .getByRole('dialog')
     .screenshot({ path: `${dir}/${name}-${stamp}.png` })
 }
 
@@ -68,7 +68,7 @@ test('adds a remote connection from a 1Password item', async ({ mockPage }) => {
   await mockPage.getByRole('button', { name: 'Show sidebar' }).click()
   await mockPage.getByTestId('vertical-nav-servers').first().click()
   await mockPage.getByTestId('sidebar-servers-add').click()
-  const form = mockPage.getByTestId('server-add')
+  const form = mockPage.getByRole('dialog')
 
   const tab = form.getByRole('tab', { name: /From 1Password/ })
   await expect(tab).toBeVisible()

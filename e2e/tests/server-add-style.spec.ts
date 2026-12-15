@@ -31,11 +31,10 @@ async function desktopShell(
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const w = window as any
       w.__saved = []
-      // The link arrives once the app has restored its last view, as a link
-      // clicked while the app runs.
+      // The link that started the app.
       if (link)
         w.__JEAN_E2E_MOCK__.invokeHandlers.take_pending_connection_link = () =>
-          new Promise(resolve => setTimeout(() => resolve(link), 1500))
+          Promise.resolve(link)
       w.__TAURI_INTERNALS__.invoke = (
         command: string,
         args?: { command?: string; args?: { connection?: unknown } }
@@ -81,6 +80,15 @@ test.describe('with a connect link', () => {
       route.abort('connectionrefused')
     )
     await desktopShell(mockPage, [], LINK)
+    // A modal over the restored view: the main area stays as it was.
+    const dialog = mockPage.getByRole('dialog')
+    await expect(
+      dialog.getByRole('heading', { name: 'Add server' })
+    ).toBeVisible()
+    await expect(dialog.getByLabel('Web Access URL')).toHaveValue(
+      'https://link.example'
+    )
+    await expect(mockPage.getByTestId('server-detail')).toHaveCount(0)
     const style = mockPage.getByTestId('connection-style')
     await expect(style).toHaveAttribute('data-locked', 'true')
     await expect(mockPage.getByTestId('connection-style-group')).toHaveText(
@@ -112,6 +120,12 @@ test('values from the probe; unlock, change and save', async ({ mockPage }) => {
   await desktopShell(mockPage)
   await openServersTab(mockPage)
   await mockPage.getByTestId('sidebar-servers-add').click()
+  // A modal; the main area keeps what it showed (#187).
+  const dialog = mockPage.getByRole('dialog')
+  await expect(
+    dialog.getByRole('heading', { name: 'Add server' })
+  ).toBeVisible()
+  await expect(mockPage.getByTestId('server-add')).toHaveCount(0)
   await mockPage.getByLabel('Name').fill('Probe box')
   await mockPage.getByLabel('Web Access URL').fill('https://probe.example')
   await mockPage.getByLabel('Access token').fill('t')
@@ -129,6 +143,7 @@ test('values from the probe; unlock, change and save', async ({ mockPage }) => {
     'building-2'
   )
   await shot(mockPage, 'server-add-style-locked')
+  await shot(mockPage, 'server-add-modal', true)
 
   await mockPage.getByTestId('connection-style-unlock').click()
   await expect(mockPage.getByTestId('connection-style')).toHaveAttribute(
@@ -146,6 +161,7 @@ test('values from the probe; unlock, change and save', async ({ mockPage }) => {
   await shot(mockPage, 'server-add-style-unlocked')
 
   await mockPage.getByRole('button', { name: 'Save & Connect' }).click()
+  await expect(dialog).toHaveCount(0)
   await expect.poll(async () => (await saved(mockPage)).length).toBe(1)
   expect((await saved(mockPage))[0]?.connection.styleOverride).toEqual({
     color: '#22C55E',
@@ -203,14 +219,19 @@ test('reset goes back to the server values', async ({ mockPage }) => {
   await expect(group('Office')).toContainText('Saved box')
 })
 
-async function shot(page: Page, name: string) {
+async function shot(page: Page, name: string, fullWindow = false) {
   const dir = process.env.CAPTURE_DIR
   if (!dir) return
   const now = new Date()
   const pad = (n: number) => String(n).padStart(2, '0')
   const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+  const path = `${dir}/${name}-${stamp}.png`
+  if (fullWindow) {
+    await page.screenshot({ path })
+    return
+  }
   await page
     .getByTestId('connection-style')
-    .locator('xpath=ancestor::form')
-    .screenshot({ path: `${dir}/${name}-${stamp}.png` })
+    .locator('xpath=ancestor::*[@role="dialog"]')
+    .screenshot({ path })
 }

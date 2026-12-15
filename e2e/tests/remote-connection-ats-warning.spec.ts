@@ -25,7 +25,7 @@ async function openExistingUrlForm(page: Page) {
   await page.getByRole('button', { name: 'Show sidebar' }).click()
   await page.getByTestId('vertical-nav-servers').first().click()
   await page.getByTestId('sidebar-servers-add').click()
-  const form = page.getByTestId('server-add')
+  const form = page.getByRole('dialog')
   const tab = form.getByRole('tab', { name: /Existing URL/ })
   if (await tab.isVisible().catch(() => false)) await tab.click()
   await expect(form.getByLabel('Web Access URL')).toBeVisible()

@@ -243,32 +243,6 @@ describe('ServerDetailView', () => {
     expect(await screen.findByTestId('server-detail')).toBeInTheDocument()
   })
 
-  it('adds a server from the add form, prefilled from a link', async () => {
-    useUIStore.setState({
-      serverAddPrefill: {
-        name: 'Mac 2',
-        url: 'http://mac-2:3456',
-        token: 'tok',
-      },
-    })
-    render(<ServerDetailView serverId="new-server" />)
-    expect(screen.getByLabelText('Web Access URL')).toHaveValue(
-      'http://mac-2:3456'
-    )
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Save & Connect' })
-    )
-    expect(mocks.addRemoteConnection).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Mac 2', url: 'http://mac-2:3456' })
-    )
-    expect(mocks.activateConnection).toHaveBeenCalledWith(
-      'r-new',
-      expect.any(Function)
-    )
-    expect(useUIStore.getState().activeServerId).toBe('r-new')
-    expect(useUIStore.getState().serverAddPrefill).toBeNull()
-  })
-
   it('deletes a connection and selects Local', async () => {
     useUIStore.setState({ activeServerId: 'r1' })
     render(<ServerDetailView serverId="r1" />)

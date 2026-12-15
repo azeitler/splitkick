@@ -73,9 +73,15 @@ The nav shows the number of servers, Local included.
 
 The tab replaces the connection dialog on the desktop:
 
-- **Add server** (last row of the list) opens the add form in the main area
-  (`activeServerId === NEW_SERVER_ID`). A `splitkick://connect` link fills it
-  in through `serverAddPrefill`; nothing is saved until the user saves.
+- **Add server** (last row of the list) opens the add form in a modal:
+  `openAddServer()` sends `open-remote-connections` (`{ add }` or
+  `{ prefill }`) to the `RemoteConnectionsDialog` that `MainWindow` mounts
+  once (#187). The main area and the sidebar stay as they are. A
+  `splitkick://connect` link fills the form in; nothing is saved until the
+  user saves. Opened this way, Cancel closes the dialog.
+- The form shows the server's group, color and icon, locked; Unlock saves
+  them on the connection as `styleOverride`, which wins everywhere
+  (`effectiveInstanceStyle`). Reset goes back to the server's values.
 - **Edit** in the detail view swaps the details for the same form.
 - **Delete** asks first, then closes the connection's window and selects Local.
 - `ConnectionEditor` is the one form; the dialog still uses it where the tab
@@ -99,4 +105,4 @@ The shell sends no event when a window closes, so the list of open windows
 - The Servers nav tab, and the command "Open Servers".
 - The `connections:open` menu event (also "Manage all connections" in a
   connection window) opens the tab on this window's connection.
-- A `splitkick://connect` link opens the add form, prefilled.
+- A `splitkick://connect` link opens the add dialog, prefilled.
