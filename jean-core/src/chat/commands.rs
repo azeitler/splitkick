@@ -2497,6 +2497,12 @@ pub fn ensure_worktree_not_archived(
 }
 
 /// Look up a worktree's `archived_at` timestamp (if the worktree record exists).
+/// True when the worktree has no record any more (it was deleted). A projects
+/// file that cannot be read proves nothing, so it counts as present.
+pub(crate) fn worktree_deleted(app: &AppHandle, worktree_id: &str) -> bool {
+    load_projects_data(app).is_ok_and(|data| data.find_worktree(worktree_id).is_none())
+}
+
 pub fn worktree_archived_at(app: &AppHandle, worktree_id: &str) -> Option<u64> {
     load_projects_data(app)
         .ok()
@@ -3147,6 +3153,14 @@ pub async fn send_chat_message(
 
     if worktree_path.is_empty() {
         return Err("Worktree path cannot be empty".to_string());
+    }
+
+    // A message queued for a deleted worktree must not start a run: deleting
+    // cancels the worktree's runs, and the end of a run sends the next queued
+    // message. Its folder can still be there while the delete runs.
+    if worktree_deleted(&app, &worktree_id) {
+        log::warn!("[SendChat] REJECTED session={session_id} — worktree {worktree_id} was deleted");
+        return Err(format!("Worktree not found: {worktree_id}"));
     }
 
     // A CLI started in a folder it cannot read fails with a misleading error

@@ -942,7 +942,7 @@ pub async fn remove_project(app: AppHandle, project_id: String) -> Result<(), St
     // Remove archived worktrees from data
     for worktree_id in &archived_worktree_ids {
         data.remove_worktree(worktree_id);
-        log::trace!("Removed archived worktree: {worktree_id}");
+        log::info!("Removed archived worktree {worktree_id} with its project {project_id}");
     }
 
     // Clean up reciprocal linked project references
@@ -3839,11 +3839,6 @@ pub async fn checkout_pr(
 /// - `worktree:deleted` - Emitted when deletion completes successfully
 /// - `worktree:delete_error` - Emitted if deletion fails
 pub async fn delete_worktree(app: AppHandle, worktree_id: String) -> Result<(), String> {
-    log::trace!("Deleting worktree: {worktree_id}");
-
-    // Cancel any running Claude processes for this worktree FIRST
-    crate::chat::registry::cancel_processes_for_worktree(&app, &worktree_id);
-
     let data = load_projects_data(&app)?;
 
     let worktree = data
@@ -3883,7 +3878,17 @@ pub async fn delete_worktree(app: AppHandle, worktree_id: String) -> Result<(), 
     let mut data = load_projects_data(&app)?;
     data.remove_worktree(&worktree_id);
     save_projects_data(&app, &data)?;
-    log::trace!("Worktree removed from storage: {worktree_id}");
+    log::info!(
+        "Deleting worktree {worktree_id} ({}, branch {}, path {})",
+        worktree.name,
+        worktree.branch,
+        worktree.path
+    );
+
+    // Cancel the worktree's runs only now: a cancelled run starts the
+    // session's next queued message, and that send must already see the
+    // worktree as gone (`send_chat_message` refuses it).
+    crate::chat::registry::cancel_processes_for_worktree(&app, &worktree_id);
 
     // Drop Jean-managed fork remotes for this PR when nothing else needs them.
     // Done after storage removal so reference checks see the updated worktree list.
@@ -4034,7 +4039,7 @@ pub async fn delete_worktree(app: AppHandle, worktree_id: String) -> Result<(), 
         }
 
         // Emit success event
-        log::trace!("Background: Worktree deleted successfully: {worktree_name}");
+        log::info!("Worktree {worktree_id_clone} deleted: {worktree_name}");
         let deleted_event = WorktreeDeletedEvent {
             id: worktree_id_clone,
             project_id: project_id_clone,
@@ -4429,6 +4434,11 @@ pub async fn archive_worktree(app: AppHandle, worktree_id: String) -> Result<(),
     // Set archived timestamp
     worktree.archived_at = Some(now());
     worktree.auto_archived = false;
+    log::info!(
+        "Archiving worktree {worktree_id} ({}, path {})",
+        worktree.name,
+        worktree.path
+    );
 
     // Save the updated data
     save_projects_data(&app, &data)?;
@@ -4673,7 +4683,11 @@ pub async fn permanently_delete_worktree(
     let mut data = load_projects_data(&app)?;
     data.remove_worktree(&worktree_id);
     save_projects_data(&app, &data)?;
-    log::trace!("Worktree removed from storage: {worktree_id}");
+    log::info!(
+        "Permanently deleting archived worktree {worktree_id} ({}, path {})",
+        worktree.name,
+        worktree.path
+    );
 
     // Drop Jean-managed fork remotes for this PR when nothing else needs them.
     cleanup_unused_pr_remotes(
@@ -4743,7 +4757,7 @@ pub async fn permanently_delete_worktree(
         }
 
         // Emit success event
-        log::trace!("Background: Worktree permanently deleted: {worktree_name}");
+        log::info!("Worktree {worktree_id_clone} permanently deleted: {worktree_name}");
         let event = WorktreePermanentlyDeletedEvent {
             id: worktree_id_clone,
             project_id: project_id_clone,
@@ -12441,7 +12455,10 @@ pub async fn merge_worktree_to_base(
 
     match merge_result {
         git::MergeResult::Success { commit_hash } => {
-            log::trace!("Merge successful, cleaning up worktree");
+            log::info!(
+                "Merged worktree {worktree_id} ({}); deleting it and its branch",
+                worktree.name
+            );
 
             // Cancel any running Claude processes for this worktree
             crate::chat::registry::cancel_processes_for_worktree(&app, &worktree_id);
@@ -12726,8 +12743,9 @@ pub async fn cleanup_old_archives(
         .collect();
 
     for worktree in worktrees_to_delete {
-        log::trace!(
-            "Deleting old archived worktree: {} (archived {} days ago)",
+        log::info!(
+            "Deleting old archived worktree {} ({}, archived {} days ago)",
+            worktree.id,
             worktree.name,
             (now() - worktree.archived_at.unwrap_or(0)) / 86400
         );
@@ -12909,7 +12927,11 @@ pub async fn delete_all_archives(app: AppHandle) -> Result<CleanupResult, String
         .collect();
 
     for worktree in worktrees_to_delete {
-        log::trace!("Deleting archived worktree: {}", worktree.name);
+        log::info!(
+            "Deleting archived worktree {} ({})",
+            worktree.id,
+            worktree.name
+        );
 
         // Find the project for this worktree
         let project = data.find_project(&worktree.project_id);
@@ -16520,6 +16542,40 @@ mod plain_project_tests {
             .unwrap()
             .find_worktree("wt")
             .is_none());
+    }
+
+    /// A queued message for a deleted worktree must not start a run there,
+    /// also while its folder is still on disk (the delete is in progress).
+    #[test]
+    fn a_send_to_a_deleted_worktree_is_refused() {
+        let (_temp, app, folder) = app_with_folder();
+        let project = block_on(add_project(app.clone(), folder.clone(), None, true)).unwrap();
+        let base = block_on(create_base_session(app.clone(), project.id.clone())).unwrap();
+        assert!(!crate::chat::worktree_deleted(&app, &base.id));
+        assert!(crate::chat::worktree_deleted(&app, "gone"));
+
+        let error = block_on(crate::chat::send_chat_message(
+            app.clone(),
+            "session".to_string(),
+            "gone".to_string(),
+            folder,
+            "next queued message".to_string(),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+        ))
+        .unwrap_err();
+        assert_eq!(error, "Worktree not found: gone");
     }
 }
 

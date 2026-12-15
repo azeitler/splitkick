@@ -658,6 +658,14 @@ async fn run_tool(
     source: &str,
 ) -> Result<Value, ToolError> {
     ensure_mcp_git_tool(app, name, &args)?;
+    if matches!(
+        name,
+        "delete_worktree" | "archive_worktree" | "permanently_delete_worktree"
+    ) {
+        // Says who removed a worktree; the removal itself logs what it was.
+        let worktree_id = args.get("worktreeId").and_then(Value::as_str);
+        log::info!("[MCP] {name} worktree={worktree_id:?} called by {source}");
+    }
     match name {
         "list_projects" => {
             let mut projects = dispatch_command(app, "list_projects", json!({}))
