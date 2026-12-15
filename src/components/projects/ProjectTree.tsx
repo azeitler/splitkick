@@ -15,6 +15,7 @@ import { ProjectTreeItem } from './ProjectTreeItem'
 import { FolderTreeItem } from './FolderTreeItem'
 import { useReorderItems, useMoveItem } from '@/services/projects'
 import { useProjectsStore } from '@/store/projects-store'
+import { useUIStore } from '@/store/ui-store'
 import { cn } from '@/lib/utils'
 import {
   isProjectTreeDragData,
@@ -30,6 +31,13 @@ import {
   resolveTreeDrop,
   treeRowOperations,
 } from './project-tree-drop'
+import { useProjectsSiblingOrder } from './project-tree-sort'
+
+/** A tree level's children in display order (the sidebar sort, #186). */
+type SiblingsOf = (parentId: string | undefined) => Project[]
+
+/** Drag-and-drop reorders only in the manual sort (#186). */
+const canReorderTree = () => useUIStore.getState().projectsSort === 'manual'
 
 interface ProjectTreeProps {
   projects: Project[]
@@ -68,6 +76,7 @@ interface SortableItemProps {
   overFolderId: string | null
   insertBeforeId: string | null
   activeId: string | null
+  siblingsOf: SiblingsOf
 }
 
 function SortableItem({
@@ -79,6 +88,7 @@ function SortableItem({
   overFolderId,
   insertBeforeId,
   activeId,
+  siblingsOf,
 }: SortableItemProps) {
   const elementRef = useRef<HTMLDivElement | null>(null)
   const dragHandleRef = useRef<HTMLDivElement | null>(null)
@@ -134,7 +144,11 @@ function SortableItem({
               input,
               element,
               axis: 'vertical',
-              operations: treeRowOperations({ canCombine, openWithChildren }),
+              operations: treeRowOperations({
+                canCombine,
+                openWithChildren,
+                canReorder: canReorderTree(),
+              }),
             }
           )
         },
@@ -189,6 +203,7 @@ function SortableItem({
               overFolderId={overFolderId}
               insertBeforeId={insertBeforeId}
               activeId={activeId}
+              siblingsOf={siblingsOf}
             />
           )}
         </FolderTreeItem>
@@ -225,6 +240,7 @@ interface NestedItemsProps {
   overFolderId: string | null
   insertBeforeId: string | null
   activeId: string | null
+  siblingsOf: SiblingsOf
 }
 
 function NestedItems({
@@ -235,8 +251,9 @@ function NestedItems({
   overFolderId,
   insertBeforeId,
   activeId,
+  siblingsOf,
 }: NestedItemsProps) {
-  const items = getSortedSiblings(projects, parentId)
+  const items = siblingsOf(parentId)
 
   return (
     <>
@@ -251,6 +268,7 @@ function NestedItems({
           overFolderId={overFolderId}
           insertBeforeId={insertBeforeId}
           activeId={activeId}
+          siblingsOf={siblingsOf}
         />
       ))}
     </>
@@ -294,7 +312,8 @@ function RootDropZone({ isOver }: { isOver: boolean }) {
 /**
  * The folders and projects of the Projects panel as one tree. The root lists
  * the folders, then the projects in no folder, each in its saved order: the
- * backend's `move_item` keeps folders first in every level.
+ * backend's `move_item` keeps folders first in every level. A sort other than
+ * manual (#186) orders each level on screen; the saved order is untouched.
  */
 export function ProjectTree({ projects }: ProjectTreeProps) {
   const reorderItems = useReorderItems()
@@ -315,7 +334,12 @@ export function ProjectTree({ projects }: ProjectTreeProps) {
     activeIdRef.current = activeId
   }, [activeId])
 
-  const rootItems = getSortedSiblings(projects, undefined)
+  const orderSiblings = useProjectsSiblingOrder(projects)
+  const siblingsOf = useCallback<SiblingsOf>(
+    parentId => orderSiblings(getSortedSiblings(projects, parentId)),
+    [orderSiblings, projects]
+  )
+  const rootItems = siblingsOf(undefined)
 
   const clearDragState = useCallback(() => {
     setActiveId(null)
@@ -421,6 +445,7 @@ export function ProjectTree({ projects }: ProjectTreeProps) {
           projects,
           useProjectsStore.getState().expandedFolderIds
         ),
+        canReorder: canReorderTree(),
       })
       updateDragTargetState(targetId, instruction, draggingId)
       return true
@@ -602,6 +627,7 @@ export function ProjectTree({ projects }: ProjectTreeProps) {
               overFolderId={overFolderId}
               insertBeforeId={insertBeforeId}
               activeId={activeId}
+              siblingsOf={siblingsOf}
             />
           ))}
         </div>

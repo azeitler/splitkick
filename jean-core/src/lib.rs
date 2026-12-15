@@ -3389,6 +3389,17 @@ pub struct UIState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived_sort: Option<String>,
 
+    /// The Projects sidebar's sort (`manual`, `name`, `last_activity`, #186).
+    /// Absent means manual (drag order). Kept as a string so the frontend
+    /// owns the set of sorts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projects_sort: Option<String>,
+
+    /// Direction of `projects_sort` (`asc`, `desc`). Absent means the
+    /// sort's natural direction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projects_sort_direction: Option<String>,
+
     /// The Reports tab's grouping (`none`, `folder`, `project`). Absent means
     /// by project. Kept as a string so the frontend owns the set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3576,6 +3587,8 @@ impl Default for UIState {
             mobile_active_tab: None,
             sidebar_tab: None,
             archived_sort: None,
+            projects_sort: None,
+            projects_sort_direction: None,
             reports_group: None,
             reports_sort: None,
             github_dashboard_favorite_project_ids: Vec::new(),
@@ -5260,6 +5273,24 @@ mod starred_sessions_tests {
         assert!(old.archived_sort.is_none());
         let rewritten = serde_json::to_string(&old).unwrap();
         assert!(!rewritten.contains("archived_sort"));
+    }
+
+    #[test]
+    fn the_projects_sort_round_trips_and_writes_no_key_by_default() {
+        let by_name = UIState {
+            projects_sort: Some("name".to_string()),
+            projects_sort_direction: Some("desc".to_string()),
+            ..UIState::default()
+        };
+        let json = serde_json::to_string(&by_name).unwrap();
+        let parsed: UIState = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.projects_sort.as_deref(), Some("name"));
+        assert_eq!(parsed.projects_sort_direction.as_deref(), Some("desc"));
+
+        let old: UIState = serde_json::from_str("{}").unwrap();
+        assert!(old.projects_sort.is_none());
+        let rewritten = serde_json::to_string(&old).unwrap();
+        assert!(!rewritten.contains("projects_sort"));
     }
 
     #[test]

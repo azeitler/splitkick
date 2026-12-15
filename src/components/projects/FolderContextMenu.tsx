@@ -1,4 +1,5 @@
-import { ArrowUpToLine, Plus, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowUpToLine, Palette, Plus, Trash2 } from 'lucide-react'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -11,6 +12,7 @@ import { useDeleteFolder, useMoveItem, useProjects } from '@/services/projects'
 import { useProjectsStore } from '@/store/projects-store'
 import { useUIStore } from '@/store/ui-store'
 import { useIsMobile } from '@/hooks/use-mobile'
+import { FolderStyleDialog } from './FolderStyleDialog'
 
 interface FolderContextMenuProps {
   folder: Project
@@ -25,6 +27,7 @@ export function FolderContextMenu({
   const moveItem = useMoveItem()
   const { data: projects = [] } = useProjects()
   const isMobile = useIsMobile()
+  const [styleOpen, setStyleOpen] = useState(false)
   const setAddProjectDialogOpen = useProjectsStore(
     state => state.setAddProjectDialogOpen
   )
@@ -62,6 +65,10 @@ export function FolderContextMenu({
             Move to Root
           </ContextMenuItem>
         )}
+        <ContextMenuItem onClick={() => setStyleOpen(true)}>
+          <Palette className="mr-2 h-4 w-4" />
+          Icon and Color…
+        </ContextMenuItem>
         <ContextMenuSeparator />
         <ContextMenuItem
           variant="destructive"
@@ -75,6 +82,13 @@ export function FolderContextMenu({
           )}
         </ContextMenuItem>
       </ContextMenuContent>
+      {styleOpen && (
+        <FolderStyleDialog
+          folder={folder}
+          open={styleOpen}
+          onOpenChange={setStyleOpen}
+        />
+      )}
     </ContextMenu>
   )
 }

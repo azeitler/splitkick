@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@/test/test-utils'
+import { render, screen, waitFor } from '@/test/test-utils'
 import { useProjectsStore } from '@/store/projects-store'
 import type { Project } from '@/types/projects'
 import { FolderTreeItem } from './FolderTreeItem'
@@ -140,5 +140,39 @@ describe('FolderTreeItem sticky block (#59)', () => {
     const row = renderRow()
 
     expect(row.parentElement).not.toHaveClass('pb-0.5')
+  })
+})
+
+describe('FolderTreeItem icon and color (#186)', () => {
+  beforeEach(() => {
+    useProjectsStore.setState({
+      expandedFolderIds: new Set(),
+      editingFolderId: null,
+    })
+  })
+
+  it('shows the plain folder when unset', () => {
+    renderRow()
+    const glyph = screen.getByTestId('folder-glyph')
+    expect(glyph).not.toHaveAttribute('data-icon')
+    expect(glyph.getAttribute('style')).toBeNull()
+  })
+
+  it('shows the icon in the color when set', async () => {
+    render(
+      <FolderTreeItem
+        folder={{ ...folder, icon: 'rocket', color: '#3B82F6' }}
+        childCount={1}
+      >
+        <div />
+      </FolderTreeItem>
+    )
+    const glyph = screen.getByTestId('folder-glyph')
+    expect(glyph).toHaveAttribute('data-icon', 'rocket')
+    expect(glyph).toHaveStyle({ color: '#3B82F6' })
+    // The lazy Lucide icon replaces the folder glyph.
+    await waitFor(() =>
+      expect(glyph.querySelector('.lucide-rocket')).not.toBeNull()
+    )
   })
 })

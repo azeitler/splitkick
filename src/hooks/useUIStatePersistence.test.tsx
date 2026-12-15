@@ -308,6 +308,50 @@ describe('useUIStatePersistence — terminal restore on web refresh', () => {
     })
   })
 
+  it('restores and persists the Projects sidebar sort (#186)', async () => {
+    mockUseUIState.mockReturnValue({
+      data: buildUiState({ projects_sort: 'last_activity' }),
+      isSuccess: true,
+    })
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    renderHook(() => useUIStatePersistence(), {
+      wrapper: createWrapper(queryClient),
+    })
+
+    await waitFor(() => {
+      expect(useUIStore.getState().uiStateInitialized).toBe(true)
+    })
+    // No stored direction: the sort's natural one, newest first.
+    expect(useUIStore.getState().projectsSort).toBe('last_activity')
+    expect(useUIStore.getState().projectsSortDirection).toBe('desc')
+
+    useUIStore.getState().setProjectsSort('name', 'desc')
+    await waitFor(() => {
+      expect(mockSaveUIState).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projects_sort: 'name',
+          projects_sort_direction: 'desc',
+        })
+      )
+    })
+
+    // Manual, the default, writes no sort.
+    useUIStore.getState().setProjectsSort('manual', 'asc')
+    await waitFor(() => {
+      expect(mockSaveUIState).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          projects_sort: null,
+          projects_sort_direction: null,
+        })
+      )
+    })
+  })
+
   it('restores the expanded pinned rows after a reload', async () => {
     mockUseUIState.mockReturnValue({
       data: buildUiState({ expanded_pinned_project_ids: ['project-1'] }),

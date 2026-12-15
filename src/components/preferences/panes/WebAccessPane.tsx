@@ -3,7 +3,6 @@ import { confirmAction } from '@/components/ui/confirm-dialog'
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Ban,
   Copy,
   Link2,
   Eye,
@@ -39,6 +38,7 @@ import { connectionLink } from '@/lib/remote-connections'
 import { SettingsSection } from '../SettingsSection'
 import { WebAccessDeviceSection } from './WebAccessDeviceSection'
 import { ConnectionQrButton } from './ConnectionQrButton'
+import { InstanceColorSwatches } from './InstanceColorSwatches'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { isLocalBackend } from '@/lib/environment'
 
@@ -435,19 +435,6 @@ const OnePasswordButton: React.FC<{ urls: OnePasswordItemUrl[] }> = ({
   )
 }
 
-/** Instance colors other clients (Splitkick Go) show for this server (#167). */
-export const INSTANCE_COLORS = [
-  { name: 'Orange (Splitkick)', hex: '#FF5A1F' },
-  { name: 'Red', hex: '#EF4444' },
-  { name: 'Amber', hex: '#F59E0B' },
-  { name: 'Green', hex: '#22C55E' },
-  { name: 'Teal', hex: '#14B8A6' },
-  { name: 'Blue', hex: '#3B82F6' },
-  { name: 'Violet', hex: '#8B5CF6' },
-  { name: 'Pink', hex: '#EC4899' },
-  { name: 'Slate', hex: '#64748B' },
-] as const
-
 const INSTANCE_GROUP_MAX_LENGTH = 40
 
 // Lazy: the picker imports every Lucide icon and the Lucide tags.
@@ -491,55 +478,14 @@ const InstanceTextField: React.FC<{
 const InstanceColorField: React.FC<{
   value: string | null
   onSave: (color: string | null) => void
-}> = ({ value, onSave }) => {
-  const selected = value?.toUpperCase() ?? null
-  const options = [
-    { name: 'None', hex: null },
-    ...INSTANCE_COLORS.map(color => ({ name: color.name, hex: color.hex })),
-  ]
-  return (
-    <InlineField
-      label="Color"
-      description="Helps you tell this instance apart in other apps."
-    >
-      <div
-        role="radiogroup"
-        aria-label="Color"
-        className="flex flex-wrap items-center gap-2"
-      >
-        {options.map(option => {
-          const checked = option.hex === selected
-          return (
-            <Tooltip key={option.name}>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={checked}
-                  aria-label={option.name}
-                  onClick={() => {
-                    if (!checked) onSave(option.hex)
-                  }}
-                  className={`flex h-6 w-6 items-center justify-center rounded-full border transition-shadow ${
-                    checked
-                      ? 'ring-2 ring-ring ring-offset-2 ring-offset-background'
-                      : 'hover:ring-2 hover:ring-muted-foreground/40'
-                  } ${option.hex ? 'border-transparent' : 'border-border bg-background text-muted-foreground'}`}
-                  style={
-                    option.hex ? { backgroundColor: option.hex } : undefined
-                  }
-                >
-                  {!option.hex && <Ban className="h-3.5 w-3.5" />}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>{option.name}</TooltipContent>
-            </Tooltip>
-          )
-        })}
-      </div>
-    </InlineField>
-  )
-}
+}> = ({ value, onSave }) => (
+  <InlineField
+    label="Color"
+    description="Helps you tell this instance apart in other apps."
+  >
+    <InstanceColorSwatches value={value} onSave={onSave} />
+  </InlineField>
+)
 
 interface BindHostOption {
   host: string

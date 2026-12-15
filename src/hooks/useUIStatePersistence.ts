@@ -23,6 +23,7 @@ import { peekWebDeviceView, withWebDeviceView } from '@/lib/web-device-view'
 import { isMobileViewport } from '@/hooks/use-mobile'
 import { flushUIState } from '@/lib/ui-state-flush'
 import { registerUIStateSaver } from '@/lib/ui-state-teardown'
+import { defaultProjectsSortDirection } from '@/components/projects/project-tree-sort'
 import type { BrowserTab } from '@/types/browser'
 import type {
   PendingImage,
@@ -31,6 +32,7 @@ import type {
 } from '@/types/chat'
 import {
   isArchivedSort,
+  isProjectsSort,
   isReportsGroup,
   isReportsSort,
   isMobileTab,
@@ -256,6 +258,17 @@ export function useUIStatePersistence() {
     }
     if (isArchivedSort(uiState.archived_sort)) {
       useUIStore.getState().setArchivedSort(uiState.archived_sort)
+    }
+    if (isProjectsSort(uiState.projects_sort)) {
+      const direction = uiState.projects_sort_direction
+      useUIStore
+        .getState()
+        .setProjectsSort(
+          uiState.projects_sort,
+          direction === 'asc' || direction === 'desc'
+            ? direction
+            : defaultProjectsSortDirection(uiState.projects_sort)
+        )
     }
     if (isReportsGroup(uiState.reports_group)) {
       useUIStore.getState().setReportsGroup(uiState.reports_group)
@@ -1094,6 +1107,8 @@ export function useUIStatePersistence() {
     let prevSidebarTab = useUIStore.getState().sidebarTab
     let prevVerticalNavCollapsed = useUIStore.getState().verticalNavCollapsed
     let prevArchivedSort = useUIStore.getState().archivedSort
+    let prevProjectsSort = useUIStore.getState().projectsSort
+    let prevProjectsSortDirection = useUIStore.getState().projectsSortDirection
     let prevReportsGroup = useUIStore.getState().reportsGroup
     let prevReportsSort = useUIStore.getState().reportsSort
     let prevSessionTerminalIds = useUIStore.getState().sessionTerminalIds
@@ -1233,6 +1248,9 @@ export function useUIStatePersistence() {
       const verticalNavCollapsedChanged =
         state.verticalNavCollapsed !== prevVerticalNavCollapsed
       const archivedSortChanged = state.archivedSort !== prevArchivedSort
+      const projectsSortChanged =
+        state.projectsSort !== prevProjectsSort ||
+        state.projectsSortDirection !== prevProjectsSortDirection
       const reportsViewChanged =
         state.reportsGroup !== prevReportsGroup ||
         state.reportsSort !== prevReportsSort
@@ -1255,6 +1273,7 @@ export function useUIStatePersistence() {
         sidebarTabChanged ||
         verticalNavCollapsedChanged ||
         archivedSortChanged ||
+        projectsSortChanged ||
         reportsViewChanged ||
         sessionTerminalIdsChanged ||
         sessionPrimarySurfaceChanged ||
@@ -1271,6 +1290,8 @@ export function useUIStatePersistence() {
         prevSidebarTab = state.sidebarTab
         prevVerticalNavCollapsed = state.verticalNavCollapsed
         prevArchivedSort = state.archivedSort
+        prevProjectsSort = state.projectsSort
+        prevProjectsSortDirection = state.projectsSortDirection
         prevReportsGroup = state.reportsGroup
         prevReportsSort = state.reportsSort
         prevSessionTerminalIds = state.sessionTerminalIds

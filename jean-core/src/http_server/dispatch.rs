@@ -2579,6 +2579,15 @@ pub async fn dispatch_command(
             emit_cache_invalidation(app, &["projects"]);
             to_value(result)
         }
+        "set_folder_style" => {
+            let folder_id: String = field(&args, "folderId", "folder_id")?;
+            let icon: Option<String> = from_field_opt(&args, "icon")?;
+            let color: Option<String> = from_field_opt(&args, "color")?;
+            let result =
+                crate::projects::set_folder_style(app.clone(), folder_id, icon, color).await?;
+            emit_cache_invalidation(app, &["projects"]);
+            to_value(result)
+        }
         "delete_folder" => {
             let folder_id: String = field(&args, "folderId", "folder_id")?;
             crate::projects::delete_folder(app.clone(), folder_id).await?;

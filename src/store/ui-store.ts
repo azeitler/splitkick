@@ -1,4 +1,5 @@
 import type { ConnectionLinkPrefill } from '@/lib/remote-connections'
+import type { SortDirection } from '@/types/projects'
 import { create } from 'zustand'
 import { devtools } from 'zustand/middleware'
 import type {
@@ -6,6 +7,7 @@ import type {
   MobileHomeSegment,
   MobileProjectSegment,
   MobileTab,
+  ProjectsSort,
   ReportsGroup,
   ReportsSort,
   SidebarTab,
@@ -314,6 +316,9 @@ interface UIState {
   verticalNavCollapsed: boolean
   /** The Archived page's sort. Persisted. */
   archivedSort: ArchivedSort
+  /** The Projects sidebar's sort and its direction (#186). Persisted. */
+  projectsSort: ProjectsSort
+  projectsSortDirection: SortDirection
   /** The Reports tab's grouping and sort. Persisted. */
   reportsGroup: ReportsGroup
   reportsSort: ReportsSort
@@ -490,6 +495,7 @@ interface UIState {
   setSidebarTab: (tab: SidebarTab) => void
   setVerticalNavCollapsed: (collapsed: boolean) => void
   setArchivedSort: (sort: ArchivedSort) => void
+  setProjectsSort: (sort: ProjectsSort, direction: SortDirection) => void
   setReportsGroup: (group: ReportsGroup) => void
   setReportsSort: (sort: ReportsSort) => void
   setMobileHomeSegment: (segment: MobileHomeSegment) => void
@@ -628,6 +634,8 @@ export const useUIStore = create<UIState>()(
       sidebarTab: 'projects',
       verticalNavCollapsed: false,
       archivedSort: 'archived',
+      projectsSort: 'manual',
+      projectsSortDirection: 'asc',
       reportsGroup: 'project',
       reportsSort: 'updated',
       mobileHomeSegment: 'sessions',
@@ -1604,6 +1612,17 @@ export const useUIStore = create<UIState>()(
             state.archivedSort === sort ? state : { archivedSort: sort },
           undefined,
           'setArchivedSort'
+        ),
+
+      setProjectsSort: (sort: ProjectsSort, direction: SortDirection) =>
+        set(
+          state =>
+            state.projectsSort === sort &&
+            state.projectsSortDirection === direction
+              ? state
+              : { projectsSort: sort, projectsSortDirection: direction },
+          undefined,
+          'setProjectsSort'
         ),
 
       setReportsGroup: (group: ReportsGroup) =>

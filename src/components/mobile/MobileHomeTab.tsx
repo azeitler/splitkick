@@ -1,7 +1,6 @@
 import { memo, useCallback, useMemo, useState } from 'react'
 import {
   Archive,
-  Folder,
   Loader2,
   MessagesSquare,
   Plus,
@@ -20,6 +19,9 @@ import { useProjectsStore } from '@/store/projects-store'
 import { useUIStore } from '@/store/ui-store'
 import { useCanvasStoreState } from '@/components/chat/hooks/useCanvasStoreState'
 import { ProjectCard } from '@/components/layout/WelcomeProjectGrid'
+import { FolderGlyph } from '@/components/projects/FolderGlyph'
+import { ProjectsSortMenu } from '@/components/projects/ProjectsSortMenu'
+import { useProjectsSiblingOrder } from '@/components/projects/project-tree-sort'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -258,6 +260,8 @@ function HomeSessions({
 function HomeProjects({ projects }: { projects: Project[] }) {
   const { data: appDataDir = '' } = useAppDataDir()
   const [query, setQuery] = useState('')
+  // The sidebar's Projects sort applies here too (#186).
+  const orderSiblings = useProjectsSiblingOrder(projects)
 
   const projectCount = useMemo(
     () =>
@@ -270,7 +274,7 @@ function HomeProjects({ projects }: { projects: Project[] }) {
 
   const groups = useMemo(() => {
     const needle = query.trim().toLowerCase()
-    const all = groupProjectsByFolder(projects)
+    const all = groupProjectsByFolder(projects, orderSiblings)
     if (!needle) return all
     return all
       .map(group => ({
@@ -280,7 +284,7 @@ function HomeProjects({ projects }: { projects: Project[] }) {
         ),
       }))
       .filter(group => group.projects.length > 0)
-  }, [projects, query])
+  }, [orderSiblings, projects, query])
 
   const handleAddProject = useCallback(() => {
     useProjectsStore.getState().setAddProjectDialogOpen(true)
@@ -294,15 +298,20 @@ function HomeProjects({ projects }: { projects: Project[] }) {
 
   return (
     <>
-      {showFilter && (
-        <Input
-          type="search"
-          placeholder="Filter projects..."
-          value={query}
-          onChange={event => setQuery(event.target.value)}
-          className="h-11"
-          aria-label="Filter projects"
-        />
+      {(showFilter || projectCount > 1) && (
+        <div className="flex items-center gap-2">
+          {showFilter && (
+            <Input
+              type="search"
+              placeholder="Filter projects..."
+              value={query}
+              onChange={event => setQuery(event.target.value)}
+              className="h-11 flex-1"
+              aria-label="Filter projects"
+            />
+          )}
+          <ProjectsSortMenu className="ml-auto flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground active:bg-accent" />
+        </div>
       )}
       <div className="flex flex-col gap-5" data-testid="mobile-home-projects">
         {groups.map(group => (
@@ -315,7 +324,13 @@ function HomeProjects({ projects }: { projects: Project[] }) {
                 heading too, or they read as part of the last folder. */}
             {(group.title || groups.length > 1) && (
               <h3 className="flex min-w-0 items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                {group.title && <Folder className="size-3.5 shrink-0" />}
+                {group.folder && (
+                  <FolderGlyph
+                    folder={group.folder}
+                    open={false}
+                    className="size-3.5"
+                  />
+                )}
                 <span className="truncate">
                   {group.title ?? 'Other projects'}
                 </span>

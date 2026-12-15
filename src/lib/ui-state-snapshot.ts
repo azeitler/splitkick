@@ -152,6 +152,8 @@ export function getCurrentUIState(): UIState {
     sidebarTab,
     verticalNavCollapsed,
     archivedSort,
+    projectsSort,
+    projectsSortDirection,
     reportsGroup,
     reportsSort,
   } = useUIStore.getState()
@@ -230,6 +232,10 @@ export function getCurrentUIState(): UIState {
     sidebar_tab: sidebarTab,
     vertical_nav_collapsed: verticalNavCollapsed,
     archived_sort: archivedSort,
+    // Manual is the default: no key, as before the sort existed.
+    projects_sort: projectsSort === 'manual' ? null : projectsSort,
+    projects_sort_direction:
+      projectsSort === 'manual' ? null : projectsSortDirection,
     reports_group: reportsGroup,
     reports_sort: reportsSort,
     left_sidebar_size: leftSidebarSize,

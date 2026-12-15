@@ -70,6 +70,15 @@ export function isArchivedSort(value: unknown): value is ArchivedSort {
   return value === 'archived' || value === 'name' || value === 'project'
 }
 
+/** How the Projects sidebar orders folders and projects (#186). `manual` is
+ *  the drag order. */
+export type ProjectsSort = 'manual' | 'name' | 'last_activity'
+
+/** Narrow a persisted value, which may predate a sort or be hand-edited. */
+export function isProjectsSort(value: unknown): value is ProjectsSort {
+  return value === 'manual' || value === 'name' || value === 'last_activity'
+}
+
 /** How the Reports tab groups its rows: not at all, by the sidebar folder of
  *  the report's project, or by project. */
 export type ReportsGroup = 'none' | 'folder' | 'project'
@@ -189,6 +198,10 @@ export interface UIState {
   sidebar_tab?: SidebarTab | null
   /** The Archived page's sort; absent means last archived */
   archived_sort?: ArchivedSort | null
+  /** The Projects sidebar's sort; absent means manual (drag order) */
+  projects_sort?: ProjectsSort | null
+  /** Direction of `projects_sort`; absent means the sort's natural one */
+  projects_sort_direction?: 'asc' | 'desc' | null
   /** The Reports tab's grouping; absent means by project */
   reports_group?: ReportsGroup | null
   /** The Reports tab's sort; absent means last updated */
@@ -316,6 +329,8 @@ export const defaultUIState: UIState = {
   mobile_active_tab: null,
   sidebar_tab: null,
   archived_sort: null,
+  projects_sort: null,
+  projects_sort_direction: null,
   reports_group: null,
   reports_sort: null,
   left_sidebar_size: 250,

@@ -1,11 +1,11 @@
 import { useCallback, useState, useRef, useEffect } from 'react'
-import { Folder, FolderOpen } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import type { Project } from '@/types/projects'
 import { useProjectsStore } from '@/store/projects-store'
 import { useRenameFolder } from '@/services/projects'
 import { CollapsedCountBadge } from './CollapsedCountBadge'
 import { FolderContextMenu } from './FolderContextMenu'
+import { FolderGlyph } from './FolderGlyph'
 import {
   SIDEBAR_NESTED_CHILD_LIST,
   SIDEBAR_NESTED_ROW_SHAPE,
@@ -176,12 +176,12 @@ export function FolderTreeItem({
               className="flex size-4 shrink-0 items-center justify-center rounded hover:bg-accent-foreground/10"
               onClick={handleChevronClick}
             >
-              {/* The project avatar's size. */}
-              {isExpanded ? (
-                <FolderOpen className="size-4" />
-              ) : (
-                <Folder className="size-4" />
-              )}
+              {/* The project avatar's size; its icon and color if set (#186). */}
+              <FolderGlyph
+                folder={folder}
+                open={isExpanded}
+                className="size-4"
+              />
             </button>
 
             {/* Name (editable) */}

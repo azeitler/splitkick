@@ -762,6 +762,8 @@ fn project_from_pending_auto_yolo(entry: &PendingAutoYolo) -> Project {
         git_detected: false,
         preset: None,
         hidden: false,
+        icon: None,
+        color: None,
     }
 }
 
@@ -1013,6 +1015,8 @@ mod tests {
             git_detected: false,
             preset: None,
             hidden: false,
+            icon: None,
+            color: None,
         }
     }
 

@@ -89,18 +89,26 @@ export function getSortedSiblings(
  * children, so "after the folder" there would draw the line where the first
  * child starts but drop the item after the whole folder: the lower part of
  * the row means "into the folder" instead.
+ *
+ * `canReorder` is false while the tree has a sort other than manual (#186):
+ * the order comes from the sort, so a drag can only move an item into a
+ * folder (or to the root drop zone).
  */
 export function treeRowOperations({
   canCombine,
   openWithChildren,
+  canReorder = true,
 }: {
   canCombine: boolean
   openWithChildren: boolean
+  canReorder?: boolean
 }): Partial<Record<Operation, 'available' | 'not-available'>> {
   return {
-    'reorder-before': 'available',
+    'reorder-before': canReorder ? 'available' : 'not-available',
     'reorder-after':
-      canCombine && openWithChildren ? 'not-available' : 'available',
+      !canReorder || (canCombine && openWithChildren)
+        ? 'not-available'
+        : 'available',
     combine: canCombine ? 'available' : 'not-available',
   }
 }
@@ -113,16 +121,19 @@ export function instructionAtRatio({
   ratio,
   canCombine,
   openWithChildren,
+  canReorder = true,
 }: {
   ratio: number
   canCombine: boolean
   openWithChildren: boolean
+  canReorder?: boolean
 }): Instruction {
-  const at = (operation: Operation): Instruction => ({
+  const at = (operation: Operation, blocked = false): Instruction => ({
     operation,
-    blocked: false,
+    blocked,
     axis: 'vertical',
   })
+  if (!canReorder) return canCombine ? at('combine') : at('combine', true)
   if (!canCombine) return at(ratio < 0.5 ? 'reorder-before' : 'reorder-after')
   if (ratio < 0.25) return at('reorder-before')
   if (ratio > 0.75 && !openWithChildren) return at('reorder-after')

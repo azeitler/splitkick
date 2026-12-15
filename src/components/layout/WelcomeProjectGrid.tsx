@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
-import { ChevronRight, Folder, FolderOpen, Plus } from 'lucide-react'
+import { ChevronRight, Plus } from 'lucide-react'
+import { FolderGlyph } from '@/components/projects/FolderGlyph'
 import { convertFileSrc, convertProjectFileSrc } from '@/lib/transport'
 import { isFolder, type Project } from '@/types/projects'
 import { useAppDataDir } from '@/services/projects'
@@ -197,7 +198,6 @@ function ProjectGroupHeader({
   onToggle?: () => void
 }) {
   const label = group.folder ? group.path.join(' / ') : 'Not in a folder'
-  const FolderIcon = open ? FolderOpen : Folder
   return (
     <button
       type="button"
@@ -215,7 +215,11 @@ function ProjectGroupHeader({
         )}
       />
       {group.folder && (
-        <FolderIcon aria-hidden="true" className="size-3.5 shrink-0" />
+        <FolderGlyph
+          folder={group.folder}
+          open={open}
+          className="size-3.5 shrink-0"
+        />
       )}
       <span className="truncate" title={label}>
         {label}

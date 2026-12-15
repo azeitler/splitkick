@@ -71,6 +71,10 @@ export interface Project {
   parent_id?: string
   /** True if this is a folder (not a real project) */
   is_folder?: boolean
+  /** Folders only: a Lucide icon by kebab-case name, instead of the folder glyph (#186) */
+  icon?: string | null
+  /** Folders only: a `#RRGGBB` color for the folder glyph or icon (#186) */
+  color?: string | null
   /** Path to custom avatar image (relative to app data dir, e.g., "avatars/abc123.png") */
   avatar_path?: string
   /** Auto-detected project icon path (absolute path in project dir) */

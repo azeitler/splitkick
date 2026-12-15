@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/tooltip'
 import { useProjectsStore } from '@/store/projects-store'
 import { isFolder, type Project } from '@/types/projects'
+import { ProjectsSortMenu } from './ProjectsSortMenu'
 
 const ICON_BUTTON =
   'flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-accent-foreground/10 hover:text-foreground'
@@ -31,8 +32,8 @@ interface ProjectsPanelToolbarProps {
 }
 
 /**
- * The actions of the Projects panel, above its tree: expand or collapse every
- * folder and project, and the "+" menu with New project and New folder. The
+ * The actions of the Projects panel, above its tree: the sort (#186), expand
+ * or collapse every folder and project, and the "+" menu with New project and New folder. The
  * tree root itself has no header rows.
  */
 export function ProjectsPanelToolbar({
@@ -75,6 +76,7 @@ export function ProjectsPanelToolbar({
       data-testid="projects-panel-toolbar"
       className="flex h-8 shrink-0 items-center justify-end gap-0.5 px-2"
     >
+      {projects.length > 1 && <ProjectsSortMenu className={ICON_BUTTON} />}
       {projects.length > 0 && (
         <Tooltip>
           <TooltipTrigger asChild>

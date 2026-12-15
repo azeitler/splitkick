@@ -767,6 +767,8 @@ pub async fn add_project(
         git_detected: false,
         preset: None,
         hidden: false,
+        icon: None,
+        color: None,
     };
 
     data.add_project(project.clone());
@@ -833,6 +835,8 @@ pub async fn init_project(
         git_detected: false,
         preset: None,
         hidden: false,
+        icon: None,
+        color: None,
     };
 
     data.add_project(project.clone());
@@ -895,6 +899,8 @@ pub async fn clone_project(
         git_detected: false,
         preset: None,
         hidden: false,
+        icon: None,
+        color: None,
     };
 
     data.add_project(project.clone());
@@ -13089,6 +13095,8 @@ pub async fn create_folder(
         git_detected: false,
         preset: None,
         hidden: false,
+        icon: None,
+        color: None,
     };
 
     data.add_project(folder.clone());
@@ -13138,6 +13146,62 @@ pub async fn rename_folder(
     save_projects_data(&app, &data)?;
 
     log::trace!("Successfully renamed folder to: {name}");
+    Ok(updated)
+}
+
+/// A folder's icon and color after validation: empty clears, an icon is a
+/// kebab-case Lucide name, a color is `#RRGGBB` (stored upper-case).
+pub fn normalize_folder_style(
+    icon: Option<String>,
+    color: Option<String>,
+) -> Result<(Option<String>, Option<String>), String> {
+    let icon = icon.map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let color = color
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty());
+    if let Some(name) = &icon {
+        let valid = name.len() <= 64
+            && name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        if !valid {
+            return Err(format!("Invalid icon name: {name}"));
+        }
+    }
+    let color = match color {
+        Some(hex) => {
+            let valid = hex.len() == 7
+                && hex.starts_with('#')
+                && hex[1..].chars().all(|c| c.is_ascii_hexdigit());
+            if !valid {
+                return Err(format!("Invalid color: {hex}"));
+            }
+            Some(hex.to_ascii_uppercase())
+        }
+        None => None,
+    };
+    Ok((icon, color))
+}
+
+/// Set a folder's icon and color (#186). `None` clears each.
+pub async fn set_folder_style(
+    app: AppHandle,
+    folder_id: String,
+    icon: Option<String>,
+    color: Option<String>,
+) -> Result<Project, String> {
+    let (icon, color) = normalize_folder_style(icon, color)?;
+    let mut data = load_projects_data(&app)?;
+    let folder = data
+        .find_project_mut(&folder_id)
+        .ok_or_else(|| format!("Folder not found: {folder_id}"))?;
+    if !folder.is_folder {
+        return Err("Cannot style: not a folder".to_string());
+    }
+    folder.icon = icon;
+    folder.color = color;
+    let updated = folder.clone();
+    save_projects_data(&app, &data)?;
     Ok(updated)
 }
 
@@ -15873,6 +15937,8 @@ mod tests {
             git_detected: false,
             preset: None,
             hidden: false,
+            icon: None,
+            color: None,
         };
 
         attach_default_avatar(&mut project);
@@ -16547,5 +16613,75 @@ mod worktrees_by_project_tests {
             by_project["p1"].len(),
             list_worktrees(app, "p1".into()).await.unwrap().len()
         );
+    }
+}
+
+#[cfg(test)]
+mod folder_style_tests {
+    //! Folder icon and color (#186).
+    use super::*;
+
+    fn block_on<F: std::future::Future>(future: F) -> F::Output {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(future)
+    }
+
+    #[test]
+    fn normalize_trims_clears_and_validates() {
+        assert_eq!(
+            normalize_folder_style(Some(" building-2 ".into()), Some("#3b82f6".into())),
+            Ok((Some("building-2".into()), Some("#3B82F6".into())))
+        );
+        assert_eq!(
+            normalize_folder_style(Some("".into()), Some("  ".into())),
+            Ok((None, None))
+        );
+        assert!(normalize_folder_style(Some("Bad Icon".into()), None).is_err());
+        assert!(normalize_folder_style(None, Some("blue".into())).is_err());
+        assert!(normalize_folder_style(None, Some("#12345".into())).is_err());
+    }
+
+    #[test]
+    fn sets_and_clears_a_folders_style_and_refuses_projects() {
+        let temp = tempfile::tempdir().unwrap();
+        let app = AppHandle::new(temp.path().join("data"), temp.path().join("res")).unwrap();
+        let folder = block_on(create_folder(app.clone(), "Clients".into(), None)).unwrap();
+
+        let styled = block_on(set_folder_style(
+            app.clone(),
+            folder.id.clone(),
+            Some("rocket".into()),
+            Some("#22c55e".into()),
+        ))
+        .unwrap();
+        assert_eq!(styled.icon.as_deref(), Some("rocket"));
+        assert_eq!(styled.color.as_deref(), Some("#22C55E"));
+        let stored = load_projects_data(&app).unwrap();
+        let stored = stored.find_project(&folder.id).unwrap();
+        assert_eq!(stored.icon.as_deref(), Some("rocket"));
+        assert_eq!(stored.color.as_deref(), Some("#22C55E"));
+
+        let cleared =
+            block_on(set_folder_style(app.clone(), folder.id.clone(), None, None)).unwrap();
+        assert!(cleared.icon.is_none() && cleared.color.is_none());
+
+        let mut data = load_projects_data(&app).unwrap();
+        data.projects.push(Project {
+            id: "p1".into(),
+            is_folder: false,
+            ..cleared
+        });
+        save_projects_data(&app, &data).unwrap();
+        let error = block_on(set_folder_style(
+            app,
+            "p1".into(),
+            Some("rocket".into()),
+            None,
+        ))
+        .unwrap_err();
+        assert!(error.contains("not a folder"), "{error}");
     }
 }

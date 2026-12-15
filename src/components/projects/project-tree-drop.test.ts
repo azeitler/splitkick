@@ -162,3 +162,33 @@ describe('instructionAtRatio', () => {
     )
   })
 })
+
+describe('a sorted tree (#186)', () => {
+  it('offers only "into the folder" while a sort other than manual is on', () => {
+    expect(
+      treeRowOperations({
+        canCombine: true,
+        openWithChildren: false,
+        canReorder: false,
+      })
+    ).toEqual({
+      'reorder-before': 'not-available',
+      'reorder-after': 'not-available',
+      combine: 'available',
+    })
+    const intoFolder = { canCombine: true, openWithChildren: false }
+    for (const ratio of [0.05, 0.5, 0.95]) {
+      expect(
+        instructionAtRatio({ ratio, ...intoFolder, canReorder: false })
+      ).toMatchObject({ operation: 'combine', blocked: false })
+    }
+    // A project row takes no drop: the result does nothing.
+    const onProject = instructionAtRatio({
+      ratio: 0.2,
+      canCombine: false,
+      openWithChildren: false,
+      canReorder: false,
+    })
+    expect(onProject.blocked).toBe(true)
+  })
+})

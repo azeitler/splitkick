@@ -199,6 +199,14 @@ pub struct Project {
     /// and MCP `list_projects`. See `docs/developer/agents.md`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Folders only: a Lucide icon by kebab-case name (e.g. `building-2`),
+    /// shown instead of the folder glyph (#186). None = the folder glyph.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    /// Folders only: a `#RRGGBB` color for the folder glyph or icon (#186).
+    /// None = the default text color.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 
 /// What a project is for. Non-coding projects (notes, docs, plain folders)
@@ -856,6 +864,30 @@ mod tests {
 
         assert_eq!(value["pr_context"]["number"], 396);
         assert_eq!(value["pr_context"]["headRefName"], "main");
+    }
+
+    #[test]
+    fn folder_icon_and_color_round_trip_and_are_absent_by_default() {
+        let old: Project = serde_json::from_value(serde_json::json!({
+            "id": "f1", "name": "Clients", "path": "", "default_branch": "",
+            "added_at": 1, "is_folder": true
+        }))
+        .unwrap();
+        assert!(old.icon.is_none());
+        assert!(old.color.is_none());
+        let json = serde_json::to_string(&old).unwrap();
+        assert!(!json.contains("\"icon\""));
+        assert!(!json.contains("\"color\""));
+
+        let styled = Project {
+            icon: Some("building-2".to_string()),
+            color: Some("#3B82F6".to_string()),
+            ..old
+        };
+        let parsed: Project =
+            serde_json::from_str(&serde_json::to_string(&styled).unwrap()).unwrap();
+        assert_eq!(parsed.icon.as_deref(), Some("building-2"));
+        assert_eq!(parsed.color.as_deref(), Some("#3B82F6"));
     }
 }
 

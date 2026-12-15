@@ -3391,6 +3391,47 @@ export function useRenameFolder() {
 }
 
 /**
+ * Hook to set a folder's icon and color (#186). `null` clears each.
+ */
+export function useSetFolderStyle() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: async ({
+      folderId,
+      icon,
+      color,
+    }: {
+      folderId: string
+      icon: string | null
+      color: string | null
+    }): Promise<Project> => {
+      if (!hasBackendTransport()) {
+        throw new Error(NO_BACKEND_ERROR)
+      }
+      return invoke<Project>('set_folder_style', { folderId, icon, color })
+    },
+    onSuccess: folder => {
+      // Show the new look at once; the refetch below confirms it.
+      queryClient.setQueryData<Project[]>(projectsQueryKeys.list(), old =>
+        old?.map(p => (p.id === folder.id ? folder : p))
+      )
+      queryClient.invalidateQueries({ queryKey: projectsQueryKeys.list() })
+    },
+    onError: error => {
+      const message =
+        error instanceof Error
+          ? error.message
+          : typeof error === 'string'
+            ? error
+            : 'Unknown error occurred'
+      logger.error('Failed to set folder style', { error })
+      toast.error('Failed to change the folder', { description: message })
+    },
+  })
+}
+
+/**
  * Hook to delete an empty folder
  */
 export function useDeleteFolder() {

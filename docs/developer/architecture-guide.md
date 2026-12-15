@@ -322,6 +322,8 @@ The Projects tab scrolls one folder and project tree with a sticky stack (#45). 
 - **Stuck state needs script.** WebKit has no scroll-state container queries. `useSidebarStickyStack` marks stuck elements (`data-sidebar-stuck`) and the lowest one (`data-sidebar-stack-bottom`, draws the hairline). Collapsing a stuck row calls `keepStuckRowInSlot` (`sidebar-sticky.ts`).
 - **Reveal and focus** land below the stack through `scroll-margin-top` on session rows (App.css).
 - **A folder is a drop target on its row only** (`ProjectTree`, `project-tree-drop.ts`). Its wrapper also holds the child rows; as a target it made a drag of the first child read as "before / into the folder" and moved the child (to the end of the folder or out of it). Below an open folder's row, "after the folder" is not offered: the lower part of the row means "into the folder".
+- **The sort is display-only** (#186). `ProjectsSortMenu` sets `projectsSort` / `projectsSortDirection` in the UI store (persisted as `projects_sort`, `projects_sort_direction`; manual writes no key). `useProjectsSiblingOrder` (`project-tree-sort.ts`) orders each level for the tree and the phone's Home project list; folders stay first, a folder's last activity is its newest child's. The saved `order` never changes, so a drag in a sorted tree can only move an item into a folder or to the root (`canReorder` in `project-tree-drop.ts`).
+- **Folder icon and color** are `Project.icon` / `Project.color` (folders only), set with `set_folder_style` from the folder context menu (`FolderStyleDialog`, reusing `InstanceColorSwatches` and `InstanceIconPicker`). `FolderGlyph` draws them and lazy-loads the Lucide icon module.
 
 ### Canvas View
 

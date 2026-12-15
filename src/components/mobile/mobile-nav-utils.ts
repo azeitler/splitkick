@@ -67,6 +67,8 @@ export interface ProjectGroup {
   id: string
   /** The folder path, e.g. `Clients / Acme`; null for projects at the root. */
   title: string | null
+  /** The folder the projects sit in (its icon and color, #186); null at the root. */
+  folder: Project | null
   projects: Project[]
 }
 
@@ -80,11 +82,12 @@ export interface ProjectGroup {
  *
  * Same order as the sidebar tree (`ProjectTree`): folders first, nested
  * folders right after their parent, then the projects at the root; each list
- * by its `order`. Folders with no projects are dropped: on a phone they are a
- * heading over nothing.
+ * by its `order`, or by `orderSiblings` (the Projects sort, #186). Folders
+ * with no projects are dropped: on a phone they are a heading over nothing.
  */
 export function groupProjectsByFolder(
-  entries: readonly Project[]
+  entries: readonly Project[],
+  orderSiblings?: (siblings: readonly Project[]) => Project[]
 ): ProjectGroup[] {
   const byId = new Map(entries.map(entry => [entry.id, entry]))
   const byOrder = (a: Project, b: Project) => (a.order ?? 0) - (b.order ?? 0)
@@ -99,7 +102,10 @@ export function groupProjectsByFolder(
     if (list) list.push(entry)
     else children.set(key, [entry])
   }
-  for (const list of children.values()) list.sort(byOrder)
+  for (const [key, list] of children) {
+    list.sort(byOrder)
+    if (orderSiblings) children.set(key, orderSiblings(list))
+  }
 
   const groups: ProjectGroup[] = []
   const visited = new Set<string>()
@@ -108,7 +114,9 @@ export function groupProjectsByFolder(
     visited.add(folder.id)
     const kids = children.get(folder.id) ?? []
     const projects = kids.filter(kid => !isFolder(kid))
-    if (projects.length > 0) groups.push({ id: folder.id, title, projects })
+    if (projects.length > 0) {
+      groups.push({ id: folder.id, title, folder, projects })
+    }
     for (const sub of kids.filter(isFolder)) {
       visit(sub, `${title} / ${sub.name}`)
     }
@@ -126,13 +134,18 @@ export function groupProjectsByFolder(
     const projects = kids.filter(kid => !isFolder(kid))
     const folder = byId.get(folderId)
     if (projects.length > 0 && folder) {
-      groups.push({ id: folderId, title: folder.name, projects })
+      groups.push({ id: folderId, title: folder.name, folder, projects })
     }
   }
 
   const rootProjects = rootEntries.filter(entry => !isFolder(entry))
   if (rootProjects.length > 0) {
-    groups.push({ id: 'root', title: null, projects: rootProjects })
+    groups.push({
+      id: 'root',
+      title: null,
+      folder: null,
+      projects: rootProjects,
+    })
   }
   return groups
 }

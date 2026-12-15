@@ -98,10 +98,27 @@ describe('groupProjectsByFolder', () => {
       {
         id: 'work',
         title: 'work',
+        folder: project('work', { is_folder: true }),
         projects: [project('acme', { parent_id: 'work' })],
       },
-      { id: 'root', title: null, projects: [project('jean')] },
+      { id: 'root', title: null, folder: null, projects: [project('jean')] },
     ])
+  })
+
+  it('orders each level with the Projects sort when given (#186)', () => {
+    const entries = [
+      project('tools', { is_folder: true, order: 0 }),
+      project('clients', { is_folder: true, order: 1 }),
+      project('b-site', { parent_id: 'clients', order: 0 }),
+      project('a-site', { parent_id: 'clients', order: 1 }),
+      project('cli', { parent_id: 'tools' }),
+    ]
+    const byName = (list: readonly Project[]) =>
+      [...list].sort((a, b) => a.name.localeCompare(b.name))
+    const groups = groupProjectsByFolder(entries, byName)
+
+    expect(groups.map(group => group.title)).toEqual(['clients', 'tools'])
+    expect(groups[0]?.projects.map(p => p.id)).toEqual(['a-site', 'b-site'])
   })
 
   it('orders folders and projects by their order, not list position', () => {
