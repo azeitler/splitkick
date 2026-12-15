@@ -7,7 +7,26 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.7.2] - 2026-12-15
+
+Built on Jean 0.1.73.
+
+### Added
+
+- **Sort the Projects sidebar.** A sort button in the Projects toolbar sorts
+  the tree by manual order (the default), name or last activity, in both
+  directions. The choice is kept. Phones get the same sort in Home → Projects.
+  (#186)
+
+- **Icon and color for folders.** "Icon and Color…" in the folder menu gives a
+  folder an icon and a color, with the same picker as servers. A folder without
+  them looks as before. (#186)
+
 ### Fixed
+
+- **Session menu on phones.** The phone session header has a "…" button that
+  opens the session menu (fork, move, rename, labels, pin, archive), with rows
+  sized for touch.
 
 - **A click on a server keeps the sidebar.** When a project or session was
   open, a click on a server in the Servers tab hid the sidebar and marked Home
@@ -4285,7 +4304,8 @@ Built on Jean 0.1.73.
     status now wins over a waiting status. It still does not hide a run that is
     in flight, scheduled, or crashed.
 
-[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.1...HEAD
+[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.2...HEAD
+[1.7.2]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.1...splitkick-v1.7.2
 [1.7.1]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.0...splitkick-v1.7.1
 [1.7.0]: https://github.com/azeitler/splitkick/compare/splitkick-v1.6.6...splitkick-v1.7.0
 [1.6.6]: https://github.com/azeitler/splitkick/compare/splitkick-v1.6.5...splitkick-v1.6.6
