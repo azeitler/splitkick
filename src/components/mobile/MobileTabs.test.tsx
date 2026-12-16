@@ -319,7 +319,81 @@ describe('MobileTabShell', () => {
 
   describe('History', () => {
     beforeEach(() => {
-      useUIStore.setState({ mobileActiveTab: 'history' })
+      useUIStore.setState({
+        mobileActiveTab: 'history',
+        recentStateFilter: 'open',
+      })
+    })
+
+    const historyNames = () =>
+      within(screen.getByTestId('mobile-history-sessions'))
+        .getAllByRole('button')
+        .map(button => button.textContent ?? '')
+
+    function withStatefulHistory() {
+      withSessions([
+        session('running', { last_message_at: 400, last_opened_at: 1 }),
+        session('finished', {
+          last_message_at: 300,
+          last_opened_at: 1,
+          status_override: 'completed',
+        }),
+        session('to-review', {
+          last_message_at: 200,
+          last_opened_at: 1,
+          status_override: 'review',
+        }),
+        session('dropped', {
+          last_message_at: 100,
+          last_opened_at: 1,
+          last_run_status: 'cancelled',
+        }),
+      ])
+    }
+
+    it('hides done sessions by default, keeping activity order', () => {
+      withStatefulHistory()
+      renderShell()
+
+      const names = historyNames()
+      expect(names).toHaveLength(2)
+      expect(names[0]).toContain('running')
+      expect(names[1]).toContain('to-review')
+      expect(screen.getByTestId('session-state-filter-open')).toHaveTextContent(
+        'Open2'
+      )
+      expect(
+        screen.getByTestId('session-state-filter-hidden')
+      ).toHaveTextContent('2 done sessions hidden · Show')
+    })
+
+    it('shares the stored filter with the sidebar Recent tab', async () => {
+      withStatefulHistory()
+      useUIStore.setState({ recentStateFilter: 'needs_me' })
+      const user = userEvent.setup()
+      renderShell()
+
+      expect(historyNames()).toHaveLength(1)
+      expect(historyNames()[0]).toContain('to-review')
+
+      await user.click(screen.getByTestId('session-state-filter-all'))
+      expect(useUIStore.getState().recentStateFilter).toBe('all')
+      expect(historyNames()).toHaveLength(4)
+    })
+
+    it('says why the list is empty when the filter hides every session', async () => {
+      withSessions([
+        session('finished', {
+          last_opened_at: 1,
+          status_override: 'completed',
+        }),
+      ])
+      const user = userEvent.setup()
+      renderShell()
+
+      expect(screen.getByText('No open sessions')).toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Show' }))
+      expect(historyNames()).toHaveLength(1)
     })
 
     it('lists opened sessions, newest activity first', () => {

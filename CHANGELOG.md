@@ -7,6 +7,12 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- **Filter the Recent tab by state.** A switch on top of the sidebar Recent
+  tab and the phone History tab shows All, Open (the default, without done
+  sessions) or Needs me, each with a count; the choice is kept after a restart.
+
 ### Fixed
 
 - **HTML previews in remote windows.** A fenced `html` block in a window of

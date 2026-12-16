@@ -36,6 +36,7 @@ import {
   isReportsGroup,
   isReportsSort,
   isMobileTab,
+  isSessionStateFilter,
   isSidebarTab,
   type UIState,
 } from '@/types/ui-state'
@@ -258,6 +259,9 @@ export function useUIStatePersistence() {
     }
     if (isArchivedSort(uiState.archived_sort)) {
       useUIStore.getState().setArchivedSort(uiState.archived_sort)
+    }
+    if (isSessionStateFilter(uiState.recent_state_filter)) {
+      useUIStore.getState().setRecentStateFilter(uiState.recent_state_filter)
     }
     if (isProjectsSort(uiState.projects_sort)) {
       const direction = uiState.projects_sort_direction
@@ -1107,6 +1111,7 @@ export function useUIStatePersistence() {
     let prevSidebarTab = useUIStore.getState().sidebarTab
     let prevVerticalNavCollapsed = useUIStore.getState().verticalNavCollapsed
     let prevArchivedSort = useUIStore.getState().archivedSort
+    let prevRecentStateFilter = useUIStore.getState().recentStateFilter
     let prevProjectsSort = useUIStore.getState().projectsSort
     let prevProjectsSortDirection = useUIStore.getState().projectsSortDirection
     let prevReportsGroup = useUIStore.getState().reportsGroup
@@ -1248,6 +1253,8 @@ export function useUIStatePersistence() {
       const verticalNavCollapsedChanged =
         state.verticalNavCollapsed !== prevVerticalNavCollapsed
       const archivedSortChanged = state.archivedSort !== prevArchivedSort
+      const recentStateFilterChanged =
+        state.recentStateFilter !== prevRecentStateFilter
       const projectsSortChanged =
         state.projectsSort !== prevProjectsSort ||
         state.projectsSortDirection !== prevProjectsSortDirection
@@ -1273,6 +1280,7 @@ export function useUIStatePersistence() {
         sidebarTabChanged ||
         verticalNavCollapsedChanged ||
         archivedSortChanged ||
+        recentStateFilterChanged ||
         projectsSortChanged ||
         reportsViewChanged ||
         sessionTerminalIdsChanged ||
@@ -1290,6 +1298,7 @@ export function useUIStatePersistence() {
         prevSidebarTab = state.sidebarTab
         prevVerticalNavCollapsed = state.verticalNavCollapsed
         prevArchivedSort = state.archivedSort
+        prevRecentStateFilter = state.recentStateFilter
         prevProjectsSort = state.projectsSort
         prevProjectsSortDirection = state.projectsSortDirection
         prevReportsGroup = state.reportsGroup

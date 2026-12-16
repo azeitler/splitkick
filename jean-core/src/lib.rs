@@ -3390,6 +3390,12 @@ pub struct UIState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archived_sort: Option<String>,
 
+    /// The sidebar Recent tab's and phone History's state filter (`all`,
+    /// `open`, `needs_me`). Absent means open. Kept as a string so the
+    /// frontend owns the set of filters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recent_state_filter: Option<String>,
+
     /// The Projects sidebar's sort (`manual`, `name`, `last_activity`, #186).
     /// Absent means manual (drag order). Kept as a string so the frontend
     /// owns the set of sorts.
@@ -3588,6 +3594,7 @@ impl Default for UIState {
             mobile_active_tab: None,
             sidebar_tab: None,
             archived_sort: None,
+            recent_state_filter: None,
             projects_sort: None,
             projects_sort_direction: None,
             reports_group: None,
@@ -5274,6 +5281,23 @@ mod starred_sessions_tests {
         assert!(old.archived_sort.is_none());
         let rewritten = serde_json::to_string(&old).unwrap();
         assert!(!rewritten.contains("archived_sort"));
+    }
+
+    #[test]
+    fn the_recent_state_filter_round_trips_and_writes_no_key_by_default() {
+        let needs_me = UIState {
+            recent_state_filter: Some("needs_me".to_string()),
+            ..UIState::default()
+        };
+        let json = serde_json::to_string(&needs_me).unwrap();
+        assert!(json.contains(r#""recent_state_filter":"needs_me""#));
+        let parsed: UIState = serde_json::from_str(&json).unwrap();
+        assert_eq!(parsed.recent_state_filter.as_deref(), Some("needs_me"));
+
+        let old: UIState = serde_json::from_str("{}").unwrap();
+        assert!(old.recent_state_filter.is_none());
+        let rewritten = serde_json::to_string(&old).unwrap();
+        assert!(!rewritten.contains("recent_state_filter"));
     }
 
     #[test]

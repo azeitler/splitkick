@@ -16,6 +16,11 @@ import { useAllSessions } from '@/services/chat'
 import { usePreferences } from '@/services/preferences'
 import { useUIStore } from '@/store/ui-store'
 import { useSidebarActiveSessionId } from './useSidebarActiveSessionId'
+import { emptyFilterText, filterByState } from './session-state-filter'
+import {
+  HiddenSessionsNote,
+  SessionStateFilterSwitch,
+} from './SessionStateFilterSwitch'
 
 /**
  * The list is a jump list, not an archive; older sessions live in the tree.
@@ -25,7 +30,9 @@ export const SIDEBAR_RECENT_LIMIT = 30
 
 /**
  * The sidebar's Recent tab: the latest sessions of every project, newest
- * first, under Today / Yesterday / Earlier headings.
+ * first, under Today / Yesterday / Earlier headings. A switch on top filters
+ * by state (All · Open · Needs me); the limit applies after the filter, so the
+ * list stays full.
  *
  * Rows resolve against the all-sessions cache the Home view, the Starred
  * section and the command palette already share, so the tab adds no backend
@@ -41,9 +48,16 @@ export function SidebarRecentSessions() {
   // The open session: the active one of the selected workspace, as in the tree.
   const activeSessionId = useSidebarActiveSessionId()
 
-  const groups = useMemo(() => {
-    const rows = flattenAllSessions(data?.entries ?? []).slice(0, limit)
-    return groupSessionsByDay(rows).map(group => ({
+  const filter = useUIStore(state => state.recentStateFilter)
+
+  const { groups, counts } = useMemo(() => {
+    // Filter by the status the row shows (manual override included).
+    const { visible, counts } = filterByState(
+      flattenAllSessions(data?.entries ?? []),
+      row => computeSessionCardData(row.session, storeState).status,
+      filter
+    )
+    const groups = groupSessionsByDay(visible.slice(0, limit)).map(group => ({
       label: group.label,
       shortcuts: group.rows.map(
         (row): SessionShortcut => ({
@@ -58,7 +72,8 @@ export function SidebarRecentSessions() {
         })
       ),
     }))
-  }, [data?.entries, limit, storeState])
+    return { groups, counts }
+  }, [data?.entries, limit, storeState, filter])
 
   const handleOpen = useCallback(
     (shortcut: SessionShortcut) => {
@@ -98,7 +113,7 @@ export function SidebarRecentSessions() {
     )
   }
 
-  if (groups.length === 0) {
+  if (counts.all === 0) {
     return (
       <div className="flex items-center justify-center px-2 py-4">
         <span className="truncate text-sm text-muted-foreground/50">
@@ -109,23 +124,39 @@ export function SidebarRecentSessions() {
   }
 
   return (
-    <div data-testid="sidebar-recent-sessions">
-      {groups.map(group => (
-        <section key={group.label} aria-label={group.label}>
-          <h3 className="px-3 pb-0.5 pt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground/60">
-            {group.label}
-          </h3>
-          <SessionShortcutRows
-            shortcuts={group.shortcuts}
-            variant="sidebar"
-            layout="stacked"
-            sidebarRowClassName="py-1.5 pl-2 pr-1"
-            sidebarNested={false}
-            activeSessionId={activeSessionId}
-            onOpen={handleOpen}
-          />
-        </section>
-      ))}
+    <div>
+      <SessionStateFilterSwitch value={filter} counts={counts} size="sidebar" />
+      {groups.length === 0 ? (
+        <div className="flex items-center justify-center px-2 py-4">
+          <span className="truncate text-sm text-muted-foreground/50">
+            {emptyFilterText(filter)}
+          </span>
+        </div>
+      ) : (
+        <div data-testid="sidebar-recent-sessions">
+          {groups.map(group => (
+            <section key={group.label} aria-label={group.label}>
+              <h3 className="px-3 pb-0.5 pt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground/60">
+                {group.label}
+              </h3>
+              <SessionShortcutRows
+                shortcuts={group.shortcuts}
+                variant="sidebar"
+                layout="stacked"
+                sidebarRowClassName="py-1.5 pl-2 pr-1"
+                sidebarNested={false}
+                activeSessionId={activeSessionId}
+                onOpen={handleOpen}
+              />
+            </section>
+          ))}
+        </div>
+      )}
+      <HiddenSessionsNote
+        filter={filter}
+        hidden={counts.all - counts[filter]}
+        className="truncate px-3 pt-2 pb-3 text-[11px]"
+      />
     </div>
   )
 }

@@ -70,6 +70,17 @@ export function isArchivedSort(value: unknown): value is ArchivedSort {
   return value === 'archived' || value === 'name' || value === 'project'
 }
 
+/** Which sessions the sidebar Recent tab and the phone History tab show:
+ *  every one, the ones not done, or the ones that wait for the user. */
+export type SessionStateFilter = 'all' | 'open' | 'needs_me'
+
+/** Narrow a persisted value, which may predate a filter or be hand-edited. */
+export function isSessionStateFilter(
+  value: unknown
+): value is SessionStateFilter {
+  return value === 'all' || value === 'open' || value === 'needs_me'
+}
+
 /** How the Projects sidebar orders folders and projects (#186). `manual` is
  *  the drag order. */
 export type ProjectsSort = 'manual' | 'name' | 'last_activity'
@@ -198,6 +209,8 @@ export interface UIState {
   sidebar_tab?: SidebarTab | null
   /** The Archived page's sort; absent means last archived */
   archived_sort?: ArchivedSort | null
+  /** The Recent / History state filter; absent means Open */
+  recent_state_filter?: SessionStateFilter | null
   /** The Projects sidebar's sort; absent means manual (drag order) */
   projects_sort?: ProjectsSort | null
   /** Direction of `projects_sort`; absent means the sort's natural one */
@@ -329,6 +342,7 @@ export const defaultUIState: UIState = {
   mobile_active_tab: null,
   sidebar_tab: null,
   archived_sort: null,
+  recent_state_filter: null,
   projects_sort: null,
   projects_sort_direction: null,
   reports_group: null,

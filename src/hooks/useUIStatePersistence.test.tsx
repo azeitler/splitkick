@@ -352,6 +352,65 @@ describe('useUIStatePersistence — terminal restore on web refresh', () => {
     })
   })
 
+  it('restores and persists the Recent state filter', async () => {
+    mockUseUIState.mockReturnValue({
+      data: buildUiState({ recent_state_filter: 'needs_me' }),
+      isSuccess: true,
+    })
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    renderHook(() => useUIStatePersistence(), {
+      wrapper: createWrapper(queryClient),
+    })
+
+    await waitFor(() => {
+      expect(useUIStore.getState().uiStateInitialized).toBe(true)
+    })
+    expect(useUIStore.getState().recentStateFilter).toBe('needs_me')
+
+    useUIStore.getState().setRecentStateFilter('all')
+    await waitFor(() => {
+      expect(mockSaveUIState).toHaveBeenCalledWith(
+        expect.objectContaining({ recent_state_filter: 'all' })
+      )
+    })
+
+    // Open, the default, writes no key.
+    useUIStore.getState().setRecentStateFilter('open')
+    await waitFor(() => {
+      expect(mockSaveUIState).toHaveBeenLastCalledWith(
+        expect.objectContaining({ recent_state_filter: null })
+      )
+    })
+  })
+
+  it('ignores an unknown stored Recent state filter', async () => {
+    mockUseUIState.mockReturnValue({
+      data: buildUiState({
+        recent_state_filter: 'bogus' as unknown as 'all',
+      }),
+      isSuccess: true,
+    })
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    renderHook(() => useUIStatePersistence(), {
+      wrapper: createWrapper(queryClient),
+    })
+
+    await waitFor(() => {
+      expect(useUIStore.getState().uiStateInitialized).toBe(true)
+    })
+    expect(useUIStore.getState().recentStateFilter).toBe('open')
+  })
+
   it('restores the expanded pinned rows after a reload', async () => {
     mockUseUIState.mockReturnValue({
       data: buildUiState({ expanded_pinned_project_ids: ['project-1'] }),

@@ -9,6 +9,7 @@ import type {
   ProjectsSort,
   ReportsGroup,
   ReportsSort,
+  SessionStateFilter,
   SidebarTab,
 } from '@/types/ui-state'
 import type { CliType } from '@/lib/cli-update'
@@ -312,6 +313,8 @@ interface UIState {
   verticalNavCollapsed: boolean
   /** The Archived page's sort. Persisted. */
   archivedSort: ArchivedSort
+  /** The Recent tab's and phone History's state filter. Persisted. */
+  recentStateFilter: SessionStateFilter
   /** The Projects sidebar's sort and its direction (#186). Persisted. */
   projectsSort: ProjectsSort
   projectsSortDirection: SortDirection
@@ -490,6 +493,7 @@ interface UIState {
   setSidebarTab: (tab: SidebarTab) => void
   setVerticalNavCollapsed: (collapsed: boolean) => void
   setArchivedSort: (sort: ArchivedSort) => void
+  setRecentStateFilter: (filter: SessionStateFilter) => void
   setProjectsSort: (sort: ProjectsSort, direction: SortDirection) => void
   setReportsGroup: (group: ReportsGroup) => void
   setReportsSort: (sort: ReportsSort) => void
@@ -628,6 +632,7 @@ export const useUIStore = create<UIState>()(
       sidebarTab: 'projects',
       verticalNavCollapsed: false,
       archivedSort: 'archived',
+      recentStateFilter: 'open',
       projectsSort: 'manual',
       projectsSortDirection: 'asc',
       reportsGroup: 'project',
@@ -1603,6 +1608,16 @@ export const useUIStore = create<UIState>()(
             state.archivedSort === sort ? state : { archivedSort: sort },
           undefined,
           'setArchivedSort'
+        ),
+
+      setRecentStateFilter: (filter: SessionStateFilter) =>
+        set(
+          state =>
+            state.recentStateFilter === filter
+              ? state
+              : { recentStateFilter: filter },
+          undefined,
+          'setRecentStateFilter'
         ),
 
       setProjectsSort: (sort: ProjectsSort, direction: SortDirection) =>

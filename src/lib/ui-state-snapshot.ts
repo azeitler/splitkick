@@ -152,6 +152,7 @@ export function getCurrentUIState(): UIState {
     sidebarTab,
     verticalNavCollapsed,
     archivedSort,
+    recentStateFilter,
     projectsSort,
     projectsSortDirection,
     reportsGroup,
@@ -232,6 +233,9 @@ export function getCurrentUIState(): UIState {
     sidebar_tab: sidebarTab,
     vertical_nav_collapsed: verticalNavCollapsed,
     archived_sort: archivedSort,
+    // Open is the default: no key.
+    recent_state_filter:
+      recentStateFilter === 'open' ? null : recentStateFilter,
     // Manual is the default: no key, as before the sort existed.
     projects_sort: projectsSort === 'manual' ? null : projectsSort,
     projects_sort_direction:
