@@ -63,9 +63,12 @@ test.describe('Worktree drag reorder', () => {
     test('moves the selected canvas worktree with mod+ArrowUp and mod+ArrowDown', async ({
       mockPage,
     }) => {
-      await expect(mockPage.getByText('Test Project').first()).toBeVisible({
-        timeout: 5000,
-      })
+      // Wait for the canvas rows, not the project name: the window title
+      // shows the name in the toolbar before the lazy canvas has loaded.
+      const canvasRows = mockPage.locator(
+        '[data-pdnd-worktree-scope="canvas-worktree-list"]'
+      )
+      await expect(canvasRows).toHaveCount(3, { timeout: 5000 })
 
       await mockPage.keyboard.press('ArrowDown')
       await mockPage.waitForTimeout(100)
