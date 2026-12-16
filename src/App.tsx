@@ -849,13 +849,6 @@ function App() {
       })
   }, [queryClient, seedCache, webBackend])
 
-  // Runs after MainWindow (and its <Toaster>) mounted: child effects first.
-  useEffect(() => {
-    if (isPreloading || !preloadedBuildInfoRef.current) return
-    checkWebClientVersion(preloadedBuildInfoRef.current)
-    preloadedBuildInfoRef.current = null
-  }, [isPreloading])
-
   // One-shot migration: before connection windows the desktop shell kept the
   // active remote in localStorage and swapped it into this window. Reopen that
   // remote in a window of its own so the first start after the update lands
@@ -1058,9 +1051,6 @@ function App() {
         'WebSocket connected without preloaded data, invalidating all queries'
       )
       queryClient.invalidateQueries()
-      // No preload means no version check yet: the app may be an older copy
-      // from the app cache, started while the server was down (#72).
-      void checkWebClientVersionFromOrigin()
     }
   }, [wsConnected, queryClient, webBackend])
 
@@ -1828,6 +1818,21 @@ function App() {
       setAppSkeletonStep(isPreloading ? 'loadingProjects' : 'connecting')
     }
   }, [startGateClosed, isPreloading])
+
+  // The start version check, once the gate is open: MainWindow and its
+  // <Toaster> are mounted then (child effects run first). A toast sent
+  // earlier is lost, and checkWebClientVersion warns only once per build.
+  // Without a preload (the server was down; the app may be an older copy
+  // from the app cache, #72) check against this page's own server.
+  const startVersionCheckedRef = useRef(false)
+  useEffect(() => {
+    if (!webBackend || startGateClosed || startVersionCheckedRef.current) return
+    startVersionCheckedRef.current = true
+    const buildInfo = preloadedBuildInfoRef.current
+    preloadedBuildInfoRef.current = null
+    if (buildInfo) checkWebClientVersion(buildInfo)
+    else void checkWebClientVersionFromOrigin()
+  }, [webBackend, startGateClosed])
 
   if (startGateClosed) {
     return (

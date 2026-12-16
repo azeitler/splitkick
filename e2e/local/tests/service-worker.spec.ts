@@ -122,11 +122,33 @@ test('"Reload" after a new build installs the new worker (#72)', async ({
       JSON.stringify({ ...JSON.parse(build), webBuildId: newId })
     )
 
+    // A slow HTTP preload: the WebSocket connects first. The toast must
+    // still show (it was lost when the check ran before the start gate
+    // opened). page.route does not see this request in WebKit while a
+    // service worker controls the page, so delay the page's own fetch.
+    await page.addInitScript(() => {
+      const fetchNow = window.fetch.bind(window)
+      window.fetch = async (input, init) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+          location.href
+        )
+        if (url.pathname === '/api/init') {
+          await new Promise(resolve => setTimeout(resolve, 1_500))
+        }
+        return fetchNow(input, init)
+      }
+    })
     await page.reload()
     const toast = page.getByText('Splitkick was updated')
     await expect(toast).toBeVisible()
     await shot(page, 'sw-update-toast')
+    // "Reload" updates the worker, then reloads the page. Wait for that
+    // load: a page.evaluate that runs during it fails ("Execution context
+    // was destroyed").
+    const reloaded = page.waitForEvent('load')
     await page.getByRole('button', { name: 'Reload' }).click()
+    await reloaded
 
     await expect
       .poll(async () => (await cacheState(page)).names, { timeout: 20_000 })
