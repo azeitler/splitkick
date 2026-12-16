@@ -217,7 +217,12 @@ test('the footer button lists the servers, with Manage Servers', async ({
   await expect(dialog.getByRole('button', { name: 'Add remote' })).toHaveCount(
     0
   )
+  // A row connects; its button opens the details, not Connect/Show.
+  await expect(dialog.getByTestId('server-details-r-ftr')).toBeVisible()
+  await expect(dialog.getByTestId('server-connect-r-ftr')).toHaveCount(0)
   await mockPage.waitForTimeout(400) // the dialog's open animation
+  await dialog.getByTestId('server-details-r-ftr').hover()
+  await expect(mockPage.getByRole('tooltip')).toHaveText('Server details')
   await shot(mockPage, 'server-connections-footer', true)
   await dialog.getByRole('button', { name: 'Manage Servers' }).click()
   await expect(dialog).toHaveCount(0)

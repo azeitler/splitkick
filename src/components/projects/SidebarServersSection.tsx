@@ -1,5 +1,11 @@
 import { useCallback, useState } from 'react'
-import { Monitor, Plus, Search, TriangleAlert, X } from 'lucide-react'
+import { Info, Monitor, Plus, Search, TriangleAlert, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { Input } from '@/components/ui/input'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { isNativeApp } from '@/lib/environment'
@@ -167,11 +173,15 @@ export function serverMatches(
 export function ServerList({
   selectedId,
   onOpen,
+  onDetails,
   onlyId,
   query = '',
 }: {
   selectedId: string | null
   onOpen: (id: string) => void
+  /** Set: the row's button opens the server's details (the dialog, where a
+   * row click connects) instead of Connect/Show. */
+  onDetails?: (id: string) => void
   /** Show only this server (a connection window's dialog). */
   onlyId?: string
   /** Filter text (`serverMatches`). */
@@ -239,6 +249,7 @@ export function ServerList({
               }
               selected={entry.id === selectedId}
               onOpen={onOpen}
+              onDetails={onDetails}
             />
           ))}
         </div>
@@ -289,6 +300,7 @@ function SidebarServerRow({
   windowState,
   selected,
   onOpen,
+  onDetails,
 }: {
   entry: ServerEntry
   probe: ServerProbe
@@ -297,6 +309,7 @@ function SidebarServerRow({
   windowState: ConnectAction | null
   selected: boolean
   onOpen: (id: string) => void
+  onDetails?: (id: string) => void
 }) {
   const remote = entry.connection !== null
   const status: ServerStatus = !remote
@@ -389,12 +402,31 @@ function SidebarServerRow({
           )}
         </span>
       </button>
-      <ServerConnectButton
-        serverId={entry.id}
-        name={entry.name}
-        compact
-        className="mr-1 shrink-0"
-      />
+      {onDetails ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              aria-label={`Details of ${entry.name}`}
+              onClick={() => onDetails(entry.id)}
+              className="mr-1 size-7 shrink-0"
+              data-testid={`server-details-${entry.id}`}
+            >
+              <Info className="size-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Server details</TooltipContent>
+        </Tooltip>
+      ) : (
+        <ServerConnectButton
+          serverId={entry.id}
+          name={entry.name}
+          compact
+          className="mr-1 shrink-0"
+        />
+      )}
     </div>
   )
 }

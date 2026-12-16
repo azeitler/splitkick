@@ -251,10 +251,26 @@ describe('RemoteConnectionsDialog', () => {
       expect(screen.queryByTestId('sidebar-server-row-local')).toBeNull()
       expect(screen.queryByTestId('sidebar-server-row-remote-b')).toBeNull()
 
-      // The row edits this window's connection.
-      fireEvent.click(within(row).getAllByRole('button')[0] as HTMLElement)
+      // The button edits this window's connection (no Servers tab here).
+      fireEvent.click(
+        within(row).getByRole('button', { name: 'Details of Build box' })
+      )
       expect(screen.getByLabelText('Web Access URL')).toHaveValue(
         'https://a.example.com'
+      )
+    })
+
+    it('the row of this window only closes the dialog', async () => {
+      render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Server connections' })
+      )
+      const row = await screen.findByTestId('sidebar-server-row-remote-a')
+      fireEvent.click(within(row).getAllByRole('button')[0] as HTMLElement)
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(invoke).not.toHaveBeenCalledWith(
+        'open_connection_window',
+        expect.anything()
       )
     })
 
@@ -314,23 +330,85 @@ describe('RemoteConnectionsDialog', () => {
     expect(useUIStore.getState().activeServerId).toBe('local')
   })
 
-  it('a row opens that server in the Servers tab and closes the dialog', async () => {
-    isNativeApp.mockReturnValue(true)
-    invoke.mockResolvedValue([])
-    connections.list = [
-      {
-        id: 'remote-1',
-        name: 'Acme box',
-        url: 'https://box.example',
-        token: 't',
-      },
-    ]
-    render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
-    fireEvent.click(screen.getByRole('button', { name: 'Server connections' }))
-    const row = await screen.findByTestId('sidebar-server-row-remote-1')
-    fireEvent.click(within(row).getAllByRole('button')[0] as HTMLElement)
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    expect(useUIStore.getState().activeServerId).toBe('remote-1')
+  describe('a row and its button', () => {
+    beforeEach(() => {
+      isNativeApp.mockReturnValue(true)
+      invoke.mockResolvedValue([])
+      connections.list = [
+        {
+          id: 'remote-1',
+          name: 'Acme box',
+          url: 'https://box.example',
+          token: 't',
+        },
+      ]
+    })
+
+    it('a row connects to that server and closes the dialog', async () => {
+      render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Server connections' })
+      )
+      const row = await screen.findByTestId('sidebar-server-row-remote-1')
+      fireEvent.click(within(row).getAllByRole('button')[0] as HTMLElement)
+      await waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith('open_connection_window', {
+          connectionId: 'remote-1',
+          title: null,
+        })
+      )
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    })
+
+    it('Enter on a focused row connects', async () => {
+      const user = userEvent.setup()
+      render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
+      await user.click(
+        screen.getByRole('button', { name: 'Server connections' })
+      )
+      const row = await screen.findByTestId('sidebar-server-row-remote-1')
+      ;(within(row).getAllByRole('button')[0] as HTMLElement).focus()
+      await user.keyboard('{Enter}')
+      await waitFor(() =>
+        expect(invoke).toHaveBeenCalledWith('open_connection_window', {
+          connectionId: 'remote-1',
+          title: null,
+        })
+      )
+    })
+
+    it('shows a failed connect and keeps the dialog open', async () => {
+      invoke.mockImplementation(async (command: string) => {
+        if (command === 'open_connection_window') throw new Error('no window')
+        return []
+      })
+      render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Server connections' })
+      )
+      const row = await screen.findByTestId('sidebar-server-row-remote-1')
+      fireEvent.click(within(row).getAllByRole('button')[0] as HTMLElement)
+      expect(await screen.findByText('no window')).toBeInTheDocument()
+      expect(screen.getByRole('dialog')).toBeInTheDocument()
+    })
+
+    it('the button opens the server details in the Servers tab', async () => {
+      render(<RemoteConnectionsDialog reloadApp={vi.fn()} />)
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Server connections' })
+      )
+      const row = await screen.findByTestId('sidebar-server-row-remote-1')
+      expect(within(row).queryByTestId('server-connect-remote-1')).toBeNull()
+      fireEvent.click(
+        within(row).getByRole('button', { name: 'Details of Acme box' })
+      )
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(useUIStore.getState().activeServerId).toBe('remote-1')
+      expect(invoke).not.toHaveBeenCalledWith(
+        'open_connection_window',
+        expect.anything()
+      )
+    })
   })
 
   it('Add server from a connect link: titled Add server, prefilled; Cancel closes it (#187)', async () => {

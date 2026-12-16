@@ -13,6 +13,12 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   tab and the phone History tab shows All, Open (the default, without done
   sessions) or Needs me, each with a count; the choice is kept after a restart.
 
+### Changed
+
+- **Server connections: a row connects.** In the dialog of the sidebar
+  footer's server button, a click on a server (or Enter) opens or shows its
+  window. The row's button now opens the server's details in the Servers tab.
+
 ### Fixed
 
 - **HTML previews in remote windows.** A fenced `html` block in a window of

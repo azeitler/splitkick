@@ -85,10 +85,12 @@ The tab replaces the connection dialog on the desktop:
 - **Edit** in the detail view swaps the details for the same form.
 - **Delete** asks first, then closes the connection's window and selects Local.
 - The sidebar footer's server button (`RemoteConnectionsTrigger`, desktop
-  app) opens the same dialog with the Servers tab's rows (`ServerList`):
-  a row opens that server in the tab, Connect/Show opens its window, and
-  "Manage Servers" opens the tab. In a connection window it lists only that
-  server; the row edits it and "Manage Servers" goes to the main window.
+  app) opens the same dialog with the Servers tab's rows (`ServerList` with
+  `onDetails`): a row (or Enter on it) connects, i.e. opens or focuses that
+  server's window; the row's button ("Server details") opens the server in
+  the tab; "Manage Servers" opens the tab. In a connection window it lists
+  only that server; the row closes the dialog (this window shows it), the
+  button edits it and "Manage Servers" goes to the main window.
 - With more than `SERVER_FILTER_MIN` (8) servers, the tab and the dialog
   show a filter field (`ServerFilterInput`: name, address or group). In the
   dialog the title, the filter and "Manage Servers" stay put; only the list

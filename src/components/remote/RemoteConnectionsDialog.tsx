@@ -36,7 +36,10 @@ import {
 } from '@/components/projects/SidebarServersSection'
 import { useServerEntries } from '@/lib/instance-info'
 import { cn } from '@/lib/utils'
-import { showConnectionsInMainWindow } from '@/lib/connection-windows'
+import {
+  activateConnection,
+  showConnectionsInMainWindow,
+} from '@/lib/connection-windows'
 import { openServerView } from '@/lib/servers-view'
 
 export type { InstallRemoteResult } from './ConnectionEditor'
@@ -125,9 +128,29 @@ export function RemoteConnectionsDialog({
     else setEditor(null)
   }
 
-  /** A row: the server's view in the Servers tab; in a connection window,
-   * the edit form of this window's connection. */
-  const openServer = (id: string) => {
+  const showError = (cause: unknown) =>
+    setError(cause instanceof Error ? cause.message : String(cause))
+
+  /** A row connects: it opens or focuses the window of that server. The
+   * server of this window (the only row in a connection window, and in Web
+   * Access) just closes the dialog. */
+  const connect = async (id: string) => {
+    setError(null)
+    if (!native || id === activeId) {
+      close()
+      return
+    }
+    try {
+      await activateConnection(id, reloadApp)
+      close()
+    } catch (connectError) {
+      showError(connectError)
+    }
+  }
+
+  /** The row's button: the server's view in the Servers tab; in a connection
+   * window (no Servers tab there), the edit form of this window's connection. */
+  const openDetails = (id: string) => {
     if (connectionWindow) {
       if (thisConnection)
         setEditor({ kind: 'edit', connection: thisConnection })
@@ -144,9 +167,7 @@ export function RemoteConnectionsDialog({
       else openServerView(activeId)
       close()
     } catch (focusError) {
-      setError(
-        focusError instanceof Error ? focusError.message : String(focusError)
-      )
+      showError(focusError)
     }
   }
 
@@ -223,7 +244,8 @@ export function RemoteConnectionsDialog({
               <ServerList
                 selectedId={null}
                 onlyId={connectionWindow ? activeId : undefined}
-                onOpen={openServer}
+                onOpen={id => void connect(id)}
+                onDetails={openDetails}
                 query={query}
               />
             </div>
