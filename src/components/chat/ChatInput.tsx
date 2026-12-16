@@ -1031,11 +1031,10 @@ export const ChatInput = memo(function ChatInput({
         valueRef.current = newValue
         resizeTextarea()
 
-        // Set cursor position after the inserted filename
-        requestAnimationFrame(() => {
-          const newCursorPos = triggerIndex + filename.length + 2 // +2 for @ and space
-          inputRef.current?.setSelectionRange(newCursorPos, newCursorPos)
-        })
+        // Caret after the inserted filename, in this tick: in a later frame
+        // it would move a key typed in between (#184).
+        const newCursorPos = triggerIndex + filename.length + 2 // +2 for @ and space
+        inputRef.current.setSelectionRange(newCursorPos, newCursorPos)
       }
 
       // Reset file mention state
@@ -1070,10 +1069,9 @@ export const ChatInput = memo(function ChatInput({
         setShowHint(false)
         resizeTextarea()
 
-        requestAnimationFrame(() => {
-          const newCursorPos = triggerIndex + link.length + 1
-          inputRef.current?.setSelectionRange(newCursorPos, newCursorPos)
-        })
+        // In this tick, not a later frame: see handleFileSelect (#184).
+        const newCursorPos = triggerIndex + link.length + 1
+        inputRef.current.setSelectionRange(newCursorPos, newCursorPos)
       }
 
       setFileMentionOpen(false)
@@ -1174,10 +1172,9 @@ export const ChatInput = memo(function ChatInput({
           useChatStore.getState().setInputDraft(activeSessionId, newValue)
           resizeTextarea()
 
-          requestAnimationFrame(() => {
-            const newCursorPos = triggerIndex + token.length + 1
-            inputRef.current?.setSelectionRange(newCursorPos, newCursorPos)
-          })
+          // In this tick, not a later frame: see handleFileSelect (#184).
+          const newCursorPos = triggerIndex + token.length + 1
+          inputRef.current.setSelectionRange(newCursorPos, newCursorPos)
         }
 
         toast.success(`Loaded ${item.label} context`, { id: toastId })
@@ -1227,10 +1224,8 @@ export const ChatInput = memo(function ChatInput({
         useChatStore.getState().setInputDraft(activeSessionId, newValue)
         onHasValueChangeRef.current?.(Boolean(newValue.trim()))
 
-        // Set cursor position where the slash was
-        requestAnimationFrame(() => {
-          inputRef.current?.setSelectionRange(triggerIndex, triggerIndex)
-        })
+        // Caret where the slash was, in this tick (#184).
+        inputRef.current.setSelectionRange(triggerIndex, triggerIndex)
       }
 
       // Reset slash popover state

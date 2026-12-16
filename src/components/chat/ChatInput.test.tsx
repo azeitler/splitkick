@@ -316,6 +316,59 @@ describe('ChatInput attachments', () => {
     )
   })
 
+  // #184: the caret moved in a later animation frame, so a key typed right
+  // after the mention landed at the end and the caret then jumped back.
+  it('puts the caret after an object mention at once', () => {
+    const textarea = renderInput()
+
+    // The caret sits after the query, before " tail".
+    fireEvent.change(textarea, {
+      target: { value: 'Ask @rel tail', selectionStart: 8, selectionEnd: 8 },
+    })
+    const props = fileMentionPopoverMock.mock.lastCall?.[0] as {
+      onSelectObject: (item: unknown) => void
+    }
+
+    act(() =>
+      props.onSelectObject({
+        kind: 'agent',
+        id: 'a1',
+        name: 'Release manager',
+        detail: 'Global agent',
+        likely: true,
+        recency: 0,
+      })
+    )
+
+    const link = '[Release manager](splitkick://agent/a1) '
+    expect(textarea.value).toBe(`Ask ${link} tail`)
+    expect(textarea.selectionStart).toBe(4 + link.length)
+    expect(textarea.selectionEnd).toBe(4 + link.length)
+  })
+
+  it('puts the caret after a file mention at once', () => {
+    const textarea = renderInput()
+
+    // The caret sits after the query, before " tail".
+    fireEvent.change(textarea, {
+      target: { value: 'See @rea tail', selectionStart: 8, selectionEnd: 8 },
+    })
+    const props = fileMentionPopoverMock.mock.lastCall?.[0] as {
+      onSelectFile: (file: unknown) => void
+    }
+
+    act(() =>
+      props.onSelectFile({
+        id: 'f1',
+        relativePath: 'docs/README.md',
+        extension: 'md',
+      })
+    )
+
+    expect(textarea.value).toBe('See @README.md  tail')
+    expect(textarea.selectionStart).toBe('See @README.md '.length)
+  })
+
   it('updates the session draft store immediately so disk saves can be debounced', () => {
     const textarea = renderInput()
 
