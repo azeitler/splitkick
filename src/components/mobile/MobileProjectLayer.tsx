@@ -123,11 +123,22 @@ export function MobileProjectLayer({
   // Push entry: closing the session is the way back, and it goes to the tab.
   // A layout effect, so the frame where the session is gone but the project is
   // still selected is never painted. The project id guards against the blip a
-  // project switch causes: the old canvas unmounts, clears
-  // `sessionChatModalOpen`, and the new one opens it again.
+  // project switch causes (a session link to another project): the old canvas
+  // unmounts, clears `sessionChatModalOpen`, and the new one opens it again.
+  // In the commit that switches, the flag still says the *old* canvas's
+  // session is open (its cleanup is a passive effect, so it runs after this
+  // one), so that commit must not arm the guard for the new project.
   const openForProjectRef = useRef<string | null>(null)
+  const seenProjectRef = useRef<string | null>(null)
   useLayoutEffect(() => {
-    if (!layer || layer.entry !== 'push' || layer.phase !== 'open') {
+    const switched = seenProjectRef.current !== (layer?.projectId ?? null)
+    seenProjectRef.current = layer?.projectId ?? null
+    if (
+      !layer ||
+      layer.entry !== 'push' ||
+      layer.phase !== 'open' ||
+      switched
+    ) {
       openForProjectRef.current = null
       return
     }
