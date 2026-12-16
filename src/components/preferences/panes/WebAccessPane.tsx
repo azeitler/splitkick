@@ -229,9 +229,33 @@ function tailscaleNotRunningMessage(info: TailscaleInfo): string {
   }
 }
 
+/** The `tailscale serve` command for this port, with a copy button. */
+const ServeCommand: React.FC<{ port: number }> = ({ port }) => {
+  const command = `tailscale serve --bg ${port}`
+  return (
+    <div className="flex items-center gap-2">
+      <code className="rounded bg-muted px-2 py-1 font-mono text-xs">
+        {command}
+      </code>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Copy serve command"
+            onClick={() => copyText(command, 'Command copied')}
+          >
+            <Copy className="h-4 w-4" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>Copy command</TooltipContent>
+      </Tooltip>
+    </div>
+  )
+}
+
 const TailscaleSection: React.FC<{ info: TailscaleInfo }> = ({ info }) => {
   const serve = info.serves.find(s => s.servesSplitkick)
-  const serveCommand = `tailscale serve --bg ${info.port}`
 
   return (
     <SettingsSection
@@ -312,26 +336,7 @@ const TailscaleSection: React.FC<{ info: TailscaleInfo }> = ({ info }) => {
                   <span className="text-xs text-muted-foreground">
                     Not served. To get an HTTPS URL, run this in a terminal:
                   </span>
-                  <div className="flex items-center gap-2">
-                    <code className="rounded bg-muted px-2 py-1 font-mono text-xs">
-                      {serveCommand}
-                    </code>
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          aria-label="Copy serve command"
-                          onClick={() =>
-                            copyText(serveCommand, 'Command copied')
-                          }
-                        >
-                          <Copy className="h-4 w-4" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>Copy command</TooltipContent>
-                    </Tooltip>
-                  </div>
+                  <ServeCommand port={info.port} />
                 </div>
               )}
             </InlineField>
@@ -449,9 +454,27 @@ export function onePasswordSaveMessage(result: OnePasswordSaveResult): {
   return { title, description: lines.join(' ') || undefined }
 }
 
-const OnePasswordButton: React.FC<{ urls: OnePasswordItemUrl[] }> = ({
-  urls,
-}) => {
+/** Why the main address is not a `tailscale serve` URL, or null. */
+const TailscaleAddressNote: React.FC<{
+  tailscale: TailscaleInfo | undefined
+}> = ({ tailscale }) => {
+  if (!tailscale) return null
+  if (!tailscale.installed) return <span>Tailscale is not installed.</span>
+  if (!tailscale.running)
+    return <span>{tailscaleNotRunningMessage(tailscale)}</span>
+  if (tailscale.serves.some(serve => serve.servesSplitkick)) return null
+  return (
+    <>
+      <span>tailscale serve is off. For an HTTPS main address, run:</span>
+      <ServeCommand port={tailscale.port} />
+    </>
+  )
+}
+
+const OnePasswordButton: React.FC<{
+  urls: OnePasswordItemUrl[]
+  tailscale: TailscaleInfo | undefined
+}> = ({ urls, tailscale }) => {
   const [saving, setSaving] = useState(false)
   const handleClick = useCallback(async () => {
     setSaving(true)
@@ -493,12 +516,20 @@ const OnePasswordButton: React.FC<{ urls: OnePasswordItemUrl[] }> = ({
           <KeyRound className="h-4 w-4" />
           Add to 1Password
         </Button>
-        {urls.length === 0 && (
-          <span className="text-xs text-muted-foreground">
-            Bind to an address other devices can reach, or serve it with
-            Tailscale, to get a URL to save.
-          </span>
-        )}
+        <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+          {urls[0] ? (
+            <span>
+              Main address:{' '}
+              <code className="text-foreground">{urls[0].href}</code>
+            </span>
+          ) : (
+            <span>
+              Bind to an address other devices can reach, or serve it with
+              Tailscale, to get a URL to save.
+            </span>
+          )}
+          <TailscaleAddressNote tailscale={tailscale} />
+        </div>
       </div>
     </InlineField>
   )
@@ -1193,6 +1224,7 @@ const WebAccessServerPane: React.FC = () => {
                   tailscaleServeUrl: tailscaleServe?.url ?? null,
                   tailscale,
                 })}
+                tailscale={tailscale}
               />
             )}
         </div>
