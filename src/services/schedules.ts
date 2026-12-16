@@ -11,11 +11,11 @@ export const schedulesQueryKeys = {
  * Every pending schedule, soonest first. Refetched on the backend's
  * `schedules` cache invalidation (add, delete, fire).
  */
-export function useSchedules() {
+export function useSchedules(enabled = true) {
   return useQuery({
     queryKey: schedulesQueryKeys.all,
     queryFn: () => invoke<Schedule[]>('list_schedules'),
-    enabled: hasBackend(),
+    enabled: enabled && hasBackend(),
   })
 }
 

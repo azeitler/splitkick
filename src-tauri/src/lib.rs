@@ -505,6 +505,18 @@ pub fn run() {
                 // Activation after a suspend: check the page still answers.
                 webview_watchdog::ping_window(window.app_handle(), window.label(), "focus");
             }
+            // The main window marks its title while other windows are open
+            // (`use-other-app-windows.ts`). Tauri's own `tauri://destroyed`
+            // only reaches the window that closed.
+            if let tauri::WindowEvent::Destroyed = event {
+                if window.label() != connection_window::MAIN_WINDOW {
+                    let _ = window.emit_to(
+                        connection_window::MAIN_WINDOW,
+                        "app-window:destroyed",
+                        window.label(),
+                    );
+                }
+            }
         })
         .setup(setup_runtime)
         .invoke_handler(tauri::generate_handler![

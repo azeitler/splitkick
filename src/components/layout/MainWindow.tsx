@@ -252,6 +252,8 @@ import { isNativeApp } from '@/lib/environment'
 import { useActiveRemoteConnection } from '@/lib/remote-connections'
 import { formatWindowTitle } from '@/lib/window-title'
 import { useWindowTitle } from '@/hooks/use-window-title'
+import { useWindowTitleView } from '@/hooks/use-window-title-view'
+import { useOtherAppWindows } from '@/hooks/use-other-app-windows'
 import { isLinux, isWindows } from '@/lib/platform'
 import { ImportFromJeanDialog } from '@/components/onboarding/ImportFromJeanDialog'
 import { isPlainProject } from '@/types/projects'
@@ -361,21 +363,19 @@ export function MainWindow() {
     ? projects?.find(p => p.id === worktree.project_id)
     : null
 
-  // Compute window title based on selected project/worktree, prefixed with the
-  // remote connection name so you always see which machine you drive.
+  // The window title names the view on screen. A connection window puts its
+  // remote name in front, so you always see which machine you drive; the main
+  // window marks itself while other windows are open.
   const remoteConnection = useActiveRemoteConnection()
-  const windowTitle = useMemo(
-    () =>
-      formatWindowTitle({
-        productName: PRODUCT_NAME,
-        projectName: project?.name,
-        worktreeName: worktree?.name,
-        branch: worktree?.branch,
-        isMobile,
-        remoteName: remoteConnection?.name,
-      }),
-    [project, worktree, isMobile, remoteConnection]
-  )
+  const titleView = useWindowTitleView()
+  const otherWindowsOpen = useOtherAppWindows()
+  const windowTitle = formatWindowTitle({
+    productName: PRODUCT_NAME,
+    view: titleView,
+    isMobile,
+    remoteName: remoteConnection?.name,
+    markMain: otherWindowsOpen,
+  })
 
   // Compute polling info - null if no worktree or data not loaded.
   // Must use the worktree's own base_branch (e.g. v4.x), not the project

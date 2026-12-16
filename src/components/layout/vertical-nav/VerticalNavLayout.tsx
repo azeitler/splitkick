@@ -2,8 +2,8 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useEffect,
   useRef,
-  useState,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react'
@@ -67,13 +67,12 @@ export function VerticalNavLayout({
   const homeView = useIsHomeNavActive()
 
   // A tab picked on Home shows its panel next to the Home view. Reset when
-  // Home closes, so the next visit to Home shows Home again.
-  const [panelOnHome, setPanelOnHome] = useState(false)
-  const [prevHomeView, setPrevHomeView] = useState(homeView)
-  if (prevHomeView !== homeView) {
-    setPrevHomeView(homeView)
-    if (!homeView) setPanelOnHome(false)
-  }
+  // Home closes, so the next visit to Home shows Home again. In the store,
+  // because the window title names the panel's tab (useWindowTitleView).
+  const panelOnHome = useUIStore(state => state.homePanelOpen)
+  useEffect(() => {
+    if (!homeView) useUIStore.getState().setHomePanelOpen(false)
+  }, [homeView])
 
   const home = homeView && !panelOnHome && !zenMode
   const navShown = isInitialized && !zenMode && (home || sidebarVisible)
@@ -82,7 +81,7 @@ export function VerticalNavLayout({
 
   const handleSelectHome = useCallback(() => {
     openHome()
-    setPanelOnHome(false)
+    useUIStore.getState().setHomePanelOpen(false)
   }, [])
 
   const handleSelectTab = useCallback((tab: SidebarTab) => {
@@ -90,7 +89,7 @@ export function VerticalNavLayout({
       useUIStore.getState()
     setSidebarTab(tab)
     if (!leftSidebarVisible) setLeftSidebarVisible(true)
-    setPanelOnHome(true)
+    useUIStore.getState().setHomePanelOpen(true)
   }, [])
 
   // The column holds nav + panel at the expanded nav width; collapsing the

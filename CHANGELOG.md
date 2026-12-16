@@ -19,6 +19,11 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   footer's server button, a click on a server (or Enter) opens or shows its
   window. The row's button now opens the server's details in the Servers tab.
 
+- **Window titles name the view.** Every view sets the window title (for
+  example "Splitkick › Servers › Build server" or "jean › my-feature ›
+  session"), and the main window starts with "Local ›" while a server window
+  is open.
+
 ### Fixed
 
 - **Splitkick, not Jean, in visible text.** Errors and warnings about a

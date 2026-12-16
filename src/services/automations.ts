@@ -13,11 +13,11 @@ export const automationsQueryKeys = {
 
 /** Every automation, by name. Refetched on the backend's `automations`
  *  cache invalidation (save, delete, run, run end). */
-export function useAutomations() {
+export function useAutomations(enabled = true) {
   return useQuery({
     queryKey: automationsQueryKeys.all,
     queryFn: () => invoke<Automation[]>('list_automations'),
-    enabled: hasBackend(),
+    enabled: enabled && hasBackend(),
   })
 }
 

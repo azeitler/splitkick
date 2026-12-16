@@ -308,6 +308,9 @@ interface UIState {
   /** The desktop sidebar's tab below Home: the project tree or recent
    *  sessions. Persisted. */
   sidebarTab: SidebarTab
+  /** A tab picked on Home shows its panel next to the Home view. Not
+   *  persisted; cleared when Home closes (VerticalNavLayout). */
+  homePanelOpen: boolean
   /** Whether the vertical navigation shows icons only.
    *  Persisted. */
   verticalNavCollapsed: boolean
@@ -491,6 +494,7 @@ interface UIState {
   setSessionChatModalOpen: (open: boolean, worktreeId?: string | null) => void
   setMobileActiveTab: (tab: MobileTab) => void
   setSidebarTab: (tab: SidebarTab) => void
+  setHomePanelOpen: (open: boolean) => void
   setVerticalNavCollapsed: (collapsed: boolean) => void
   setArchivedSort: (sort: ArchivedSort) => void
   setRecentStateFilter: (filter: SessionStateFilter) => void
@@ -630,6 +634,7 @@ export const useUIStore = create<UIState>()(
       sessionChatModalOpen: false,
       mobileActiveTab: 'home',
       sidebarTab: 'projects',
+      homePanelOpen: false,
       verticalNavCollapsed: false,
       archivedSort: 'archived',
       recentStateFilter: 'open',
@@ -1590,6 +1595,14 @@ export const useUIStore = create<UIState>()(
           state => (state.sidebarTab === tab ? state : { sidebarTab: tab }),
           undefined,
           'setSidebarTab'
+        ),
+
+      setHomePanelOpen: (open: boolean) =>
+        set(
+          state =>
+            state.homePanelOpen === open ? state : { homePanelOpen: open },
+          undefined,
+          'setHomePanelOpen'
         ),
 
       setVerticalNavCollapsed: (collapsed: boolean) =>
