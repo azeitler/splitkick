@@ -365,17 +365,55 @@ export interface OnePasswordItemUrl {
   href: string
 }
 
+/** The Tailscale IP tailnet peers reach the server on, or null. */
+function tailnetIp(
+  bindHost: string,
+  tailscale: TailscaleInfo | undefined
+): string | null {
+  if (!tailscale?.running) return null
+  const host = bindHost.trim().toLowerCase()
+  const ip = isWildcardBindHost(host)
+    ? tailscale.ips.find(ip => !ip.includes(':'))
+    : tailscale.ips.find(ip => ip.toLowerCase() === host)
+  if (!ip) return null
+  return ip.includes(':') ? `[${ip}]` : ip
+}
+
 /**
- * The URLs other devices can use: the bound URL (not loopback) and the
- * Tailscale HTTPS URL when `tailscale serve` serves this instance.
+ * The URLs other devices can use, best first: the first one is the item's
+ * main URL and goes into the connect links (#190). Order: the
+ * `tailscale serve` HTTPS URL, the MagicDNS name, the Tailscale IP, then
+ * the bound URL (not loopback). The Tailscale addresses need a server bound
+ * to all addresses or to a Tailscale IP.
  */
-export function onePasswordItemUrls(
-  boundUrl: string | null,
-  tailscaleUrl: string | null
-): OnePasswordItemUrl[] {
+export function onePasswordItemUrls({
+  boundUrl,
+  bindHost,
+  port,
+  tailscaleServeUrl,
+  tailscale,
+}: {
+  boundUrl: string | null
+  bindHost: string
+  port: number | null
+  tailscaleServeUrl: string | null
+  tailscale: TailscaleInfo | undefined
+}): OnePasswordItemUrl[] {
   const urls: OnePasswordItemUrl[] = []
-  if (boundUrl) urls.push({ label: 'Web Access', href: boundUrl })
-  if (tailscaleUrl) urls.push({ label: 'Tailscale', href: tailscaleUrl })
+  const add = (label: string, href: string | null) => {
+    if (href && !urls.some(url => url.href === href)) {
+      urls.push({ label, href })
+    }
+  }
+  add('Tailscale', tailscaleServeUrl)
+  const ip = port != null ? tailnetIp(bindHost, tailscale) : null
+  if (ip) {
+    if (tailscale?.magicDnsEnabled && tailscale.dnsName) {
+      add('Tailscale MagicDNS', `http://${tailscale.dnsName}:${port}`)
+    }
+    add('Tailscale IP', `http://${ip}:${port}`)
+  }
+  add('Web Access', boundUrl)
   return urls
 }
 
@@ -1148,10 +1186,13 @@ const WebAccessServerPane: React.FC = () => {
             onePassword?.installed &&
             serverStatus?.running && (
               <OnePasswordButton
-                urls={onePasswordItemUrls(
-                  showBoundUrl ? boundUrl : null,
-                  tailscaleServe?.url ?? null
-                )}
+                urls={onePasswordItemUrls({
+                  boundUrl: showBoundUrl ? boundUrl : null,
+                  bindHost: activeBindHost,
+                  port: serverStatus.port,
+                  tailscaleServeUrl: tailscaleServe?.url ?? null,
+                  tailscale,
+                })}
               />
             )}
         </div>

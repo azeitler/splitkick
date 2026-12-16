@@ -15,6 +15,7 @@ import {
   WebAccessPane,
   onePasswordItemUrls,
   onePasswordSaveMessage,
+  type TailscaleInfo,
 } from './WebAccessPane'
 import { defaultPreferences } from '@/types/preferences'
 
@@ -654,14 +655,113 @@ describe('WebAccessPane Instance Name and 1Password', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('lists the bound URL and the Tailscale URL', () => {
+  const tailnet = (patch: Partial<TailscaleInfo> = {}): TailscaleInfo => ({
+    installed: true,
+    running: true,
+    state: 'Running',
+    error: null,
+    warning: null,
+    tailnetName: 'tail1234.ts.net',
+    magicDnsEnabled: true,
+    dnsName: 'box.tail1234.ts.net',
+    ips: ['100.64.0.1', 'fd7a:115c:a1e0::1'],
+    serves: [],
+    port: 3456,
+    ...patch,
+  })
+  const lan = 'http://192.168.1.20:3456'
+
+  it('puts the tailscale serve URL first, then MagicDNS, Tailscale IP and the bound URL', () => {
     expect(
-      onePasswordItemUrls('http://192.168.1.20:3456', 'https://box.ts.net')
+      onePasswordItemUrls({
+        boundUrl: lan,
+        bindHost: '0.0.0.0',
+        port: 3456,
+        tailscaleServeUrl: 'https://box.tail1234.ts.net',
+        tailscale: tailnet(),
+      })
     ).toEqual([
-      { label: 'Web Access', href: 'http://192.168.1.20:3456' },
-      { label: 'Tailscale', href: 'https://box.ts.net' },
+      { label: 'Tailscale', href: 'https://box.tail1234.ts.net' },
+      { label: 'Tailscale MagicDNS', href: 'http://box.tail1234.ts.net:3456' },
+      { label: 'Tailscale IP', href: 'http://100.64.0.1:3456' },
+      { label: 'Web Access', href: lan },
     ])
-    expect(onePasswordItemUrls(null, null)).toEqual([])
+  })
+
+  it('puts the MagicDNS name before the IP without tailscale serve', () => {
+    expect(
+      onePasswordItemUrls({
+        boundUrl: lan,
+        bindHost: '0.0.0.0',
+        port: 3456,
+        tailscaleServeUrl: null,
+        tailscale: tailnet(),
+      }).map(url => url.href)
+    ).toEqual([
+      'http://box.tail1234.ts.net:3456',
+      'http://100.64.0.1:3456',
+      lan,
+    ])
+  })
+
+  it('uses the Tailscale IP when MagicDNS is off, without a duplicate', () => {
+    expect(
+      onePasswordItemUrls({
+        boundUrl: 'http://100.64.0.1:3456',
+        bindHost: '100.64.0.1',
+        port: 3456,
+        tailscaleServeUrl: null,
+        tailscale: tailnet({ magicDnsEnabled: false }),
+      })
+    ).toEqual([{ label: 'Tailscale IP', href: 'http://100.64.0.1:3456' }])
+  })
+
+  it('uses the bound Tailscale IPv6 address in brackets', () => {
+    expect(
+      onePasswordItemUrls({
+        boundUrl: null,
+        bindHost: 'fd7a:115c:a1e0::1',
+        port: 3456,
+        tailscaleServeUrl: null,
+        tailscale: tailnet({ magicDnsEnabled: false }),
+      }).map(url => url.href)
+    ).toEqual(['http://[fd7a:115c:a1e0::1]:3456'])
+  })
+
+  it('adds no tailnet address when peers cannot reach the bound address', () => {
+    const base = {
+      boundUrl: lan,
+      port: 3456,
+      tailscaleServeUrl: null,
+    }
+    for (const urls of [
+      onePasswordItemUrls({
+        ...base,
+        bindHost: '192.168.1.20',
+        tailscale: tailnet(),
+      }),
+      onePasswordItemUrls({
+        ...base,
+        bindHost: '0.0.0.0',
+        tailscale: tailnet({ running: false }),
+      }),
+      onePasswordItemUrls({
+        ...base,
+        bindHost: '0.0.0.0',
+        tailscale: undefined,
+      }),
+    ]) {
+      expect(urls).toEqual([{ label: 'Web Access', href: lan }])
+    }
+    expect(
+      onePasswordItemUrls({
+        boundUrl: null,
+        bindHost: '127.0.0.1',
+        port: 3456,
+        tailscaleServeUrl: null,
+        tailscale: tailnet(),
+      })
+    ).toEqual([])
   })
 })
 

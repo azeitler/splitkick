@@ -1281,6 +1281,71 @@ mod tests {
         assert_eq!(password["value"], TOKEN);
     }
 
+    /// The order the Web Access pane sends since the Tailscale fix (#190).
+    fn tailscale_first_urls() -> Vec<ItemUrl> {
+        [
+            ("Tailscale MagicDNS", "http://box.tail1234.ts.net:3456"),
+            ("Tailscale IP", "http://100.64.0.1:3456"),
+            ("Web Access", "http://192.168.1.20:3456"),
+        ]
+        .map(|(label, href)| ItemUrl {
+            label: label.into(),
+            href: href.into(),
+        })
+        .to_vec()
+    }
+
+    #[test]
+    fn the_first_url_is_primary_and_in_the_connect_links() {
+        let template = build_item_template(
+            "t",
+            "Mac 1",
+            &tailscale_first_urls(),
+            Some(TOKEN),
+            &InstanceStyle::default(),
+        );
+        let primary: Vec<_> = template["urls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|url| url["primary"] == true)
+            .map(|url| url["href"].as_str().unwrap())
+            .collect();
+        assert_eq!(primary, ["http://box.tail1234.ts.net:3456"]);
+        assert_eq!(template["urls"].as_array().unwrap().len(), 3);
+        let tailnet = "url=http%3A%2F%2Fbox.tail1234.ts.net%3A3456&";
+        for id in ["connectLink", "connectLinkNoToken"] {
+            let link = field(&template, id).unwrap()["value"].as_str().unwrap();
+            assert!(link.contains(tailnet), "{id}: {link}");
+        }
+    }
+
+    #[test]
+    fn items_saved_with_the_ip_first_still_match() {
+        // Saved before the fix: the LAN URL primary, the serve URL second.
+        let items = [
+            summary(
+                "old1",
+                "Splitkick – Mac 1",
+                "A",
+                "1",
+                &["http://192.168.1.20:3456", "https://box.tail1234.ts.net"],
+            ),
+            summary(
+                "other",
+                "Splitkick – Mac 2",
+                "A",
+                "1",
+                &["http://10.0.0.9:3456"],
+            ),
+        ];
+        let found = matching_items(&items, &tailscale_first_urls(), "Splitkick – Renamed");
+        assert_eq!(
+            found.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+            ["old1"]
+        );
+    }
+
     #[test]
     fn template_without_token_has_no_password_field() {
         let template = build_item_template("t", "Mac 1", &urls(), None, &style());

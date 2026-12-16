@@ -15,6 +15,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   the 1Password CLI rejects an edit template without an `updated_at` time.
   Splitkick now adds it, so the item is updated instead. (#190)
 
+- **The Tailscale address is the 1Password item's main URL.** Add to
+  1Password made the IP address the main URL and put it in the connect
+  links. Now the best address for other devices comes first: the
+  `tailscale serve` HTTPS URL, then the MagicDNS name, then the Tailscale
+  IP, then the bound address. The MagicDNS name and the Tailscale IP are
+  saved also without `tailscale serve`, when the server listens on them.
+  Items saved with the old order are still found and updated. (#190)
+
 ## [1.7.5] - 2026-12-16
 
 Built on Jean 0.1.73.
