@@ -7,6 +7,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Fixed
+
+- **Save to 1Password updates the existing item again.** Settings → Web
+  Access → Save to 1Password failed with "Item updatedAt must be >
+  1970-01-01" whenever a Splitkick item for this server already existed:
+  the 1Password CLI rejects an edit template without an `updated_at` time.
+  Splitkick now adds it, so the item is updated instead. (#190)
+
 ## [1.7.5] - 2026-12-16
 
 Built on Jean 0.1.73.

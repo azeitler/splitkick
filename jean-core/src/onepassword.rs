@@ -903,7 +903,7 @@ pub fn save_item(
         let output = run_op(
             op,
             &edit_args(&item.id, item.account.as_deref(), item.vault_id.as_deref()),
-            Some(&bytes),
+            Some(&edit_template_bytes(template)?),
         )?;
         let written = written_vault(&output);
         return Ok(OnePasswordSaveResult {
@@ -946,6 +946,16 @@ pub fn save_item(
             vault: written.map(|vault| vault.id),
         },
     })
+}
+
+/// The template for `op item edit`: with `updated_at`, which `op` 2 needs.
+/// Without it every edit fails with "Item updatedAt must be > 1970-01-01".
+/// Any later time passes; `op` does not compare it with the stored item.
+fn edit_template_bytes(template: &Value) -> Result<Vec<u8>, String> {
+    let mut template = template.clone();
+    template["updated_at"] =
+        json!(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+    serde_json::to_vec(&template).map_err(|e| e.to_string())
 }
 
 /// The vault in `op item create/edit --format json` output.
@@ -1492,6 +1502,9 @@ mod tests {
         );
     }
 
+    /// `op` 2.39 rejects an edit template without `updated_at` (#190).
+    const EDIT_NEEDS_UPDATED_AT: &str = r#"if [ "$2" = edit ]; then case "$in" in *'"updated_at":"20'*) ;; *) echo '[ERROR] 2026/12/16 10:00:00 unable to process line 1: Validation: (validateVaultItem failed to Validate), Could not validate the item: "[ItemValidator] has found 1 errors, 0 warnings: \nErrors:{1. Item updatedAt must be > 1970-01-01}"' >&2; exit 1 ;; esac; fi"#;
+
     /// A fake `op` records its argv and stdin; the token must reach stdin only.
     #[cfg(unix)]
     fn fake_op(dir: &Path, list_output: &str) -> PathBuf {
@@ -1519,7 +1532,7 @@ mod tests {
             "echo '{\"id\":\"new1\"}'"
         };
         let script = format!(
-            "#!/bin/sh\necho \"ARGS $*\" >> '{log}'\nif [ \"$1\" = vault ]; then echo '{vaults_output}'; exit 0; fi\nif [ \"$2\" = list ]; then echo '{list_output}'; exit 0; fi\necho \"STDIN $(cat)\" >> '{log}'\n{fail}\n",
+            "#!/bin/sh\necho \"ARGS $*\" >> '{log}'\nif [ \"$1\" = vault ]; then echo '{vaults_output}'; exit 0; fi\nif [ \"$2\" = list ]; then echo '{list_output}'; exit 0; fi\nin=$(cat)\necho \"STDIN $in\" >> '{log}'\n{EDIT_NEEDS_UPDATED_AT}\n{fail}\n",
             log = log.display()
         );
         std::fs::write(&op, script).unwrap();
@@ -1915,7 +1928,9 @@ case "$1 $2" in
     cat "$D/items-$acct.json" ;;
   "vault list") cat "$D/vaults-$acct.json" ;;
   "item get") cat "$D/item.json" ;;
-  *) echo "STDIN $(cat)" >> "$D/calls.log"; echo '{{"id":"new1","vault":{{"id":"vX","name":"Vault X"}}}}' ;;
+  *) in=$(cat); echo "STDIN $in" >> "$D/calls.log"
+    {EDIT_NEEDS_UPDATED_AT}
+    echo '{{"id":"new1","vault":{{"id":"vX","name":"Vault X"}}}}' ;;
 esac
 "#,
             d = dir.display()
