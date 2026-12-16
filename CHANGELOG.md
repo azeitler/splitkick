@@ -7,6 +7,24 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.7.4] - 2026-12-16
+
+Built on Jean 0.1.73.
+
+### Changed
+
+- **1Password: all accounts, no duplicates.** "From 1Password" lists
+  Splitkick items from every account and vault, marks servers you already
+  added, and notes a locked account instead of failing. "Add to 1Password"
+  updates the existing item for this server wherever it is and says which
+  account and vault it wrote to. (#190)
+
+### Fixed
+
+- **Session links on the phone open other projects.** On a phone, a tap on a
+  link to a session in another project now opens that session. Before, the tap
+  closed the open session and went back to the tab.
+
 ## [1.7.3] - 2026-12-15
 
 Built on Jean 0.1.73.
@@ -4354,7 +4372,8 @@ Built on Jean 0.1.73.
     status now wins over a waiting status. It still does not hide a run that is
     in flight, scheduled, or crashed.
 
-[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.3...HEAD
+[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.4...HEAD
+[1.7.4]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.3...splitkick-v1.7.4
 [1.7.3]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.2...splitkick-v1.7.3
 [1.7.2]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.1...splitkick-v1.7.2
 [1.7.1]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.0...splitkick-v1.7.1
