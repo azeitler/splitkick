@@ -982,7 +982,10 @@ where
     let mut index = load_index_internal(app, worktree_id)?;
     let mut hydrated_sessions = Vec::new();
     for entry in &index.sessions {
-        let session = if let Some(metadata) = load_metadata_internal(app, &entry.id)? {
+        // With the metadata lock (order: index, then metadata): a save renames
+        // over metadata.json, and on Windows an unlocked read in between can
+        // fail with "not found" (#153).
+        let session = if let Some(metadata) = load_metadata(app, &entry.id)? {
             metadata.to_session()
         } else {
             // No metadata found - create minimal session from index entry
