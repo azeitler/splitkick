@@ -212,7 +212,7 @@ export function checkRemoteVersionCompatibility(
   const remoteLabel = formatJeanVersionLabel(remoteVersion)
   const message = localIsOlder
     ? `This ${PRODUCT_NAME} app is ${localLabel}, but the remote server is ${remoteLabel}. Consider updating this app for the best experience.`
-    : `This ${PRODUCT_NAME} app is ${localLabel}, but the remote server is ${remoteLabel}. Consider updating the remote Jean server (or using a matching app version).`
+    : `This ${PRODUCT_NAME} app is ${localLabel}, but the remote server is ${remoteLabel}. Consider updating the remote ${PRODUCT_NAME} server (or using a matching app version).`
 
   return {
     compatible: false,
@@ -240,9 +240,9 @@ export async function fetchRemoteServerInfo(
     }
     if (!res.ok) {
       if (res.status === 401) {
-        throw new Error('Invalid access token for this Jean server.')
+        throw new Error(`Invalid access token for this ${PRODUCT_NAME} server.`)
       }
-      throw new Error(`Jean server returned HTTP ${res.status}.`)
+      throw new Error(`${PRODUCT_NAME} server returned HTTP ${res.status}.`)
     }
 
     let body: {
@@ -256,7 +256,9 @@ export async function fetchRemoteServerInfo(
     try {
       body = await res.json()
     } catch {
-      throw new Error('The Jean server did not return a valid response.')
+      throw new Error(
+        `The ${PRODUCT_NAME} server did not return a valid response.`
+      )
     }
 
     return {
@@ -269,10 +271,10 @@ export async function fetchRemoteServerInfo(
     }
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') {
-      throw new Error('Timed out reaching the Jean server.')
+      throw new Error(`Timed out reaching the ${PRODUCT_NAME} server.`)
     }
     if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error('Timed out reaching the Jean server.')
+      throw new Error(`Timed out reaching the ${PRODUCT_NAME} server.`)
     }
     if (error instanceof Error) throw error
     throw new Error(String(error))

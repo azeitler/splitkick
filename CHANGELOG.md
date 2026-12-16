@@ -21,6 +21,11 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- **Splitkick, not Jean, in visible text.** Errors and warnings about a
+  remote server (wrong token, timeout, bad answer, version mismatch), the
+  address placeholder of the add-server form and one MCP tool hint still
+  said "Jean".
+
 - **HTML previews in remote windows.** A fenced `html` block in a window of
   a remote server showed "Preview unavailable." The preview frame now comes
   from this app, as in a local window.

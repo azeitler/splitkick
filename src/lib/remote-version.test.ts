@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { PRODUCT_NAME } from '@/lib/build-info'
 import {
   buildRemoteAuthUrl,
   checkRemoteVersionCompatibility,
@@ -80,7 +81,7 @@ describe('remote version helpers', () => {
     expect(result.compatible).toBe(false)
     if (!result.compatible) {
       expect(result.message).toContain(
-        'Consider updating the remote Jean server'
+        `Consider updating the remote ${PRODUCT_NAME} server`
       )
     }
   })
@@ -324,11 +325,13 @@ describe('SSO login proxy detection (issue #15)', () => {
     expect(isBlockingProbeError(new Error(SSO_PROXY_ERROR))).toBe(true)
     expect(
       isBlockingProbeError(
-        new Error('Invalid access token for this Jean server.')
+        new Error(`Invalid access token for this ${PRODUCT_NAME} server.`)
       )
     ).toBe(true)
     expect(
-      isBlockingProbeError(new Error('Timed out reaching the Jean server.'))
+      isBlockingProbeError(
+        new Error(`Timed out reaching the ${PRODUCT_NAME} server.`)
+      )
     ).toBe(false)
     expect(isBlockingProbeError('not an error')).toBe(false)
   })

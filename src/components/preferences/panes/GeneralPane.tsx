@@ -331,7 +331,7 @@ export const GeneralPane: React.FC<{ scope?: PreferencesPaneScope }> = ({
       queryKey: ['remote-server-info', activeRemoteConnection?.id],
       queryFn: () => {
         if (!activeRemoteConnection) {
-          throw new Error('No remote Jean server is connected.')
+          throw new Error(`No remote ${PRODUCT_NAME} server is connected.`)
         }
         return fetchRemoteServerInfo(
           activeRemoteConnection.url,

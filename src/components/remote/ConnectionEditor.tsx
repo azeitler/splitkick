@@ -618,7 +618,7 @@ export function ConnectionEditor({
               ...withTokenFromUrl(event.target.value, current.token),
             }))
           }
-          placeholder="https://jean.example.com/?token=..."
+          placeholder="https://splitkick.example.com/?token=..."
           required
           disabled={connectingId !== null}
         />

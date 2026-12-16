@@ -422,7 +422,7 @@ export function RemoteSetupStep({
               ...withTokenFromUrl(event.target.value, current.token),
             }))
           }
-          placeholder="https://jean.example.com/?token=..."
+          placeholder="https://splitkick.example.com/?token=..."
           required
           disabled={busy}
         />
