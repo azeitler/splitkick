@@ -262,6 +262,9 @@ const LOCAL_SHELL_COMMANDS = new Set([
   'take_background_resume',
   'get_open_at_login',
   'set_open_at_login',
+  // HTML previews load from this app's loopback listener, also in a window
+  // of a remote server (artifact_preview.rs).
+  'get_artifact_frame_url',
   // Full Disk Access is this Mac's, also in a window of a remote server.
   'get_full_disk_access_status',
   'open_full_disk_access_settings',

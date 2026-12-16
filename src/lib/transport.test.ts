@@ -528,6 +528,21 @@ describe('transport bootstrap', () => {
     })
   })
 
+  // The preview frame is served by this app's loopback listener. A remote
+  // server does not know the command, so the preview showed "unavailable".
+  it('asks this app for the HTML preview frame, also from a remote window', async () => {
+    const tauriInvoke = vi.fn().mockResolvedValue('http://127.0.0.1:1234/')
+    const transport = await loadRemoteNativeTransportModule(
+      undefined,
+      tauriInvoke
+    )
+
+    await expect(transport.invoke('get_artifact_frame_url')).resolves.toBe(
+      'http://127.0.0.1:1234/'
+    )
+    expect(tauriInvoke).toHaveBeenCalledWith('get_artifact_frame_url', undefined)
+  })
+
   it('opens remote worktrees in local Zed via ssh:// targets', async () => {
     const tauriInvoke = vi.fn().mockResolvedValue(undefined)
     const transport = await loadRemoteNativeTransportModule(
