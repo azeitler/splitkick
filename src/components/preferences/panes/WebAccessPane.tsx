@@ -454,27 +454,9 @@ export function onePasswordSaveMessage(result: OnePasswordSaveResult): {
   return { title, description: lines.join(' ') || undefined }
 }
 
-/** Why the main address is not a `tailscale serve` URL, or null. */
-const TailscaleAddressNote: React.FC<{
-  tailscale: TailscaleInfo | undefined
-}> = ({ tailscale }) => {
-  if (!tailscale) return null
-  if (!tailscale.installed) return <span>Tailscale is not installed.</span>
-  if (!tailscale.running)
-    return <span>{tailscaleNotRunningMessage(tailscale)}</span>
-  if (tailscale.serves.some(serve => serve.servesSplitkick)) return null
-  return (
-    <>
-      <span>tailscale serve is off. For an HTTPS main address, run:</span>
-      <ServeCommand port={tailscale.port} />
-    </>
-  )
-}
-
-const OnePasswordButton: React.FC<{
-  urls: OnePasswordItemUrl[]
-  tailscale: TailscaleInfo | undefined
-}> = ({ urls, tailscale }) => {
+const OnePasswordButton: React.FC<{ urls: OnePasswordItemUrl[] }> = ({
+  urls,
+}) => {
   const [saving, setSaving] = useState(false)
   const handleClick = useCallback(async () => {
     setSaving(true)
@@ -502,36 +484,37 @@ const OnePasswordButton: React.FC<{
   }, [urls])
 
   return (
-    <InlineField
-      label="1Password"
-      description="Save the access URLs and the token as a 1Password login item"
+    <SettingsSection
+      title="1Password"
+      anchorId="pref-web-access-section-1password"
     >
-      <div className="flex flex-col gap-1">
-        <Button
-          variant="outline"
-          className="w-fit"
-          onClick={() => void handleClick()}
-          disabled={saving || urls.length === 0}
-        >
-          <KeyRound className="h-4 w-4" />
-          Add to 1Password
-        </Button>
-        <div className="flex flex-col gap-1 text-xs text-muted-foreground">
-          {urls[0] ? (
-            <span>
-              Main address:{' '}
-              <code className="text-foreground">{urls[0].href}</code>
-            </span>
-          ) : (
-            <span>
-              Bind to an address other devices can reach, or serve it with
-              Tailscale, to get a URL to save.
-            </span>
-          )}
-          <TailscaleAddressNote tailscale={tailscale} />
+      <InlineField
+        label="Login item"
+        description="Access URLs and token as a 1Password login item"
+      >
+        <div className="flex flex-col gap-1">
+          <Button
+            variant="outline"
+            className="w-fit"
+            onClick={() => void handleClick()}
+            disabled={saving || urls.length === 0}
+          >
+            <KeyRound className="h-4 w-4" />
+            Add to 1Password
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            {urls[0] ? (
+              <>
+                Main address:{' '}
+                <code className="text-foreground">{urls[0].href}</code>
+              </>
+            ) : (
+              'Bind to an address other devices can reach, or serve it with Tailscale, to get a URL to save.'
+            )}
+          </span>
         </div>
-      </div>
-    </InlineField>
+      </InlineField>
+    </SettingsSection>
   )
 }
 
@@ -1212,25 +1195,22 @@ const WebAccessServerPane: React.FC = () => {
               </div>
             </InlineField>
           )}
-
-          {canUseOnePassword &&
-            onePassword?.installed &&
-            serverStatus?.running && (
-              <OnePasswordButton
-                urls={onePasswordItemUrls({
-                  boundUrl: showBoundUrl ? boundUrl : null,
-                  bindHost: activeBindHost,
-                  port: serverStatus.port,
-                  tailscaleServeUrl: tailscaleServe?.url ?? null,
-                  tailscale,
-                })}
-                tailscale={tailscale}
-              />
-            )}
         </div>
       </SettingsSection>
 
       {tailscale?.installed && <TailscaleSection info={tailscale} />}
+
+      {canUseOnePassword && onePassword?.installed && serverStatus?.running && (
+        <OnePasswordButton
+          urls={onePasswordItemUrls({
+            boundUrl: showBoundUrl ? boundUrl : null,
+            bindHost: activeBindHost,
+            port: serverStatus.port,
+            tailscaleServeUrl: tailscaleServe?.url ?? null,
+            tailscale,
+          })}
+        />
+      )}
 
       <WebAccessDeviceSection />
     </div>

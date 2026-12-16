@@ -611,8 +611,7 @@ describe('WebAccessPane Instance Name and 1Password', () => {
     )
   })
 
-  /** The text and controls next to the Add to 1Password button. */
-  async function onePasswordField(tailscale: TailscaleInfo) {
+  async function renderWithTailscale(tailscale: TailscaleInfo) {
     localBackend.value = true
     mockBackend({
       opInstalled: true,
@@ -626,8 +625,24 @@ describe('WebAccessPane Instance Name and 1Password', () => {
     return within(button.parentElement as HTMLElement)
   }
 
+  it('names the main address in the 1Password section, after Tailscale', async () => {
+    const field = await renderWithTailscale(tailnet())
+    expect(
+      await field.findByText('http://box.tail1234.ts.net:3456')
+    ).toBeInTheDocument()
+    // The serve notice is only in the Tailscale section.
+    expect(field.queryByText(/tailscale serve/)).not.toBeInTheDocument()
+    expect(screen.getByText('tailscale serve --bg 3456')).toBeInTheDocument()
+    const tailscaleTitle = screen.getByRole('heading', { name: 'Tailscale' })
+    const onePasswordTitle = screen.getByRole('heading', { name: '1Password' })
+    expect(
+      tailscaleTitle.compareDocumentPosition(onePasswordTitle) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
   it('names the serve URL as main address when tailscale serve is on', async () => {
-    const field = await onePasswordField(
+    const field = await renderWithTailscale(
       tailnet({
         serves: [
           {
@@ -642,42 +657,16 @@ describe('WebAccessPane Instance Name and 1Password', () => {
     expect(
       await field.findByText('https://box.tail1234.ts.net')
     ).toBeInTheDocument()
-    expect(field.queryByText(/tailscale serve is off/)).not.toBeInTheDocument()
   })
 
-  it('says tailscale serve is off, with the command to copy', async () => {
-    const field = await onePasswordField(tailnet())
-    expect(
-      await field.findByText('http://box.tail1234.ts.net:3456')
-    ).toBeInTheDocument()
-    expect(field.getByText(/tailscale serve is off/)).toBeInTheDocument()
-    expect(field.getByText('tailscale serve --bg 3456')).toBeInTheDocument()
-    expect(
-      field.getByRole('button', { name: 'Copy serve command' })
-    ).toBeInTheDocument()
-  })
-
-  it('says why no Tailscale address is used when Tailscale is down', async () => {
-    const field = await onePasswordField(
+  it('names the LAN address when Tailscale is stopped', async () => {
+    const field = await renderWithTailscale(
       tailnet({ running: false, state: 'Stopped' })
     )
     expect(
       await field.findByText('http://192.168.1.20:3456')
     ).toBeInTheDocument()
-    expect(
-      field.getByText('Tailscale is stopped. Connect it in the Tailscale app.')
-    ).toBeInTheDocument()
-    expect(field.queryByText(/tailscale serve/)).not.toBeInTheDocument()
-  })
-
-  it('says when Tailscale is not installed', async () => {
-    const field = await onePasswordField(
-      tailnet({ installed: false, running: false })
-    )
-    expect(
-      await field.findByText('Tailscale is not installed.')
-    ).toBeInTheDocument()
-    expect(field.getByText('http://192.168.1.20:3456')).toBeInTheDocument()
+    expect(field.queryByText(/Tailscale is stopped/)).not.toBeInTheDocument()
   })
 
   it('says where a save went and what it left alone (#190)', () => {

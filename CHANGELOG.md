@@ -21,10 +21,9 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   `tailscale serve` HTTPS URL, then the MagicDNS name, then the Tailscale
   IP, then the bound address. The MagicDNS name and the Tailscale IP are
   saved also without `tailscale serve`, when the server listens on them.
-  Items saved with the old order are still found and updated. Below the
-  button, Settings → Web Access names the main address, and says when
-  `tailscale serve` is off (with the command to copy) or why Tailscale is
-  not used. (#190)
+  Items saved with the old order are still found and updated. In
+  Settings → Web Access, the 1Password section now comes after the
+  Tailscale section and names the item's main address. (#190)
 
 ## [1.7.5] - 2026-12-16
 
