@@ -7,6 +7,10 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.7.5] - 2026-12-16
+
+Built on Jean 0.1.73.
+
 ### Added
 
 - **Filter the Recent tab by state.** A switch on top of the sidebar Recent
@@ -20,7 +24,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   window. The row's button now opens the server's details in the Servers tab.
 
 - **Window titles name the view.** Every view sets the window title (for
-  example "Splitkick › Servers › Build server" or "jean › my-feature ›
+  example "Splitkick › Servers › Build server" or "Acme › my-feature ›
   session"), and the main window starts with "Local ›" while a server window
   is open.
 
@@ -34,6 +38,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - **HTML previews in remote windows.** A fenced `html` block in a window of
   a remote server showed "Preview unavailable." The preview frame now comes
   from this app, as in a local window.
+
+- **The cursor stays after a mention.** A key typed right after an inserted
+  @ mention, # context or / skill no longer lands at the end of the text. (#184)
+
+- **"Was updated" notice in Web Access.** After a server update, the notice
+  could be lost when the connection came up before the page had loaded.
+
+- **Session lists on Windows.** Listing sessions while one is saved no longer
+  fails with "not found". (#153)
 
 ## [1.7.4] - 2026-12-16
 
@@ -4400,7 +4413,8 @@ Built on Jean 0.1.73.
     status now wins over a waiting status. It still does not hide a run that is
     in flight, scheduled, or crashed.
 
-[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.4...HEAD
+[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.5...HEAD
+[1.7.5]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.4...splitkick-v1.7.5
 [1.7.4]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.3...splitkick-v1.7.4
 [1.7.3]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.2...splitkick-v1.7.3
 [1.7.2]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.1...splitkick-v1.7.2
