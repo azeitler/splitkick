@@ -275,6 +275,11 @@ test.describe('Folder icon and color (#186)', () => {
       .toEqual({ folderId: zeta.id, icon: 'building-2', color: '#3B82F6' })
     if (capture) await shot(page, 'folder-style-dialog')
 
+    // The picker closes on the click. Radix drops its layer in an effect
+    // cleanup, after the DOM is gone; until then the picker is still the top
+    // layer and the dialog ignores Escape. The same cleanups move the focus
+    // back to the picker's button, so wait for that.
+    await expect(dialog.getByRole('button', { name: 'Icon' })).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(dialog).toHaveCount(0)
     return glyph
