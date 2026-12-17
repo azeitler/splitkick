@@ -7,13 +7,16 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.7.6] - 2026-12-17
+
+Built on Jean 0.1.73.
+
 ### Fixed
 
-- **Save to 1Password updates the existing item again.** Settings → Web
-  Access → Save to 1Password failed with "Item updatedAt must be >
-  1970-01-01" whenever a Splitkick item for this server already existed:
-  the 1Password CLI rejects an edit template without an `updated_at` time.
-  Splitkick now adds it, so the item is updated instead. (#190)
+- **Add to 1Password updates the existing item again.** In Settings → Web
+  Access, Add to 1Password failed with "Item updatedAt must be >
+  1970-01-01" when a Splitkick item for this server already existed. The
+  item is now updated. (#190)
 
 - **The Tailscale address is the 1Password item's main URL.** Add to
   1Password made the IP address the main URL and put it in the connect
@@ -4431,7 +4434,8 @@ Built on Jean 0.1.73.
     status now wins over a waiting status. It still does not hide a run that is
     in flight, scheduled, or crashed.
 
-[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.5...HEAD
+[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.6...HEAD
+[1.7.6]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.5...splitkick-v1.7.6
 [1.7.5]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.4...splitkick-v1.7.5
 [1.7.4]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.3...splitkick-v1.7.4
 [1.7.3]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.2...splitkick-v1.7.3
