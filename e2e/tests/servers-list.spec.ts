@@ -179,6 +179,96 @@ test.describe('with a project open and the Servers tab showing', () => {
   })
 })
 
+// An outdated server updates from its row, without opening its window: the
+// list posts `apply_server_update` to the server's own `/api/invoke`, then
+// waits until it answers with the new version.
+test('updates an outdated server from its row', async ({ mockPage }) => {
+  let version = '1.0.0'
+  let releaseApply: () => void = () => undefined
+  const applyGate = new Promise<void>(resolve => {
+    releaseApply = resolve
+  })
+  const commands: string[] = []
+  const json = (body: object) => ({
+    status: 200,
+    contentType: 'application/json',
+    headers: { 'access-control-allow-origin': '*' },
+    body: JSON.stringify(body),
+  })
+  await mockPage.route('https://build.example/**', async route => {
+    const request = route.request()
+    if (request.method() === 'POST' && request.url().includes('/api/invoke')) {
+      const { command } = request.postDataJSON() as { command: string }
+      commands.push(command)
+      if (command === 'check_server_update') {
+        return route.fulfill(
+          json({
+            ok: true,
+            data: {
+              updateAvailable: version === '1.0.0',
+              currentVersion: version,
+              latestVersion: '1.0.1',
+              canUpdate: true,
+              channel: 'server',
+            },
+          })
+        )
+      }
+      if (command === 'apply_server_update') {
+        await applyGate
+        version = '1.0.1'
+        return route.fulfill(
+          json({
+            ok: true,
+            data: {
+              success: true,
+              version: '1.0.1',
+              message: 'Installed',
+              restartScheduled: true,
+            },
+          })
+        )
+      }
+      return route.fulfill(json({ ok: false, error: 'Unknown command' }))
+    }
+    return route.fulfill(
+      json({
+        ok: true,
+        appVersion: '1.0.0',
+        serverVersion: version,
+        instance: { color: '#F97316', icon: 'hammer', group: 'Office' },
+      })
+    )
+  })
+  await asDesktopApp(mockPage)
+  await mockPage.addInitScript(connections => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    ;(window as any).__TAURI_INTERNALS__.invoke = (command: string) =>
+      Promise.resolve(
+        command === 'get_remote_connection_secrets' ? connections : null
+      )
+  }, CONNECTIONS.filter(c => c.id === 'r-old'))
+  await mockPage.reload()
+  await openServers(mockPage)
+
+  const button = mockPage.getByTestId('server-update-r-old')
+  await expect(button).toHaveAttribute('aria-label', 'Update Build box to 1.0.1')
+  await expect(mockPage.getByTestId('server-update-local')).toHaveCount(0)
+  await shot(mockPage, 'server-update-offer')
+
+  await button.click()
+  const line = mockPage.getByTestId('sidebar-server-update-r-old')
+  await expect(line).toHaveText('Updating to 1.0.1…')
+  await expect(button).toBeDisabled()
+  await shot(mockPage, 'server-update-running')
+
+  releaseApply()
+  await expect(line).toHaveText('Updated to 1.0.1', { timeout: 15_000 })
+  await expect(button).toHaveCount(0)
+  expect(commands).toContain('apply_server_update')
+  await shot(mockPage, 'server-update-done')
+})
+
 async function shot(page: Page, name: string) {
   const dir = process.env.CAPTURE_DIR
   if (!dir) return

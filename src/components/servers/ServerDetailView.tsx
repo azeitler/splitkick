@@ -43,10 +43,19 @@ import {
   formatJeanVersionLabel,
   getLocalJeanVersion,
 } from '@/lib/remote-version'
+import {
+  serverUpdateOffer,
+  useServerUpdateChecks,
+} from '@/lib/remote-server-update'
 import { openServerView } from '@/lib/servers-view'
 import { reloadApp as reloadWebApp } from '@/lib/web-reload-log'
 import { ConnectionEditor } from '@/components/remote/ConnectionEditor'
 import { ServerTile } from './ServerTile'
+import {
+  ServerUpdateButton,
+  serverUpdateLine,
+  useRemoteUpdateState,
+} from './ServerUpdateControl'
 import {
   ServerConnectButton,
   connectionWindowsKey,
@@ -114,6 +123,10 @@ function ServerInfoView({ serverId }: { serverId: string }) {
   const hasToolbar = useHasWindowToolbar()
   const now = useNow()
   const probe = useServerProbe(entry)
+  const [check] = useServerUpdateChecks(entry ? [entry] : [], [
+    !!probe.data && !probe.isError,
+  ])
+  const updateState = useRemoteUpdateState(serverId)
   const { query, refresh } = useInstanceInfo(entry)
   const [editing, setEditing] = useState(false)
   const queryClient = useQueryClient()
@@ -156,6 +169,8 @@ function ServerInfoView({ serverId }: { serverId: string }) {
     ? (probe.data?.appVersion ?? info?.identity.appVersion ?? null)
     : null
   const style = effectiveInstanceStyle(entry, probe.data)
+  const offer = serverUpdateOffer(entry, check?.data)
+  const update = serverUpdateLine(offer, updateState)
   const isActive = native && getActiveConnectionId() === entry.id
 
   if (editing && entry.connection) {
@@ -266,6 +281,7 @@ function ServerInfoView({ serverId }: { serverId: string }) {
             )}
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            <ServerUpdateButton entry={entry} offer={offer} />
             <Button
               variant="outline"
               size="sm"
@@ -303,6 +319,23 @@ function ServerInfoView({ serverId }: { serverId: string }) {
             )}
           </div>
         </section>
+
+        {update && (
+          <p
+            className={cn(
+              'rounded-md border p-3 text-sm',
+              update.tone === 'error' &&
+                'border-destructive/40 bg-destructive/10',
+              update.tone === 'warn' && 'border-amber-500/40 bg-amber-500/10',
+              update.tone === 'ok' && 'border-green-500/40 bg-green-500/10',
+              update.tone === 'info' && 'border-border bg-muted/40'
+            )}
+            data-testid="server-detail-update"
+            data-tone={update.tone}
+          >
+            {update.text}
+          </p>
+        )}
 
         {serverWarnings(entry, probe).map(warning => (
           <Notice key={warning.kind} testId={`server-detail-${warning.kind}`}>

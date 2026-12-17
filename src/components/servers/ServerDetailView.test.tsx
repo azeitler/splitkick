@@ -90,6 +90,12 @@ const mocks = vi.hoisted(() => ({
     async (id: string, input: Record<string, unknown>) => ({ id, ...input })
   ),
   removeRemoteConnection: vi.fn(async () => undefined),
+  check: undefined as Record<string, unknown> | undefined,
+}))
+
+vi.mock('@/lib/remote-server-update', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useServerUpdateChecks: () => [{ data: mocks.check }],
 }))
 
 vi.mock('@/lib/instance-info', async importOriginal => ({
@@ -160,6 +166,37 @@ describe('ServerDetailView', () => {
       refetch: vi.fn(),
     }
     mocks.query = { data: info, isLoading: false, isError: false }
+    mocks.check = undefined
+  })
+
+  it('offers Update when the server reports one', () => {
+    mocks.check = {
+      updateAvailable: true,
+      currentVersion: '1.0.0',
+      latestVersion: '1.0.1',
+      canUpdate: true,
+      channel: 'server',
+    }
+    render(<ServerDetailView serverId="r1" />)
+    expect(screen.getByTestId('server-update-r1')).toHaveTextContent('Update')
+    expect(screen.getByTestId('server-detail-update')).toHaveTextContent(
+      'Update 1.0.1 available'
+    )
+  })
+
+  it('shows why a server cannot update, without a button', () => {
+    mocks.check = {
+      updateAvailable: true,
+      currentVersion: '1.0.0',
+      latestVersion: '1.0.1',
+      canUpdate: false,
+      reason: 'Runs in a container',
+    }
+    render(<ServerDetailView serverId="r1" />)
+    expect(screen.queryByTestId('server-update-r1')).not.toBeInTheDocument()
+    expect(screen.getByTestId('server-detail-update')).toHaveTextContent(
+      'Runs in a container'
+    )
   })
 
   it('shows runtime, CLIs, accounts and services, never the token', () => {

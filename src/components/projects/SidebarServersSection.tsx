@@ -1,5 +1,14 @@
 import { useCallback, useState } from 'react'
-import { Info, Monitor, Plus, Search, TriangleAlert, X } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import {
+  ArrowUpCircle,
+  Info,
+  Monitor,
+  Plus,
+  Search,
+  TriangleAlert,
+  X,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Tooltip,
@@ -23,6 +32,13 @@ import {
   type RemoteInstanceStyle,
   type RemoteServerInfo,
 } from '@/lib/remote-version'
+import {
+  runRemoteServerUpdate,
+  serverUpdateOffer,
+  useRemoteUpdateStore,
+  useServerUpdateChecks,
+  type ServerUpdateOffer,
+} from '@/lib/remote-server-update'
 import { openAddServer, openServerView } from '@/lib/servers-view'
 import { cn } from '@/lib/utils'
 import { useUIStore } from '@/store/ui-store'
@@ -33,6 +49,12 @@ import {
   type ConnectAction,
 } from '@/components/servers/ServerConnectButton'
 import { ServerTile, type ServerStatus } from '@/components/servers/ServerTile'
+import {
+  ServerUpdateButton,
+  canRunUpdate,
+  serverUpdateLine,
+  useRemoteUpdateState,
+} from '@/components/servers/ServerUpdateControl'
 import {
   SIDEBAR_PROJECT_ROW_PADDING,
   SIDEBAR_ROW_SELECTED,
@@ -192,6 +214,10 @@ export function ServerList({
     ? allEntries.filter(entry => entry.id === onlyId)
     : allEntries
   const probes = useServerProbes(entries)
+  const checks = useServerUpdateChecks(
+    entries,
+    probes.map(probe => !!probe.data && !probe.isError)
+  )
   const activeConnectionId = getActiveConnectionId()
   const openIds = useOpenConnectionWindows()
 
@@ -203,6 +229,7 @@ export function ServerList({
         const style = effectiveInstanceStyle(entry, probe?.data)
         return {
           entry,
+          offer: serverUpdateOffer(entry, checks[index]?.data),
           probe: {
             data: probe?.data,
             isError: probe?.isError ?? false,
@@ -229,6 +256,12 @@ export function ServerList({
 
   return (
     <>
+      {!onlyId && (
+        <UpdateAllButton
+          items={sections.flatMap(section => section.items)}
+          className="mx-2 mb-1"
+        />
+      )}
       {sections.map(section => (
         <div key={section.group ?? ''} data-testid="sidebar-servers-group">
           {section.group && (
@@ -236,11 +269,12 @@ export function ServerList({
               {section.group}
             </div>
           )}
-          {section.items.map(({ entry, probe, style }) => (
+          {section.items.map(({ entry, probe, style, offer }) => (
             <SidebarServerRow
               key={entry.id}
               entry={entry}
               probe={probe}
+              offer={offer}
               style={style}
               windowState={
                 isNativeApp()
@@ -255,6 +289,49 @@ export function ServerList({
         </div>
       ))}
     </>
+  )
+}
+
+/** From this many outdated servers on, the list offers to update them all. */
+export const UPDATE_ALL_MIN = 2
+
+/**
+ * "Update all outdated": runs the same update as each row's button, for
+ * every server that can update now. Each row shows its own progress.
+ */
+function UpdateAllButton({
+  items,
+  className,
+}: {
+  items: { entry: ServerEntry; offer: ServerUpdateOffer | null }[]
+  className?: string
+}) {
+  const queryClient = useQueryClient()
+  const states = useRemoteUpdateStore(state => state.states)
+  const ready = items.filter(
+    item =>
+      item.offer &&
+      states[item.entry.id]?.phase !== 'ready' &&
+      !item.offer.readyToRestart &&
+      canRunUpdate(item.offer, states[item.entry.id])
+  )
+  if (ready.length < UPDATE_ALL_MIN) return null
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={() => {
+        for (const item of ready) {
+          void runRemoteServerUpdate(item.entry, item.offer, queryClient)
+        }
+      }}
+      className={cn('h-7 w-[calc(100%-1rem)] text-xs', className)}
+      data-testid="servers-update-all"
+    >
+      <ArrowUpCircle className="size-3.5" />
+      Update all outdated ({ready.length})
+    </Button>
   )
 }
 
@@ -296,6 +373,7 @@ export function groupServerEntries<T extends { group: string | null }>(
 function SidebarServerRow({
   entry,
   probe,
+  offer,
   style,
   windowState,
   selected,
@@ -304,6 +382,7 @@ function SidebarServerRow({
 }: {
   entry: ServerEntry
   probe: ServerProbe
+  offer: ServerUpdateOffer | null
   style: RemoteInstanceStyle | null
   /** Which window shows this server; null in Web Access (no windows). */
   windowState: ConnectAction | null
@@ -329,6 +408,8 @@ function SidebarServerRow({
   const warnings = serverWarnings(entry, probe)
   const warning = warnings[0]
   const address = entry.url ? displayUrl(entry.url) : null
+  const updateState = useRemoteUpdateState(entry.id)
+  const update = serverUpdateLine(offer, updateState)
 
   return (
     <div
@@ -344,7 +425,12 @@ function SidebarServerRow({
         type="button"
         onClick={() => onOpen(entry.id)}
         aria-current={selected ? 'page' : undefined}
-        title={[entry.url, host, ...warnings.map(item => item.message)]
+        title={[
+          entry.url,
+          host,
+          ...warnings.map(item => item.message),
+          update?.text,
+        ]
           .filter(Boolean)
           .join('\n')}
         className={cn(
@@ -378,7 +464,21 @@ function SidebarServerRow({
               </span>
             )}
           </span>
-          {warning ? (
+          {update && (updateState || !warning) ? (
+            <span
+              data-testid={`sidebar-server-update-${entry.id}`}
+              data-tone={update.tone}
+              className={cn(
+                'truncate text-xs',
+                update.tone === 'error' && 'text-destructive',
+                update.tone === 'warn' && 'text-amber-600 dark:text-amber-400',
+                update.tone === 'ok' && 'text-green-600 dark:text-green-400',
+                update.tone === 'info' && 'text-muted-foreground'
+              )}
+            >
+              {update.text}
+            </span>
+          ) : warning ? (
             <span
               data-testid={`sidebar-server-warning-${entry.id}`}
               data-kind={warning.kind}
@@ -402,6 +502,7 @@ function SidebarServerRow({
           )}
         </span>
       </button>
+      <ServerUpdateButton entry={entry} offer={offer} compact />
       {onDetails ? (
         <Tooltip>
           <TooltipTrigger asChild>

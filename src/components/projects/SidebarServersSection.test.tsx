@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { render, screen, waitFor, within } from '@/test/test-utils'
 import type * as InstanceInfoModule from '@/lib/instance-info'
 import type * as RemoteConnectionsModule from '@/lib/remote-connections'
+import type * as RemoteServerUpdateModule from '@/lib/remote-server-update'
+import { useRemoteUpdateStore } from '@/lib/remote-server-update'
 import { SidebarServersSection, serverMatches } from './SidebarServersSection'
 
 const LOCAL_VERSION = '1.7.0'
@@ -18,6 +20,15 @@ const mocks = vi.hoisted(() => ({
   activateConnection: vi.fn(async () => undefined),
   probeError: false,
   probeData: {} as Record<string, unknown>,
+  checks: {} as Record<string, Record<string, unknown>>,
+  runUpdate: vi.fn(async () => ({ phase: 'updated', version: '1.7.6' })),
+}))
+
+vi.mock('@/lib/remote-server-update', async importOriginal => ({
+  ...(await importOriginal<typeof RemoteServerUpdateModule>()),
+  useServerUpdateChecks: (entries: { id: string }[]) =>
+    entries.map(entry => ({ data: mocks.checks[entry.id] })),
+  runRemoteServerUpdate: mocks.runUpdate,
 }))
 
 vi.mock('@/lib/environment', async importOriginal => ({
@@ -67,6 +78,8 @@ describe('SidebarServersSection', () => {
     mocks.native = true
     mocks.probeError = false
     mocks.probeData = {}
+    mocks.checks = {}
+    useRemoteUpdateStore.setState({ states: {} })
     mocks.openWindows = []
     mocks.connections = [
       { id: 'r1', name: 'Acme box', url: 'https://box.example', token: 't' },
@@ -243,5 +256,94 @@ describe('SidebarServersSection', () => {
     expect(groups[0]).toHaveTextContent('Build box')
     expect(groups[1]).toHaveTextContent('Office')
     expect(groups[1]).toHaveTextContent('Acme box')
+  })
+
+  describe('update an outdated server', () => {
+    const available = (patch: Record<string, unknown> = {}) => ({
+      updateAvailable: true,
+      currentVersion: '1.6.6',
+      latestVersion: '1.7.6',
+      canUpdate: true,
+      reason: null,
+      channel: 'server',
+      hostInstall: { phase: 'idle' },
+      ...patch,
+    })
+
+    it('offers Update on an outdated row and runs it', async () => {
+      mocks.checks = { r1: available() }
+      render(<SidebarServersSection />)
+      const button = screen.getByTestId('server-update-r1')
+      expect(button).toHaveAccessibleName('Update Acme box to 1.7.6')
+      expect(screen.queryByTestId('server-update-r2')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('server-update-local')).not.toBeInTheDocument()
+      await userEvent.click(button)
+      expect(mocks.runUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'r1' }),
+        expect.objectContaining({ latestVersion: '1.7.6' }),
+        expect.anything()
+      )
+    })
+
+    it('shows progress and the result on the row', () => {
+      mocks.checks = { r1: available() }
+      useRemoteUpdateStore.setState({
+        states: { r1: { phase: 'restarting', version: '1.7.6' } },
+      })
+      const { rerender } = render(<SidebarServersSection />)
+      expect(screen.getByTestId('sidebar-server-update-r1')).toHaveTextContent(
+        'Restarting…'
+      )
+      expect(screen.getByTestId('server-update-r1')).toBeDisabled()
+
+      useRemoteUpdateStore.setState({
+        states: {
+          r1: { phase: 'error', version: '1.7.6', message: 'Sessions run' },
+        },
+      })
+      rerender(<SidebarServersSection />)
+      expect(screen.getByTestId('sidebar-server-update-r1')).toHaveTextContent(
+        'Update failed: Sessions run'
+      )
+      // An error leaves the button for a retry.
+      expect(screen.getByTestId('server-update-r1')).toBeEnabled()
+    })
+
+    it('shows the reason instead of the button when the host cannot update', () => {
+      mocks.checks = {
+        r1: available({ canUpdate: false, reason: 'Runs in a container' }),
+      }
+      mocks.probeData = {
+        r1: { ok: true, appVersion: LOCAL_VERSION, serverVersion: null },
+      }
+      render(<SidebarServersSection />)
+      expect(screen.queryByTestId('server-update-r1')).not.toBeInTheDocument()
+      expect(screen.getByTestId('sidebar-server-update-r1')).toHaveTextContent(
+        'Update 1.7.6 available · Runs in a container'
+      )
+    })
+
+    it('offers Restart when a desktop host is ready', () => {
+      mocks.checks = {
+        r1: available({ channel: 'desktop', hostInstall: { phase: 'ready' } }),
+      }
+      render(<SidebarServersSection />)
+      expect(screen.getByTestId('server-update-r1')).toHaveAccessibleName(
+        'Restart Acme box to apply the update'
+      )
+    })
+
+    it('updates all outdated servers from one button', async () => {
+      mocks.checks = { r1: available() }
+      const { rerender } = render(<SidebarServersSection />)
+      expect(screen.queryByTestId('servers-update-all')).not.toBeInTheDocument()
+
+      mocks.checks = { r1: available(), r2: available() }
+      rerender(<SidebarServersSection />)
+      const all = screen.getByTestId('servers-update-all')
+      expect(all).toHaveTextContent('Update all outdated (2)')
+      await userEvent.click(all)
+      expect(mocks.runUpdate).toHaveBeenCalledTimes(2)
+    })
   })
 })

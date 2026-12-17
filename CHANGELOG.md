@@ -7,6 +7,16 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- **Update an outdated server from the server list.** A remote server with an
+  update shows an Update button on its row, on its details page and in the
+  Server connections dialog. The update runs on that server without opening
+  its window, and the row shows the progress and the result. A desktop host
+  asks for Restart when it has installed the update. A host that cannot update
+  itself shows the reason instead. With two or more outdated servers, "Update
+  all outdated" updates them together.
+
 ### Changed
 
 - **The phone project view shows one worktree with its sessions.** Worktrees
