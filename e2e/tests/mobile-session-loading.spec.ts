@@ -250,9 +250,7 @@ test.describe('Phone: opening a session on a slow connection', () => {
       'data-entry',
       'modal'
     )
-    await expect(
-      mockPage.getByTestId(`worktree-expand-${worktreeA.id}`)
-    ).toBeVisible()
+    await expect(mockPage.getByTestId('mobile-worktree-header')).toBeVisible()
     await expect(mockPage.getByTestId('session-chat-modal-swipe')).toHaveCount(
       0
     )
@@ -278,9 +276,7 @@ test.describe('Phone: opening a session on a slow connection', () => {
       'data-entry',
       'modal'
     )
-    await expect(
-      mockPage.getByTestId(`worktree-expand-${worktreeA.id}`)
-    ).toBeVisible()
+    await expect(mockPage.getByTestId('mobile-worktree-header')).toBeVisible()
     await expect(mockPage.getByTestId('session-chat-modal-swipe')).toHaveCount(
       0
     )

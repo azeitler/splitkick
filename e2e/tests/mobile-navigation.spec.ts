@@ -173,17 +173,16 @@ test.describe('Phone navigation', () => {
     }
   })
 
-  test('lists the sessions of a worktree and opens the one tapped', async ({
+  test('shows the sessions of the active worktree and opens the one tapped', async ({
     mockPage,
   }) => {
     await (await projectCard(mockPage)).click()
     const layer = mockPage.getByTestId('mobile-project-layer')
 
-    const toggle = layer.getByTestId(`worktree-expand-${worktree.id}`)
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    await toggle.click()
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-
+    // The one worktree is the active one; its sessions show without a tap.
+    await expect(layer.getByTestId('mobile-worktree-header')).toContainText(
+      'fuzzy-tiger'
+    )
     const list = layer.getByTestId(`worktree-sessions-${worktree.id}`)
     await expect(list.getByRole('button')).toHaveCount(3)
     // A phone touch target (min-h-11), not a desktop tree row. In rem: the
@@ -318,7 +317,6 @@ test.describe('Phone session menu at true size', () => {
   }) => {
     await (await projectCard(mockPage)).click()
     const layer = mockPage.getByTestId('mobile-project-layer')
-    await layer.getByTestId(`worktree-expand-${worktree.id}`).click()
     await layer
       .getByTestId(`worktree-sessions-${worktree.id}`)
       .getByRole('button', { name: /Opened earlier/ })

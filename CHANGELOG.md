@@ -7,6 +7,12 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Changed
+
+- **The phone project view shows one worktree with its sessions.** Worktrees
+  shows the last used worktree with its sessions in the desktop's status
+  groups, a dropdown to switch the worktree, and New session always in view.
+
 ### Fixed
 
 - **Queued messages start when the run ends.** A message queued for a busy

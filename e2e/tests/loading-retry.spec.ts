@@ -285,9 +285,7 @@ test.describe('Phone: Retry after a lost first answer', () => {
 
     const state = await retry(mockPage)
     await expect(state).toHaveCount(0, { timeout: 15_000 })
-    await expect(
-      mockPage.getByTestId(`worktree-expand-${worktree.id}`)
-    ).toBeVisible()
+    await expect(mockPage.getByTestId('mobile-worktree-header')).toBeVisible()
   })
 
   test('session messages: Retry loads them', async ({ mockPage }) => {

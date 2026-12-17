@@ -242,7 +242,7 @@ test.describe('phone', () => {
     },
   })
 
-  test('the worktree list groups the run sessions too', async ({
+  test('the worktree view groups the run sessions too', async ({
     mockPage,
   }) => {
     await mockPage.getByTestId('mobile-home-segment-projects').click()
@@ -251,7 +251,6 @@ test.describe('phone', () => {
       .getByRole('button', { name: 'Acme' })
       .click()
     const layer = mockPage.getByTestId('mobile-project-layer')
-    await layer.getByTestId(`worktree-expand-${worktree.id}`).click()
 
     const list = layer.getByTestId(`worktree-sessions-${worktree.id}`)
     await expect(list).toContainText('Fix login timeout')

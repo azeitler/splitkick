@@ -75,13 +75,44 @@ The project layer is entered one of two ways, decided once when it opens:
   session goes back to the tab.
 
 Inside a project, `MobileProjectSegments` switches the canvas between
-**Worktrees** (the worktree list, then the open issues) and **Recent** (the
-project's recent sessions and activity), like the desktop sidebar's Projects /
-Recent tabs. A phone has no sidebar tree, so each worktree row gets a chevron
-(`CanvasWorktreeSessions.tsx`) that lists its sessions under the row; a tap on
-a session opens it, a tap on the row still opens the worktree. The expansion is
-local canvas state, not the sidebar's `expandedWorktreeIds`. The choice lives in `ui-store.mobileProjectSegment` (not
-persisted). On the phone the overview never stacks above the worktrees.
+**Worktrees** and **Recent** (the project's recent sessions and activity), like
+the desktop sidebar's Projects / Recent tabs. The choice lives in
+`ui-store.mobileProjectSegment` (not persisted). On the phone the overview
+never stacks above the worktrees.
+
+**Worktrees shows one worktree, not a list** (`MobileWorktreeView.tsx`). The
+canvas renders it in place of its worktree list below the breakpoint; the
+desktop list, its filter tabs and its search are desktop only.
+
+- A header card names the active worktree: status dot, name, branch, session
+  count. A tap opens the switcher, a Radix `Popover` under the header: every
+  ready worktree in the canvas order (base first, then the project's worktree
+  sort), a check on the active one, a filter field above
+  `WORKTREE_FILTER_THRESHOLD` (6) worktrees, and "New worktree" (the same
+  dialog as the project menu). A short list needs no filter, and the field
+  would only cost a row.
+- Below it, the worktree's sessions at once, in the canvas' own status groups:
+  `WorktreeSection.groups` is the `groupCardsByStatus` result the canvas
+  computes anyway, so the phone does not group a second time. Scheduled runs
+  sit in the collapsed `ScheduledRunsGroup`. Rows are `SessionShortcutRows`
+  with `layout="line"`: one line, unread dot, short time ago (`4m`), the
+  session context menu on long press, 44px tall.
+- **Which worktree** (`pickMobileWorktreeId`): the worktree of
+  `chat-store.lastOpenedPerProject[projectId]`, else the one with the newest
+  session activity, else the base worktree. A switch writes the desktop
+  canvas selection (`selectWorktree`, `registerWorktreePath`) and
+  `lastOpenedPerProject`, which is persisted, so desktop and phone agree. The
+  entry needs a session id, so a pick of a worktree without sessions stays
+  local until a session opens in the project.
+- "New session" (`MobileNewSessionBar`) is a footer under the scroll area, so
+  it is always in view and never covers the last row; it respects
+  `--safe-area-bottom`. It opens the new-session picker for the active
+  worktree (`origin: 'canvas'`); a long press offers "New Session with
+  Role…". The project layer covers the tab bar, so the footer is the bottom
+  edge.
+
+Per-worktree actions of the desktop row (diff, PR, labels, git sync) are not
+on the phone view; see the gap analysis.
 
 Push mode listens for the session closing with a layout effect, keyed to the
 project id. Opening a session in another project remounts the canvas, and the
@@ -292,8 +323,10 @@ disable the matching handlers in web access and on mobile (gate on
 
 ## Testing
 
-`e2e/tests/mobile-navigation.spec.ts` is the one spec at a phone viewport
-(390x844, touch); `e2e/tests/preferences.spec.ts` widens to 1280x720 to
+`e2e/tests/mobile-navigation.spec.ts` covers the phone navigation at a phone
+viewport (390x844, touch), and `e2e/tests/mobile-worktree-view.spec.ts` the
+project view (set `MOBILE_SCREENSHOT_DIR` for screenshots); other `mobile-*`
+specs cover single features; `e2e/tests/preferences.spec.ts` widens to 1280x720 to
 _escape_ the mobile layout. The rest is covered by unit tests:
 
 - `src/components/mobile/*.test.ts(x)` — the tab shell, tab bar, each tab,

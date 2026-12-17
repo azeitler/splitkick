@@ -33,8 +33,9 @@ describe('ProjectCanvasView home columns', () => {
   })
 
   it('heads the worktree column like the two beside it', () => {
+    // Not on the phone: its Worktrees / Recent switch already names it.
     expect(source).toMatch(
-      /<WorktreeColumnFrame\s+labelled=\{showHomeColumns\}/
+      /<WorktreeColumnFrame\s+\/\/[^\n]*\n\s+labelled=\{showHomeColumns && !isMobile\}/
     )
     // "Worktrees" by default, "Base session" for a plain project (#93).
     expect(source).toContain("title = 'Worktrees'")

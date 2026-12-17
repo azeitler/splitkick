@@ -41,6 +41,18 @@ export function formatRelativeTime(
 }
 
 /**
+ * {@link formatRelativeTime} without the "ago", for one-line rows where the
+ * column already reads as an age — `now`, `5m`, `3h`, `2d`.
+ */
+export function formatShortRelativeTime(
+  timestamp: number,
+  now = Date.now()
+): string {
+  const label = formatRelativeTime(timestamp, now)
+  return label === 'just now' ? 'now' : label.replace(/ ago$/, '')
+}
+
+/**
  * Compact label for a time ahead — `now`, `in 5m`, `in 3h`, `in 2d`.
  * A time already past reads `now` (it fires on the next tick).
  *

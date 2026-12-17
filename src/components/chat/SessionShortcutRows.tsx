@@ -5,13 +5,18 @@ import { RoleBadge } from '@/components/graphs/RoleBadge'
 import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { StatusIndicator } from '@/components/ui/status-indicator'
 import { getLabelTextColor } from '@/lib/label-colors'
-import { formatMessageTimestamp, formatRelativeTime } from '@/lib/relative-time'
+import {
+  formatMessageTimestamp,
+  formatRelativeTime,
+  formatShortRelativeTime,
+} from '@/lib/relative-time'
 import { cn } from '@/lib/utils'
 import { usePreferences } from '@/services/preferences'
 import { useChatStore } from '@/store/chat-store'
 import { useProjectsStore } from '@/store/projects-store'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { isNativeApp } from '@/lib/environment'
+import { isUnreadSession } from '@/components/unread/unread-utils'
 import type { Session } from '@/types/chat'
 import { DraftGlyph } from './DraftGlyph'
 import { LimitGlyph } from './limit-hit'
@@ -87,8 +92,10 @@ interface SessionShortcutRowsProps {
    * `inline` puts the context after the name on one line. `stacked` gives it
    * a second line, with the time ago beside the name, for lists that span
    * every project (Recent), where "project / workspace" is long.
+   * `line` is one condensed line for a phone list of one worktree: name, an
+   * unread dot and a short time ago ("4m"); the context is not shown.
    */
-  layout?: 'inline' | 'stacked'
+  layout?: 'inline' | 'stacked' | 'line'
   /** The open session, highlighted like its row in the tree. */
   activeSessionId?: string | null
   onOpen: (shortcut: SessionShortcut) => void
@@ -205,6 +212,7 @@ export function SessionShortcutRows({
     ? SIDEBAR_NESTED_ROW_SHAPE
     : SIDEBAR_ROW_SHAPE
   const isStacked = layout === 'stacked'
+  const isLine = layout === 'line'
 
   const moveBy = (index: number, step: -1 | 1) => {
     const neighbour = shortcuts[index + step]
@@ -268,12 +276,14 @@ export function SessionShortcutRows({
           isSidebar ? sidebarShape : 'w-full',
           isStacked
             ? 'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-1.5 gap-y-0.5'
-            : 'flex items-center gap-1.5 truncate',
+            : isLine
+              ? 'flex items-center gap-2'
+              : 'flex items-center gap-1.5 truncate',
           isActive
             ? isSidebar
               ? cn(SIDEBAR_ROW_SELECTED, 'font-medium')
               : 'bg-primary/10 text-foreground'
-            : isStacked
+            : isStacked || isLine
               ? 'text-foreground/90'
               : 'text-muted-foreground',
           isSidebar ? sidebarRowClassName : 'rounded px-2 py-1.5',
@@ -359,7 +369,39 @@ export function SessionShortcutRows({
         )
         // Stacked: a three-column grid. The glyphs stay inside the name cell,
         // so an optional one never shifts the time or line 2 out of place.
-        const rowContent = isStacked ? (
+        const rowContent = isLine ? (
+          <>
+            {statusDot}
+            {draftGlyph}
+            {isRenaming ? (
+              renameInput
+            ) : (
+              <span className="flex min-w-0 flex-1 items-center gap-1">
+                <span className="truncate">
+                  {shortcut.label ?? session.name}
+                </span>
+                {markGlyphs}
+              </span>
+            )}
+            {isUnreadSession(session) && (
+              <span
+                role="img"
+                aria-label="Unread"
+                data-testid="session-row-unread"
+                className="size-2 shrink-0 rounded-full bg-primary"
+              />
+            )}
+            {labelBadge}
+            {shortcut.activityAt !== undefined && (
+              <span
+                className="shrink-0 text-xs tabular-nums text-muted-foreground"
+                title={`Last active: ${formatMessageTimestamp(shortcut.activityAt)}`}
+              >
+                {formatShortRelativeTime(shortcut.activityAt)}
+              </span>
+            )}
+          </>
+        ) : isStacked ? (
           <>
             {statusDot}
             <span className="flex min-w-0 items-center gap-1 text-xs">

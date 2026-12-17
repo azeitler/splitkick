@@ -61,8 +61,8 @@ listed apart from the regular ones.
 - **Lists:** `src/lib/scheduled-run-sessions.ts` splits and groups the cards;
   `src/components/projects/ScheduledRunsGroup.tsx` is the collapsed
   "Scheduled runs" group, sub-grouped by schedule, newest first. Used by the
-  sidebar tree (`WorktreeItem.tsx`) and the phone list
-  (`CanvasWorktreeSessions.tsx`). The header keeps a dot for a run that waits,
+  sidebar tree (`WorktreeItem.tsx`) and the phone project view
+  (`MobileWorktreeView.tsx`). The header keeps a dot for a run that waits,
   failed or is unread. Open state: `useProjectsStore.expandedScheduledRunIds`
   per worktree, not persisted (closed at start).
 - **Retention:** after each successful fire (`fire_due`, `run_now`),

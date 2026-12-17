@@ -3,6 +3,7 @@ import {
   formatLastActive,
   formatMessageTimestamp,
   formatRelativeTime,
+  formatShortRelativeTime,
   formatTimeUntil,
   toMilliseconds,
 } from './relative-time'
@@ -177,5 +178,16 @@ describe('formatTimeUntil', () => {
 
   it('accepts unix seconds', () => {
     expect(formatTimeUntil(now / 1000 + 3 * 3600, now)).toBe('in 3h')
+  })
+})
+
+describe('formatShortRelativeTime', () => {
+  const now = Date.UTC(2026, 0, 15, 12)
+
+  it('drops the "ago" and shortens "just now"', () => {
+    expect(formatShortRelativeTime(now - 4 * MINUTE, now)).toBe('4m')
+    expect(formatShortRelativeTime(now - 2 * HOUR, now)).toBe('2h')
+    expect(formatShortRelativeTime(now - DAY, now)).toBe('1d')
+    expect(formatShortRelativeTime(now + MINUTE, now)).toBe('now')
   })
 })

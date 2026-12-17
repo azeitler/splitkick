@@ -30,7 +30,6 @@ import { navigateToSession } from '@/lib/navigate-to-session'
 import {
   ChevronDown,
   Search,
-  X,
   MoreHorizontal,
   ArrowUpDown,
   Settings,
@@ -159,6 +158,7 @@ import {
 } from '@/lib/worktree-labels'
 import {
   type SessionCardData,
+  type StatusGroup,
   computeSessionCardData,
   groupCardsByStatus,
   flattenGroups,
@@ -166,9 +166,10 @@ import {
 } from '@/components/chat/session-card-utils'
 import { WorktreeSetupCard } from '@/components/chat/WorktreeSetupCard'
 import {
-  CanvasWorktreeExpandButton,
-  CanvasWorktreeSessions,
-} from './CanvasWorktreeSessions'
+  MobileNewSessionBar,
+  MobileWorktreeView,
+  useMobileActiveWorktree,
+} from '@/components/mobile/MobileWorktreeView'
 import { OpenInButton } from '@/components/open-in/OpenInButton'
 import { ScriptsButton } from '@/components/open-in/ScriptsButton'
 import { useCanvasStoreState } from '@/components/chat/hooks/useCanvasStoreState'
@@ -281,7 +282,10 @@ const EMPTY_LABELS: LabelData[] = []
 
 interface WorktreeSection {
   worktree: Worktree
+  /** The sessions in status-group order (flattened `groups`). */
   cards: SessionCardData[]
+  /** The same sessions grouped by status, as `groupCardsByStatus` returns. */
+  groups: StatusGroup[]
   isPending?: boolean
 }
 
@@ -1046,7 +1050,6 @@ export function ProjectCanvasView({
   )
   const canOpenLocally = canOpenNativeApps()
   const canOpenEditor = canOpenInEditor()
-  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false)
   const showWorktreeLabelContextMenu = shouldShowWorktreeLabelContextMenu({
     isMobile,
     isNative: isTauri(),
@@ -1423,7 +1426,7 @@ export function ProjectCanvasView({
       if (!matchesCanvasWorktreeSearch(worktree, searchQuery)) continue
       latestActivityByWorktreeId.set(worktree.id, worktree.created_at)
       // Include pending worktrees even without sessions - show setup card
-      result.push({ worktree, cards: [], isPending: true })
+      result.push({ worktree, cards: [], groups: [], isPending: true })
     }
 
     const readySections: WorktreeSection[] = []
@@ -1465,7 +1468,8 @@ export function ProjectCanvasView({
       })
 
       // Re-order by status group so flat array matches visual group order
-      const grouped = flattenGroups(groupCardsByStatus(cards))
+      const groups = groupCardsByStatus(cards)
+      const grouped = flattenGroups(groups)
       const latestActivityAt = getWorktreeLastActivity(
         filteredSessions,
         worktree.created_at
@@ -1478,7 +1482,7 @@ export function ProjectCanvasView({
         shouldShowCanvasWorktreeSection(worktree) &&
         (!searchQuery.trim() || worktreeMatchesSearch || grouped.length > 0)
       ) {
-        readySections.push({ worktree, cards: grouped })
+        readySections.push({ worktree, cards: grouped, groups })
       }
     }
 
@@ -1504,6 +1508,9 @@ export function ProjectCanvasView({
     worktreeSortMode,
     activeFilterTab,
   ])
+
+  // Phone: the one worktree the Worktrees segment shows.
+  const mobileWorktree = useMobileActiveWorktree(projectId, worktreeSections)
 
   const canvasReorderEnabled =
     activeFilterTab === 'all' && searchQuery.trim().length === 0
@@ -1922,22 +1929,12 @@ export function ProjectCanvasView({
   // Listen for focus-canvas-search event
   useEffect(() => {
     const handleFocusSearch = () => {
-      if (isMobile) {
-        setIsMobileSearchOpen(true)
-      }
       setTimeout(() => searchInputRef.current?.focus(), 0)
     }
     window.addEventListener('focus-canvas-search', handleFocusSearch)
     return () =>
       window.removeEventListener('focus-canvas-search', handleFocusSearch)
-  }, [isMobile])
-
-  // Auto-focus search input when mobile search overlay opens
-  useEffect(() => {
-    if (isMobileSearchOpen) {
-      requestAnimationFrame(() => searchInputRef.current?.focus())
-    }
-  }, [isMobileSearchOpen])
+  }, [])
 
   // Track session modal open state for magic command keybindings
   useEffect(() => {
@@ -2367,18 +2364,6 @@ export function ProjectCanvasView({
     [openWorktreeModal, projectId]
   )
 
-  // Phone only: worktrees whose session list is open under their row. Local
-  // state, not the sidebar's expandedWorktreeIds — that tree is desktop state.
-  const [expandedWorktreeIds, setExpandedWorktreeIds] = useState<
-    ReadonlySet<string>
-  >(() => new Set())
-  const toggleWorktreeSessions = useCallback((worktreeId: string) => {
-    setExpandedWorktreeIds(prev => {
-      const next = new Set(prev)
-      if (!next.delete(worktreeId)) next.add(worktreeId)
-      return next
-    })
-  }, [])
   const openWorktreeSession = useCallback(
     (worktreeId: string, worktreePath: string, sessionId: string) => {
       useChatStore.getState().setActiveSession(worktreeId, sessionId)
@@ -3697,90 +3682,25 @@ export function ProjectCanvasView({
                   </div>
                   {projectActionsMenu}
                   {worktreeSortMenu}
-                  {/* Mobile: magnifier icon inline with badges */}
-                  {isMobile &&
-                    !showMobileRecent &&
-                    (worktreeSections.length > 0 || searchQuery) &&
-                    !isMobileSearchOpen && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="relative h-7 w-7 text-muted-foreground"
-                        onClick={() => setIsMobileSearchOpen(true)}
-                        aria-label="Open search"
-                      >
-                        <Search className="h-4 w-4" />
-                        {searchQuery && (
-                          <span className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-primary" />
-                        )}
-                      </Button>
-                    )}
                 </div>
                 {projectSummaryLine}
               </div>
-              {(worktreeSections.length > 0 || searchQuery) && (
-                <>
-                  {/* Desktop: inline search bar */}
-                  {!isMobile && (
-                    <div className="flex justify-center">
-                      <div className="relative w-full max-w-md">
-                        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                        <Input
-                          ref={searchInputRef}
-                          placeholder="Search worktrees and sessions..."
-                          value={searchQuery}
-                          onChange={e => setSearchQuery(e.target.value)}
-                          aria-label="Search worktrees and sessions"
-                          name="worktree-search"
-                          className="pl-9 bg-transparent border-border/30"
-                        />
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Mobile: full-width search overlay */}
-                  {isMobile && isMobileSearchOpen && (
-                    <div className="absolute inset-0 z-20 flex items-center gap-2 bg-background/95 backdrop-blur-md px-4">
-                      <div className="relative flex-1">
-                        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                        <Input
-                          ref={searchInputRef}
-                          placeholder="Search worktrees and sessions..."
-                          value={searchQuery}
-                          onChange={e => setSearchQuery(e.target.value)}
-                          onKeyDown={e => {
-                            if (e.key === 'Escape') {
-                              setIsMobileSearchOpen(false)
-                            }
-                          }}
-                          aria-label="Search worktrees and sessions"
-                          name="worktree-search"
-                          className="pl-9 bg-transparent border-border/30"
-                        />
-                      </div>
-                      {searchQuery && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 shrink-0 text-muted-foreground"
-                          onClick={() => setSearchQuery('')}
-                          aria-label="Clear search"
-                        >
-                          <X className="h-4 w-4" />
-                        </Button>
-                      )}
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="shrink-0 text-muted-foreground text-sm"
-                        onClick={() => setIsMobileSearchOpen(false)}
-                        aria-label="Close search"
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  )}
-                </>
+              {/* Desktop: inline search bar */}
+              {!isMobile && (worktreeSections.length > 0 || searchQuery) && (
+                <div className="flex justify-center">
+                  <div className="relative w-full max-w-md">
+                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                    <Input
+                      ref={searchInputRef}
+                      placeholder="Search worktrees and sessions..."
+                      value={searchQuery}
+                      onChange={e => setSearchQuery(e.target.value)}
+                      aria-label="Search worktrees and sessions"
+                      name="worktree-search"
+                      className="pl-9 bg-transparent border-border/30"
+                    />
+                  </div>
+                </div>
               )}
               {/* OpenInButton always visible on desktop (grid column 3) */}
               {!isMobile && (
@@ -3796,7 +3716,8 @@ export function ProjectCanvasView({
             </div>
           )}
 
-          {!showMobileRecent && (
+          {/* The phone switches worktrees in its own dropdown. */}
+          {!isMobile && (
             <div className="border-b border-border/30 bg-background/80 px-4 py-2">
               <div
                 role="tablist"
@@ -3963,7 +3884,8 @@ export function ProjectCanvasView({
             {!showMobileRecent && (
               <div className="flex min-w-0 flex-col">
                 <WorktreeColumnFrame
-                  labelled={showHomeColumns}
+                  // The phone's segment switch already names the column.
+                  labelled={showHomeColumns && !isMobile}
                   title={isPlain ? 'Base session' : undefined}
                 >
                   {/* Pinned sessions sit above the worktree sections and outside the
@@ -4005,6 +3927,23 @@ export function ProjectCanvasView({
                       <div className="flex h-full items-center justify-center text-muted-foreground">
                         No {activeFilterLabel.toLowerCase()} worktrees
                       </div>
+                    )
+                  ) : isMobile ? (
+                    mobileWorktree.active && (
+                      <MobileWorktreeView
+                        projectId={projectId}
+                        sections={mobileWorktree.ready}
+                        active={mobileWorktree.active}
+                        onSelect={mobileWorktree.select}
+                        canCreateWorktree={!isPlain}
+                        onOpenSession={(worktree, sessionId) =>
+                          openWorktreeSession(
+                            worktree.id,
+                            worktree.path,
+                            sessionId
+                          )
+                        }
+                      />
                     )
                   ) : (
                     <div
@@ -4076,102 +4015,65 @@ export function ProjectCanvasView({
                                 ref={el => {
                                   cardRefs.current[currentIndex] = el
                                 }}
-                                className={cn(isMobile && 'flex items-start')}
                               >
-                                <div
-                                  className={cn(isMobile && 'min-w-0 flex-1')}
-                                >
-                                  <WorktreeSectionHeader
-                                    worktree={section.worktree}
-                                    projectId={projectId}
-                                    defaultBranch={project.default_branch}
-                                    openPRs={openPRs}
-                                    cards={section.cards}
-                                    showDetails={true}
-                                    isSelected={selectedIndex === currentIndex}
-                                    shortcutNumber={thisShortcut}
-                                    onRowClick={() => {
-                                      handleSelectedIndexChange(currentIndex)
-                                      handleWorktreeClick(
-                                        section.worktree.id,
-                                        section.worktree.path
-                                      )
-                                    }}
-                                    onDiffClick={setCanvasDiffRequest}
-                                    onSetLabels={
-                                      showWorktreeLabelContextMenu
-                                        ? () =>
-                                            openWorktreeLabelModal(
-                                              section.worktree
-                                            )
-                                        : undefined
-                                    }
-                                    assignedLabels={
-                                      showWorktreeLabelContextMenu
-                                        ? resolveWorktreeLabels(
+                                <WorktreeSectionHeader
+                                  worktree={section.worktree}
+                                  projectId={projectId}
+                                  defaultBranch={project.default_branch}
+                                  openPRs={openPRs}
+                                  cards={section.cards}
+                                  showDetails={true}
+                                  isSelected={selectedIndex === currentIndex}
+                                  shortcutNumber={thisShortcut}
+                                  onRowClick={() => {
+                                    handleSelectedIndexChange(currentIndex)
+                                    handleWorktreeClick(
+                                      section.worktree.id,
+                                      section.worktree.path
+                                    )
+                                  }}
+                                  onDiffClick={setCanvasDiffRequest}
+                                  onSetLabels={
+                                    showWorktreeLabelContextMenu
+                                      ? () =>
+                                          openWorktreeLabelModal(
                                             section.worktree
                                           )
-                                        : undefined
-                                    }
-                                    availableLabels={labelCatalog}
-                                    onLabelsChange={
-                                      showWorktreeLabelContextMenu
-                                        ? next =>
-                                            void applyWorktreeLabels(
-                                              section.worktree.id,
-                                              next
-                                            )
-                                        : undefined
-                                    }
-                                    onNewAgentSession={() =>
-                                      useUIStore
-                                        .getState()
-                                        .openNewSessionModeModal({
-                                          worktreeId: section.worktree.id,
-                                          worktreePath: section.worktree.path,
-                                          origin: 'canvas',
-                                          intent: 'agent',
-                                        })
-                                    }
-                                    onResolveConflicts={
-                                      handleCanvasResolveConflicts
-                                    }
-                                    disableTextSelection={
-                                      disableWorktreeTextSelection
-                                    }
-                                  />
-                                </div>
-                                {isMobile && (
-                                  <CanvasWorktreeExpandButton
-                                    worktree={section.worktree}
-                                    expanded={expandedWorktreeIds.has(
-                                      section.worktree.id
-                                    )}
-                                    onToggle={() =>
-                                      toggleWorktreeSessions(
-                                        section.worktree.id
-                                      )
-                                    }
-                                  />
-                                )}
+                                      : undefined
+                                  }
+                                  assignedLabels={
+                                    showWorktreeLabelContextMenu
+                                      ? resolveWorktreeLabels(section.worktree)
+                                      : undefined
+                                  }
+                                  availableLabels={labelCatalog}
+                                  onLabelsChange={
+                                    showWorktreeLabelContextMenu
+                                      ? next =>
+                                          void applyWorktreeLabels(
+                                            section.worktree.id,
+                                            next
+                                          )
+                                      : undefined
+                                  }
+                                  onNewAgentSession={() =>
+                                    useUIStore
+                                      .getState()
+                                      .openNewSessionModeModal({
+                                        worktreeId: section.worktree.id,
+                                        worktreePath: section.worktree.path,
+                                        origin: 'canvas',
+                                        intent: 'agent',
+                                      })
+                                  }
+                                  onResolveConflicts={
+                                    handleCanvasResolveConflicts
+                                  }
+                                  disableTextSelection={
+                                    disableWorktreeTextSelection
+                                  }
+                                />
                               </div>
-                              {isMobile &&
-                                expandedWorktreeIds.has(
-                                  section.worktree.id
-                                ) && (
-                                  <CanvasWorktreeSessions
-                                    worktree={section.worktree}
-                                    projectId={projectId}
-                                    cards={section.cards}
-                                    onOpen={sessionId =>
-                                      openWorktreeSession(
-                                        section.worktree.id,
-                                        section.worktree.path,
-                                        sessionId
-                                      )
-                                    }
-                                  />
-                                )}
                             </SortableCanvasWorktreeSection>
                           )
                         })
@@ -4194,6 +4096,14 @@ export function ProjectCanvasView({
           </div>
         </div>
       </div>
+
+      {isMobile &&
+        !showMobileRecent &&
+        mobilePresentation !== 'push' &&
+        worktreeSections.length > 0 &&
+        mobileWorktree.active && (
+          <MobileNewSessionBar worktree={mobileWorktree.active.worktree} />
+        )}
 
       {/* Plan Dialog */}
       {planDialogPath ? (
