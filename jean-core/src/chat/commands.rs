@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -104,8 +104,10 @@ When specifying subagent_type for Task tool calls, always use the fully qualifie
 ///
 /// The persisted queue is still the source of truth; this in-memory guard only
 /// prevents this process from spawning two backend drain loops for one session.
-static BACKEND_QUEUE_DRAINING: Lazy<Mutex<HashSet<String>>> =
-    Lazy::new(|| Mutex::new(HashSet::new()));
+/// The value is true when a trigger came while the loop ran: the loop then runs
+/// once more, so a run that ended during a drain is not missed.
+static BACKEND_QUEUE_DRAINING: Lazy<Mutex<HashMap<String, bool>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
 
 /// Sessions with a `send_chat_message` call currently in flight.
 ///
@@ -1289,23 +1291,54 @@ pub async fn create_session(
     Ok(session)
 }
 
+/// Marks a drain of `session_id` as running. False when one runs already: it
+/// is then asked to run once more, as the run may have ended after its check.
+fn begin_queue_drain(session_id: &str) -> bool {
+    let mut draining = BACKEND_QUEUE_DRAINING.lock().unwrap();
+    if let Some(again) = draining.get_mut(session_id) {
+        *again = true;
+        return false;
+    }
+    draining.insert(session_id.to_string(), false);
+    true
+}
+
+/// Ends one pass of the drain loop. True when a trigger came meanwhile and the
+/// loop must run again; else the session is no longer marked as draining.
+fn end_queue_drain(session_id: &str) -> bool {
+    let mut draining = BACKEND_QUEUE_DRAINING.lock().unwrap();
+    if draining.get(session_id) == Some(&true) {
+        draining.insert(session_id.to_string(), false);
+        return true;
+    }
+    draining.remove(session_id);
+    false
+}
+
 pub(crate) fn trigger_backend_queue_drain(
     app: AppHandle,
     worktree_id: String,
     worktree_path: String,
     session_id: String,
 ) {
-    {
-        let mut draining = BACKEND_QUEUE_DRAINING.lock().unwrap();
-        if !draining.insert(session_id.clone()) {
-            log::trace!("[QueueDrain] already draining session={session_id}");
-            return;
-        }
+    if !begin_queue_drain(&session_id) {
+        log::trace!("[QueueDrain] already draining, run again session={session_id}");
+        return;
     }
 
     tauri::async_runtime::spawn(async move {
-        drain_backend_queue(app, worktree_id, worktree_path, session_id.clone()).await;
-        BACKEND_QUEUE_DRAINING.lock().unwrap().remove(&session_id);
+        loop {
+            drain_backend_queue(
+                app.clone(),
+                worktree_id.clone(),
+                worktree_path.clone(),
+                session_id.clone(),
+            )
+            .await;
+            if !end_queue_drain(&session_id) {
+                break;
+            }
+        }
     });
 }
 
@@ -7034,6 +7067,24 @@ mod worktree_readable_tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(check_worktree_readable(dir.path().to_str().unwrap()).is_ok());
         assert!(check_worktree_readable("/no/such/worktree").is_ok());
+    }
+}
+
+#[cfg(test)]
+mod queue_drain_tests {
+    use super::{begin_queue_drain, end_queue_drain};
+
+    /// A trigger while a drain runs (the run ended after the drain checked it)
+    /// makes the drain run once more instead of being lost.
+    #[test]
+    fn a_trigger_during_a_drain_runs_it_again() {
+        let sid = "drain-again-test";
+        assert!(begin_queue_drain(sid));
+        assert!(!begin_queue_drain(sid), "no second loop");
+        assert!(end_queue_drain(sid), "the loop runs again");
+        assert!(!end_queue_drain(sid), "then it ends");
+        assert!(begin_queue_drain(sid), "a later trigger starts a new loop");
+        assert!(!end_queue_drain(sid));
     }
 }
 

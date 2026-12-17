@@ -7,6 +7,12 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Fixed
+
+- **Queued messages start when the run ends.** A message queued for a busy
+  session could stay in the queue when the run ended while a queue check
+  was still busy. The check now runs once more.
+
 ## [1.7.6] - 2026-12-17
 
 Built on Jean 0.1.73.
