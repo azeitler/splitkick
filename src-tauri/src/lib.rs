@@ -22,6 +22,8 @@ mod tray;
 #[cfg(not(any(target_os = "macos", windows)))]
 #[path = "tray_stub.rs"]
 mod tray;
+#[cfg(all(test, not(windows)))]
+mod updater_signed_version_tests;
 mod webview_watchdog;
 
 pub(crate) struct CoreRuntime(pub jean_core::RuntimeContext);

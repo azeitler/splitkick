@@ -64,7 +64,7 @@ tauri-winrt-notification = "0.7.2"
 webview2-com = "0.39"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-tauri-plugin-updater = "2"
+tauri-plugin-updater = "2.14"
 tauri-plugin-autostart = "2"
 tauri-plugin-deep-link = "2"
 

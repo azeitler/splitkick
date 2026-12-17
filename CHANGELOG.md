@@ -19,6 +19,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   session could stay in the queue when the run ended while a queue check
   was still busy. The check now runs once more.
 
+- **The updater refuses an older version from a changed feed.** The update
+  feed is not signed, only the package is. A changed feed could offer an
+  older, correctly signed package under a higher version. The updater
+  (2.14.1) now compares the version in the package signature with the
+  version the feed announces, and with `requireSignedVersion` it also
+  refuses a signature that has no version. The release stops when a
+  signature does not name the release version. Sparkle will replace this
+  check on macOS; `latest.json` stays for the change. (#181)
+
 ## [1.7.6] - 2026-12-17
 
 Built on Jean 0.1.73.

@@ -66,6 +66,7 @@
       "endpoints": [
         "https://github.com/azeitler/splitkick/releases/latest/download/latest.json"
       ],
+      "requireSignedVersion": true,
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQzMTM2MkMzMTJDQUFENzAKUldSd3Jjb1N3MklUMHh0amw2Q3F0QmhzUmFQVzV2OXhoQXV0S3pmb2RpTjJmdW9uYlUzN1oxYVIK"
     }
   }
