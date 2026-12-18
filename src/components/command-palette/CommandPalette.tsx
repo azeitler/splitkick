@@ -28,6 +28,7 @@ import { Button } from '@/components/ui/button'
 import { SetupBackupDialog } from '@/components/preferences/SetupBackupDialog'
 import { buildSessionCommands, type SessionCommand } from './session-commands'
 import { HighlightedText } from './highlight-matches'
+import { SessionMarkGlyphs } from './SessionMarkGlyphs'
 import {
   PINNED_KEYWORD,
   findExactConnections,
@@ -499,11 +500,18 @@ export function CommandPalette({
       >
         <MessageSquareText className="mt-0.5 size-4 shrink-0" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <HighlightedText
-            text={hit.session_name}
-            query={highlightQuery}
-            className="truncate leading-snug"
-          />
+          <span className="flex min-w-0 items-center gap-1.5">
+            <HighlightedText
+              text={hit.session_name}
+              query={highlightQuery}
+              className="truncate leading-snug"
+            />
+            <SessionMarkGlyphs
+              sessionId={hit.session_id}
+              sessionName={hit.session_name}
+              projectId={hit.project_id}
+            />
+          </span>
           <HighlightedText
             text={hit.snippet}
             query={highlightQuery}
@@ -912,7 +920,14 @@ function renderSessionRow(
     >
       <BackendIcon className="mt-0.5 size-4 shrink-0" />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate leading-snug">{cmd.label}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate leading-snug">{cmd.label}</span>
+          <SessionMarkGlyphs
+            sessionId={cmd.session.id}
+            sessionName={cmd.label}
+            projectId={cmd.projectId}
+          />
+        </span>
         <span className="truncate text-xs leading-snug text-muted-foreground">
           {cmd.description}
         </span>

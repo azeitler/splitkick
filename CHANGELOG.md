@@ -29,6 +29,9 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   session could stay in the queue when the run ended while a queue check
   was still busy. The check now runs once more.
 
+- **Search results show the agent, star and pin icons.** Session results in
+  the search had no marks. They now show the same icons as the sidebar.
+
 - **The updater refuses an older version from a changed feed.** The update
   feed is not signed, only the package is. A changed feed could offer an
   older, correctly signed package under a higher version. The updater

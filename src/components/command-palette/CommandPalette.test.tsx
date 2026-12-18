@@ -223,8 +223,15 @@ vi.mock('@/services/chat', () => ({
 
 vi.mock('@/store/projects-store', () => ({
   useProjectsStore: (selector: (state: unknown) => unknown) =>
-    selector({ projectAccessTimestamps: {}, selectedProjectId: 'project-1' }),
+    selector({
+      projectAccessTimestamps: {},
+      selectedProjectId: 'project-1',
+      starredSessions: [],
+      projectCanvasSettings: {},
+    }),
 }))
+
+vi.mock('@/services/agents', () => ({ useAgentForSession: () => undefined }))
 
 vi.mock('@/lib/commands', () => ({
   getAllCommands: () => staticCommands,
