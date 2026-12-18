@@ -125,6 +125,13 @@ tools are installed once.
   `/S /CURRENTUSER`, and nobody can click a UAC prompt over `prlctl`. The
   script starts the installer with `__COMPAT_LAYER=RunAsInvoker` (no
   elevation); a per-user install needs none.
+- **Force the "app is still ending" race (#180).** Attach to `Splitkick.exe`
+  with `DebugActiveProcess` and wait before you continue its
+  `EXIT_PROCESS_DEBUG_EVENT`: the process then stays in its exit phase while
+  the installer checks for it.
+- **The Restart Manager behaves differently on ARM64.** The service `XtaCache`
+  keeps an emulated x64 exe open, so `RmShutdown` without admin rights always
+  fails here (350). An x64 machine has no such service.
 - **Build tools as SYSTEM.** Tauri caches NSIS in the user's cache folder,
   which for SYSTEM is under `C:\Windows\System32`; the 32-bit `makensis.exe`
   is redirected away from it ("Unable to start child process, error 0x2").

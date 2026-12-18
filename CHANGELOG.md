@@ -25,6 +25,10 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- **Windows: an update no longer stops with "Failed to kill Splitkick".** The
+  installer now waits until the old version has ended, so you do not end up
+  without a running app. (#180)
+
 - **Queued messages start when the run ends.** A message queued for a busy
   session could stay in the queue when the run ended while a queue check
   was still busy. The check now runs once more.

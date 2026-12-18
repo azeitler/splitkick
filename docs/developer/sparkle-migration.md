@@ -47,7 +47,7 @@ deltas, no channels and no install on quit.
 
 1. [#180](https://github.com/azeitler/splitkick/issues/180): the Windows
    installer sometimes stops with "Failed to kill" and the app stays closed.
-   WinSparkle uses the same NSIS installer, so fix it first.
+   Fixed in `installer-hooks.nsh` for `/UPDATE`, which WinSparkle passes too.
 2. [#181](https://github.com/azeitler/splitkick/issues/181): refuse an older
    version from a changed feed (`requireSignedVersion`). Small; it protects
    users until the change.
