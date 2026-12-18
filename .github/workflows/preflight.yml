@@ -206,6 +206,12 @@ jobs:
             echo "No installer was produced"
             exit 1
           fi
+          # installer-hooks.nsh changes the level that Tauri's template sets.
+          # "highestAvailable" would ask every admin on each update (#152).
+          if ! grep -a -q 'requestedExecutionLevel level="asInvoker"' "$SETUP"; then
+            echo "The installer asks for admin rights; check src-tauri/windows/installer-hooks.nsh"
+            exit 1
+          fi
           VERSION=$(node -p "require('./src-tauri/tauri.fork.conf.json').version")
           mkdir -p release
           cp "$SETUP" "release/$WIN_SETUP_NAME"
@@ -492,7 +498,7 @@ jobs:
           INSTALL="- **macOS** (Apple Silicon, $MAC_STATUS): open \`$DMG_NAME\` and drag Splitkick to Applications."
           if [ "$WINDOWS" = "yes" ]; then
             INSTALL="$INSTALL
-          - **Windows** (x64, Windows 10 or 11): run \`$WIN_SETUP_NAME\`. The installer is not code-signed yet, so SmartScreen warns: choose **More info**, then **Run anyway**. Splitkick installs for the current user and needs no admin rights."
+          - **Windows** (x64, Windows 10 or 11): run \`$WIN_SETUP_NAME\`. The installer is not code-signed yet, so SmartScreen warns: choose **More info**, then **Run anyway**. Splitkick installs for the current user and needs no admin rights; only an install for all users does."
           fi
 
           # A heredoc keeps the markdown intact; --notes with an inline string

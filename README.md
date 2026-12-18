@@ -48,7 +48,7 @@ Download the latest build:
   <https://github.com/azeitler/splitkick/releases/latest/download/Splitkick-x64-setup.exe>.
   The installer is not code-signed yet, so SmartScreen warns: choose "More
   info", then "Run anyway". Splitkick installs for the current user and needs
-  no admin rights.
+  no admin rights; only an install for all users does.
 
 Splitkick installs next to Jean. It has its own bundle identifier (`app.splitkick.desktop`), its own data folder (`~/Library/Application Support/app.splitkick.desktop`), its own MCP server name (`splitkick`) and its own Web Access port (3460), so both apps can run at the same time.
 

@@ -25,6 +25,10 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- **Windows: no admin prompt for "only for me".** Installing and updating
+  Splitkick for your own user no longer asks for admin rights, so an update
+  needs no click on the computer. An install for all users still asks. (#152)
+
 - **Windows: an update no longer stops with "Failed to kill Splitkick".** The
   installer now waits until the old version has ended, so you do not end up
   without a running app. (#180)

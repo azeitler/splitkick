@@ -169,14 +169,12 @@ if ($Part -eq 'app') {
     if (-not $setup) { throw 'no installer - the build step did not produce one' }
     Get-Process Splitkick -ErrorAction SilentlyContinue | Stop-Process -Force
     Say "=== install $($setup.Name) /S /CURRENTUSER"
-    # The installer (installMode "both") asks an admin user for elevation even
-    # with /CURRENTUSER, and nobody can click a UAC prompt from here.
-    # RunAsInvoker starts it without elevation; a per-user install needs none.
-    $env:__COMPAT_LAYER = 'RunAsInvoker'
+    # A per-user install must not ask for elevation, also for an admin (#152).
+    # Nobody can click a UAC prompt from here, so a prompt fails this step.
     $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S', '/CURRENTUSER' -Wait -PassThru
-    Remove-Item Env:__COMPAT_LAYER
-    $exe = "$env:LOCALAPPDATA\Splitkick\Splitkick.exe"
     if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Splitkick'
+    $exe = (Get-ItemProperty $key).InstallLocation.Trim('"') + '\Splitkick.exe'
     if (-not (Test-Path $exe)) { throw "not installed: $exe" }
     Say "installed: $exe ($((Get-Item $exe).LastWriteTime))"
     $logFile = "$env:LOCALAPPDATA\app.splitkick.desktop\logs\Splitkick.log"

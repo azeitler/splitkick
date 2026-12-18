@@ -66,8 +66,8 @@ Test with a small test app and throwaway keys:
 3. The host reports progress and errors to the remote client
    (`report_host_update_state`).
 4. The Windows UAC prompt ([#152](https://github.com/azeitler/splitkick/issues/152))
-   also needs a click on the host. Check what happens today with the Tauri
-   updater.
+   is gone for a per-user install: the installer starts without elevation,
+   whoever starts it. An all-users install still needs a click on the host.
 
 ## Phase 1: macOS (2–3 days)
 

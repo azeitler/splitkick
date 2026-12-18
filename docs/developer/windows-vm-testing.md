@@ -45,7 +45,7 @@ in `tmp/windows-vm/logs/run-<stamp>.log`; the per-step logs stay in the VM in
    branch), with the `release-fast` profile unless `--release`, plus
    `bundle.useLocalToolsDir` (see Known limits).
 7. **Install and start, as the signed-in user.** Installs the NSIS setup with
-   `/S /CURRENTUSER` to `%LOCALAPPDATA%\Splitkick`, starts `Splitkick.exe`,
+   `/S /CURRENTUSER` (a UAC prompt fails the step, #152), starts `Splitkick.exe`,
    checks it is still running after 30 s, prints the `[ERROR]` lines it logged
    since the start, takes a screenshot to
    `tmp/windows-vm-app-<stamp>.png`, then quits the app (the install stays;
@@ -121,10 +121,9 @@ tools are installed once.
   fails all three tries and stays FAIL.
 - **A known Windows flake** (#153): `permission_change_survives_concurrent_open_marks`
   in `rust:test` failed once in four runs of the same commit.
-- **The installer asks admins for elevation** (#152), also with
-  `/S /CURRENTUSER`, and nobody can click a UAC prompt over `prlctl`. The
-  script starts the installer with `__COMPAT_LAYER=RunAsInvoker` (no
-  elevation); a per-user install needs none.
+- **All-users installs ask for elevation**, and nobody can click a UAC prompt
+  over `prlctl`. To answer one in the test VM, send the keys Alt+J (German
+  Windows) or Alt+Y with `prlctl send-key-event`.
 - **Force the "app is still ending" race (#180).** Attach to `Splitkick.exe`
   with `DebugActiveProcess` and wait before you continue its
   `EXIT_PROCESS_DEBUG_EVENT`: the process then stays in its exit phase while
