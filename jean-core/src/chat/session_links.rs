@@ -52,6 +52,14 @@ pub fn record_started_by(
     }
 }
 
+/// The session that started `session_id`. `None` when no session started it,
+/// or when the parent is not on this instance any more.
+pub fn parent_session(app: &AppHandle, session_id: &str) -> Option<SessionMetadata> {
+    let child = storage::load_metadata(app, session_id).ok().flatten()?;
+    let parent_id = child.started_by_session_id?;
+    storage::load_metadata(app, &parent_id).ok().flatten()
+}
+
 /// What the chat needs to show and open a linked session.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

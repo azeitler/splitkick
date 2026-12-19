@@ -17,6 +17,9 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   itself shows the reason instead. With two or more outdated servers, "Update
   all outdated" updates them together.
 
+- **A session knows which session started it.** Tell a session "report this to
+  the parent session", and it sends the message there.
+
 ### Changed
 
 - **The phone project view shows one worktree with its sessions.** Worktrees

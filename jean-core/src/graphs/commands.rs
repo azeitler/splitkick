@@ -824,9 +824,24 @@ fn agent_identity(app: &AppHandle, session_id: &str) -> Option<String> {
     ))
 }
 
-/// System prompt parts for a session: the agent persona and a short graph
-/// context (served nodes with refs and file, permission level, tools).
-/// Empty when the session has no agent and serves nothing.
+/// One line for a session that another session started, so "report to the
+/// parent session" needs no search.
+fn parent_session_line(app: &AppHandle, session_id: &str) -> Option<String> {
+    let parent = crate::chat::session_links::parent_session(app, session_id)?;
+    let archived = if parent.archived_at.is_some() {
+        " It is archived now and takes no messages."
+    } else {
+        ""
+    };
+    Some(format!(
+        "The Splitkick session \"{}\" (sessionId {}) started this session: it is your parent session.{archived} To report to it, call send_chat_message with that sessionId, but only when the user or your task asks for it.",
+        parent.name, parent.id
+    ))
+}
+
+/// System prompt parts for a session: its agent name, its parent session, the
+/// role persona and a short graph context (served nodes with refs and file,
+/// permission level, tools). Empty when the session has none of them.
 pub fn session_prompt_parts(app: &AppHandle, session_id: &str) -> Vec<String> {
     let Ok(Some(metadata)) = crate::chat::storage::load_metadata(app, session_id) else {
         return Vec::new();
@@ -839,6 +854,9 @@ pub fn session_prompt_parts(app: &AppHandle, session_id: &str) -> Vec<String> {
     // A named agent knows who it is, whatever its role and graph links.
     if let Some(identity) = agent_identity(app, session_id) {
         parts.push(identity);
+    }
+    if let Some(line) = parent_session_line(app, session_id) {
+        parts.push(line);
     }
     if agent.is_none() && metadata.serves.is_empty() {
         return parts;

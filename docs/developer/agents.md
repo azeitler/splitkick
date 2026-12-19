@@ -141,6 +141,14 @@ Three ways make one, and all end in the same target:
   agent schedule; "a new session each run" stays what it is. The dialog
   (`ScheduleDialog`, prop `agentName`) names the agent as the target.
 
+## Parent session
+
+A session that another session started (`started_by_session_id`) gets one
+system prompt line with the parent's current name and id
+(`graphs::session_prompt_parts`), and `get_current_context` returns it as
+`parentSession`. So "report this to the parent session" is one
+`send_chat_message` call.
+
 ## UI
 
 - Sidebar tab **Agents** (`SidebarAgentsSection`): "Global" first, then one

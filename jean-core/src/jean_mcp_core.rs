@@ -165,7 +165,7 @@ pub fn next_depth() -> u32 {
 /// wrong-id error to earn its place.
 const JEAN_MCP_INSTRUCTIONS: &str = concat!(
     "Splitkick manages git worktrees and AI chat sessions across your projects.\n\n",
-    "- get_current_context tells you which session, worktree and project you are in.\n",
+    "- get_current_context tells you which session, worktree and project you are in, and which session started yours (parentSession).\n",
     "- To change your own session, omit sessionId: rename_session renames it, set_session_label ",
     "labels it, set_session_status and set_session_todo mark it.\n",
     "- list_all_sessions gives a cross-project overview (status, idle days, labels, linked PR) ",
@@ -567,7 +567,7 @@ fn tool_registry_session() -> Value {
         {"name":"get_usage","description":"Fetch subscription/usage snapshots for Claude, Codex, and/or Grok (same data as Splitkick Settings → Usage). claude is the active Claude account (the one every Claude run uses); claude_accounts lists every configured Claude account (label, active flag, usage and/or error). Use to decide whether to switch models when a plan is near limits. Optional backend filters to one provider; omit or pass \"all\" for every available snapshot. Per-backend failures are reported in errors without failing the whole call. When the last Claude run on this instance failed to log in, errors.claude is {kind: \"auth_failed\", message, seenAt, sessionId}: Claude runs will fail until someone logs in again on this instance. A usage snapshot that holds stored figures because the login failed (token expired and not being renewed, or the usage API answered 401/403) has authError {kind: \"auth_failed\", message}, and its claude_accounts entry has error \"auth_failed: <message>\"; for the active account errors.claude is then {kind: \"auth_failed\", message, source: \"usage\"}, unless a failed run already set it. A clean usage fetch or a clean run clears it. A snapshot older than 15 minutes has stale: true and ageSeconds.","inputSchema":{"type":"object","properties":{"backend":{"type":"string","enum":["claude","codex","grok","all"],"default":"all","description":"Which provider usage to fetch. Default all."}},"additionalProperties":false}},
         {"name":"get_worktree_changes","description":"Get a bounded summary of a worktree's git changes: porcelain status, ahead/behind counts, diff stats, and changed files. Does not return full diffs.","inputSchema":{"type":"object","properties":{"worktreeId":{"type":"string"},"maxFiles":{"type":"integer","minimum":1,"maximum":500,"default":100}},"required":["worktreeId"],"additionalProperties":false}},
         {"name":"get_worktree_diff","description":"Get a bounded unified git diff for a worktree. diffType is uncommitted (HEAD vs working tree) or branch (origin/base...HEAD). Optional path limits to one pathspec; maxBytes is capped.","inputSchema":{"type":"object","properties":{"worktreeId":{"type":"string"},"diffType":{"type":"string","enum":["uncommitted","branch"],"default":"uncommitted"},"path":{"type":"string"},"maxBytes":{"type":"integer","minimum":1,"maximum":200000,"default":60000}},"required":["worktreeId"],"additionalProperties":false}},
-        {"name":"get_current_context","description":"Return the calling session's context: sessionId, worktreeId, projectId, projectPath, projectName, sessionLink/worktreeLink/projectLink for markdown links in chat, and its graph context: serves (refs with graphTitle and nodeTitle), roleId and graphPermission (effective: own level, else role's level, else read-only inherited from the starting session, else write); agent ({ id, name, scope }) when the session is a named agent (read, write or manage). Use this so the agent knows what 'this project' refers to without guessing.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
+        {"name":"get_current_context","description":"Return the calling session's context: sessionId, worktreeId, projectId, projectPath, projectName, sessionLink/worktreeLink/projectLink for markdown links in chat, and its graph context: serves (refs with graphTitle and nodeTitle), roleId and graphPermission (effective: own level, else role's level, else read-only inherited from the starting session, else write); agent ({ id, name, scope }) when the session is a named agent (read, write or manage); parentSession ({ id, name, link, archived }) when another session started this one: report to it with send_chat_message. Use this so the agent knows what 'this project' refers to without guessing.","inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"name":"get_run_environments","description":"List Splitkick Run-command / panel-command dev environments. Returns whether each is running, worktree/base-session identity, startup command, listening/configured ports, and http URL when a port is known. Optional worktreeId or projectId filters. Does not include full-screen CLI session terminals.","inputSchema":{"type":"object","properties":{"worktreeId":{"type":"string","description":"Optional worktree id to filter to one worktree or base session."},"projectId":{"type":"string","description":"Optional project id to filter to that project's worktrees."}},"additionalProperties":false}}
         ,{"name":"start_run_environment","description":"Start or reuse a Splitkick-managed Run environment for a worktree using a run command configured in splitkick.json (or jean.json). When command is omitted, uses the first configured run command. Returns the environment identity, command, running state, ports, and URL when detected.","inputSchema":{"type":"object","properties":{"worktreeId":{"type":"string","description":"Worktree whose configured Run environment should start."},"command":{"type":"string","description":"Optional exact splitkick.json (or jean.json) run command to start. Must be one of the configured run commands."}},"required":["worktreeId"],"additionalProperties":false}}
         ,{"name":"open_in_browser","description":"Show a web page or local file (HTML report, image, PDF) to the user in Splitkick's embedded browser, in the worktree's browser pane. Use it after you write an HTML file or start a dev server the user should look at. url accepts an http(s) URL, a file:// URL, an absolute path, or a path relative to the worktree. worktreeId defaults to the calling session's worktree. When that worktree is not on screen, the tab waits in its browser pane. Needs the Splitkick desktop app; web access clients have no embedded browser.","inputSchema":{"type":"object","properties":{"url":{"type":"string","description":"http(s) URL, file:// URL, absolute path, or path relative to the worktree."},"worktreeId":{"type":"string","description":"Optional worktree whose browser pane shows the page. Defaults to the calling session's worktree."}},"required":["url"],"additionalProperties":false}}
@@ -2615,6 +2615,12 @@ async fn run_tool(
                 "serves": describe_serves(app, &metadata.as_ref().map(|m| m.serves.clone()).unwrap_or_default()),
                 "roleId": metadata.and_then(|m| m.role_id),
                 "agent": current_agent_json(app, source),
+                "parentSession": crate::chat::session_links::parent_session(app, source).map(|p| json!({
+                    "id": p.id,
+                    "name": p.name,
+                    "link": crate::links::splitkick_link("session", &p.id),
+                    "archived": p.archived_at.is_some(),
+                })),
                 "graphPermission": crate::graphs::effective_permission(app, source).as_str(),
             }))
         }
@@ -9624,6 +9630,44 @@ mod tests {
         assert_eq!(m.serves, vec![serves]);
         assert_eq!(m.role_id.as_deref(), Some("planner"));
         assert_eq!(m.graph_permission.as_deref(), Some("write"));
+    }
+
+    #[test]
+    fn a_child_session_knows_its_parent() {
+        let (_temp, app, _default_id, _serves) = fresh_worktree_fixture();
+        let top = agent_call(&app, "get_current_context", json!({}), "tool-s1").unwrap();
+        assert_eq!(top["parentSession"], Value::Null);
+
+        let child = created_session_id(&create_in_fresh_worktree(&app, json!({ "name": "Child" })));
+        // The current name, not the one at the start.
+        edit_metadata(&app, "tool-s1", |m| m["name"] = json!("Release plan"));
+
+        let ctx = agent_call(&app, "get_current_context", json!({}), &child).unwrap();
+        assert_eq!(
+            ctx["parentSession"],
+            json!({
+                "id": "tool-s1",
+                "name": "Release plan",
+                "link": "splitkick://session/tool-s1",
+                "archived": false,
+            })
+        );
+        let parts = crate::graphs::session_prompt_parts(&app, &child);
+        assert!(
+            parts.iter().any(|p| p.contains(
+                "The Splitkick session \"Release plan\" (sessionId tool-s1) started this session"
+            ) && !p.contains("archived")),
+            "{parts:?}"
+        );
+
+        edit_metadata(&app, "tool-s1", |m| m["archived_at"] = json!(1));
+        let ctx = agent_call(&app, "get_current_context", json!({}), &child).unwrap();
+        assert_eq!(ctx["parentSession"]["archived"], true);
+        let parts = crate::graphs::session_prompt_parts(&app, &child);
+        assert!(
+            parts.iter().any(|p| p.contains("It is archived now")),
+            "{parts:?}"
+        );
     }
 
     #[test]
