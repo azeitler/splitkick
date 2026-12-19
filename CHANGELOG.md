@@ -7,6 +7,10 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.7.7] - 2026-12-19
+
+Built on Jean 0.1.73.
+
 ### Added
 
 - **Update an outdated server from the server list.** A remote server with an
@@ -43,14 +47,9 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 - **Search results show the agent, star and pin icons.** Session results in
   the search had no marks. They now show the same icons as the sidebar.
 
-- **The updater refuses an older version from a changed feed.** The update
-  feed is not signed, only the package is. A changed feed could offer an
-  older, correctly signed package under a higher version. The updater
-  (2.14.1) now compares the version in the package signature with the
-  version the feed announces, and with `requireSignedVersion` it also
-  refuses a signature that has no version. The release stops when a
-  signature does not name the release version. Sparkle will replace this
-  check on macOS; `latest.json` stays for the change. (#181)
+- **The updater refuses an older version from a changed feed.** The app now
+  compares the version in the signed package with the version that the update
+  feed announces, and stops when they differ. (#181)
 
 ## [1.7.6] - 2026-12-17
 
@@ -4479,7 +4478,8 @@ Built on Jean 0.1.73.
     status now wins over a waiting status. It still does not hide a run that is
     in flight, scheduled, or crashed.
 
-[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.6...HEAD
+[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.7...HEAD
+[1.7.7]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.6...splitkick-v1.7.7
 [1.7.6]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.5...splitkick-v1.7.6
 [1.7.5]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.4...splitkick-v1.7.5
 [1.7.4]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.3...splitkick-v1.7.4
