@@ -557,7 +557,7 @@ describe('UsagePane', () => {
     mocks.useClaudeLogins.mockReturnValue({ data: [claudeLogin(null, 12)] })
     const { rerender } = render(<UsagePane />)
     const line = () => screen.getByTestId('claude-usage-login-root')
-    expect(line()).toHaveTextContent(/^Login ends in 12 days \(/)
+    expect(line()).toHaveTextContent(/^Login · 12 days · /)
     expect(line()).toHaveAttribute('data-stage', 'normal')
     expect(within(line()).queryByRole('button')).toBeNull()
 
@@ -565,7 +565,7 @@ describe('UsagePane', () => {
       data: [claudeLogin('fiveDays', 4)],
     })
     rerender(<UsagePane />)
-    expect(line()).toHaveTextContent(/^Login ends in 4 days/)
+    expect(line()).toHaveTextContent(/^Login · 4 days · .+Re-login$/)
     await userEvent.click(
       within(line()).getByRole('button', { name: 'Re-login' })
     )

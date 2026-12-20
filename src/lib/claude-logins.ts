@@ -39,6 +39,29 @@ export function claudeLoginEndLabel(
   return `Ends ${timeToEnd(login, now)} (${date})`
 }
 
+/**
+ * Short text of the pill in the usage view: "Login · 4 days · Dec 24" or
+ * "Login expired". Null when the end is not known.
+ */
+export function claudeLoginPillLabel(
+  login: ClaudeLogin | undefined,
+  now = Date.now()
+): string | null {
+  if (!login?.endsBy) return null
+  if (login.stage === 'expired') return 'Login expired'
+  const day = (seconds: number) =>
+    new Date(seconds * 1000).toLocaleDateString(undefined, {
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'UTC',
+    })
+  if (!login.endsAt) return `Login · by ${day(login.endsBy)}`
+  const left = timeToEnd(login, now)
+    .replace(/^in /, '')
+    .replace('less than a day', '< 1 day')
+  return `Login · ${left} · ${day(login.endsAt)}`
+}
+
 /** Title and text of the reminder. `host` names a remote server. */
 export function claudeLoginReminderText(
   login: ClaudeLogin,

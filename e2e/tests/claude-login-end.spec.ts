@@ -138,8 +138,8 @@ test('the usage view shows the login of each account', async ({ mockPage }) => {
   await badge.click()
 
   const line = (id: string) => mockPage.getByTestId(`claude-usage-login-${id}`)
-  await expect(line('root')).toContainText(/Login ends in 4 days \(.+\)/)
-  await expect(line('acc-b')).toContainText(/Login ends in 12 days \(.+\)/)
+  await expect(line('root')).toContainText(/Login · 4 days · \S+/)
+  await expect(line('acc-b')).toContainText(/Login · 12 days · \S+/)
   await expect(line('acc-b').getByRole('button')).toHaveCount(0)
   await expect(
     line('root').getByRole('button', { name: 'Re-login' })

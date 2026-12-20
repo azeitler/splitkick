@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { claudeLoginEndLabel, claudeLoginReminderText } from './claude-logins'
+import {
+  claudeLoginEndLabel,
+  claudeLoginPillLabel,
+  claudeLoginReminderText,
+} from './claude-logins'
 import type { ClaudeLogin } from '@/types/claude-cli'
 
 const NOW = Date.UTC(2026, 10, 1)
@@ -16,6 +20,24 @@ const login = (patch: Partial<ClaudeLogin>): ClaudeLogin => ({
   due: null,
   checkedAt: NOW / 1000,
   ...patch,
+})
+
+describe('claudeLoginPillLabel', () => {
+  it('is short: days left and the day without the year', () => {
+    expect(claudeLoginPillLabel(login({}), NOW)).toMatch(
+      /^Login · 12 days · \D*13\D*$/
+    )
+    expect(claudeLoginPillLabel(login({ endsAt: inDays(0.5) }), NOW)).toMatch(
+      /^Login · < 1 day · /
+    )
+    expect(
+      claudeLoginPillLabel(login({ endsAt: null, stage: 'oneDay' }), NOW)
+    ).toMatch(/^Login · by \D*16\D*$/)
+    expect(claudeLoginPillLabel(login({ stage: 'expired' }), NOW)).toBe(
+      'Login expired'
+    )
+    expect(claudeLoginPillLabel(undefined, NOW)).toBeNull()
+  })
 })
 
 describe('claudeLoginEndLabel', () => {

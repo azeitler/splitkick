@@ -1,6 +1,5 @@
-import { Button } from '@/components/ui/button'
 import { openBackendLoginModal } from '@/lib/cli-auth'
-import { claudeLoginEndLabel } from '@/lib/claude-logins'
+import { claudeLoginEndLabel, claudeLoginPillLabel } from '@/lib/claude-logins'
 import { cn } from '@/lib/utils'
 import type { ClaudeLogin } from '@/types/claude-cli'
 
@@ -13,7 +12,7 @@ export function ClaudeLoginEndLine({
 }: {
   login: ClaudeLogin | undefined
 }) {
-  const label = claudeLoginEndLabel(login)
+  const label = claudeLoginPillLabel(login)
   if (!login || !label) return null
   const expired = login.stage === 'expired'
 
@@ -21,35 +20,40 @@ export function ClaudeLoginEndLine({
     <div
       data-testid={`claude-usage-login-${login.accountId}`}
       data-stage={login.stage ?? 'normal'}
-      className={cn(
-        'flex min-h-6 items-center gap-1.5 text-[11px] text-muted-foreground',
-        login.stage && 'text-amber-600 dark:text-amber-400',
-        expired && 'text-destructive dark:text-destructive'
-      )}
+      className="flex min-w-0 items-center gap-2"
     >
       <span
-        aria-hidden
+        title={claudeLoginEndLabel(login) ?? undefined}
         className={cn(
-          'size-1.5 shrink-0 rounded-full',
+          'inline-flex min-w-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] leading-4',
           expired
-            ? 'bg-destructive'
+            ? 'border-destructive/30 bg-destructive/10 text-destructive'
             : login.stage
-              ? 'bg-amber-500'
-              : 'bg-green-500'
+              ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400'
+              : 'border-green-500/30 bg-green-500/10 text-green-700 dark:text-green-400'
         )}
-      />
-      <span className="min-w-0 flex-1 truncate" title={`Login: ${label}`}>
-        Login {label.charAt(0).toLowerCase() + label.slice(1)}
+      >
+        <span
+          aria-hidden
+          className={cn(
+            'size-1.5 shrink-0 rounded-full',
+            expired
+              ? 'bg-destructive'
+              : login.stage
+                ? 'bg-amber-500'
+                : 'bg-green-500'
+          )}
+        />
+        <span className="truncate">{label}</span>
       </span>
       {login.stage && (
-        <Button
-          size="sm"
-          variant="outline"
-          className="h-6 shrink-0 px-2 text-xs font-normal text-foreground"
+        <button
+          type="button"
+          className="shrink-0 text-[11px] text-foreground underline decoration-muted-foreground/50 underline-offset-2 hover:decoration-foreground"
           onClick={() => void openBackendLoginModal('claude', login.accountId)}
         >
           {expired ? 'Log in' : 'Re-login'}
-        </Button>
+        </button>
       )}
     </div>
   )
