@@ -92,6 +92,7 @@ import { useCliVersionCheck } from './hooks/useCliVersionCheck'
 import { useClaudeLoginReminder } from './hooks/useClaudeLoginReminder'
 import { useServerUpdateCheck } from './hooks/useServerUpdateCheck'
 import { useQueueProcessor } from './hooks/useQueueProcessor'
+import { useQueueResync } from './hooks/useQueueResync'
 import { usePromptOutboxRecovery } from './hooks/usePromptOutboxRecovery'
 import { useSendingReconcile } from './hooks/useSendingReconcile'
 import { useBackgroundInvestigation } from './hooks/useBackgroundInvestigation'
@@ -994,6 +995,9 @@ function App() {
 
   // Prompt outbox: a submitted prompt is never lost (src/lib/prompt-outbox.ts)
   usePromptOutboxRecovery()
+
+  // Queue changes missed while the backend was out of reach (#193)
+  useQueueResync()
 
   // The host is the source of truth for running sessions (#163)
   useSendingReconcile()
