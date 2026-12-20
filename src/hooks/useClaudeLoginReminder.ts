@@ -69,7 +69,7 @@ export function useClaudeLoginReminder() {
         description,
         duration: Infinity,
         action: {
-          label: 'Log in',
+          label: login.due === 'expired' ? 'Log in' : 'Re-login',
           onClick: () => void openBackendLoginModal('claude', accountId),
         },
       })

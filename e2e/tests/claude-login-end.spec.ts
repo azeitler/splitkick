@@ -141,6 +141,13 @@ test('the usage view shows the login of each account', async ({ mockPage }) => {
   await expect(line('root')).toContainText(/Login ends in 4 days \(.+\)/)
   await expect(line('acc-b')).toContainText(/Login ends in 12 days \(.+\)/)
   await expect(line('acc-b').getByRole('button')).toHaveCount(0)
+  await expect(
+    line('root').getByRole('button', { name: 'Re-login' })
+  ).toBeVisible()
+  // The line closes the entry, below the usage.
+  await expect(
+    mockPage.getByTestId('claude-usage-account-root').locator('> :last-child')
+  ).toHaveAttribute('data-testid', 'claude-usage-login-root')
   await expect(line('acc-c')).toContainText('Login expired')
   await expect(line('acc-d')).toHaveCount(0)
   await capture(mockPage, null, 'login-end-usage')
@@ -182,11 +189,11 @@ test('the reminder shows once and goes away after a login', async ({
   await expect(toast).toHaveCount(0)
 })
 
-test('Log in opens the login of that account with its address', async ({
+test('Re-login opens the login of that account with its address', async ({
   mockPage,
 }) => {
   await withHost(mockPage)
-  await reminder(mockPage).getByRole('button', { name: 'Log in' }).click()
+  await reminder(mockPage).getByRole('button', { name: 'Re-login' }).click()
   await expect(mockPage.getByText('Claude CLI Login')).toBeVisible()
   const modal = await mockPage.evaluate(async () => {
     const { useUIStore } = await import(

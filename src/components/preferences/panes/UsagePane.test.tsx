@@ -553,7 +553,7 @@ describe('UsagePane', () => {
     )
   })
 
-  it('shows when the Claude login ends, with Log in only near the end', async () => {
+  it('shows when the Claude login ends, with Re-login only near the end', async () => {
     mocks.useClaudeLogins.mockReturnValue({ data: [claudeLogin(null, 12)] })
     const { rerender } = render(<UsagePane />)
     const line = () => screen.getByTestId('claude-usage-login-root')
@@ -567,7 +567,7 @@ describe('UsagePane', () => {
     rerender(<UsagePane />)
     expect(line()).toHaveTextContent(/^Login ends in 4 days/)
     await userEvent.click(
-      within(line()).getByRole('button', { name: 'Log in' })
+      within(line()).getByRole('button', { name: 'Re-login' })
     )
     expect(mocks.openBackendLoginModal).toHaveBeenCalledWith('claude', 'root')
   })

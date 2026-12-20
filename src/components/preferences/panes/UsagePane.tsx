@@ -502,8 +502,8 @@ export const UsagePane: React.FC<UsagePaneProps> = ({
       const only = claudeUsages[0]
       return (
         <div className="space-y-2">
-          <ClaudeLoginEndLine login={claudeLogins?.[0]} />
           {only && claudeReady ? renderClaudeUsage(only) : null}
+          <ClaudeLoginEndLine login={claudeLogins?.[0]} />
         </div>
       )
     }
@@ -538,8 +538,8 @@ export const UsagePane: React.FC<UsagePaneProps> = ({
                   </Button>
                 )}
               </div>
-              <ClaudeLoginEndLine login={claudeLogin(account.id)} />
               {query ? renderClaudeUsage(query) : null}
+              <ClaudeLoginEndLine login={claudeLogin(account.id)} />
             </div>
           )
         })}

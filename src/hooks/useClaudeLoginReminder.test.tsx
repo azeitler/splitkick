@@ -101,7 +101,7 @@ describe('useClaudeLoginReminder', () => {
     const options = vi.mocked(toast.warning).mock.calls[0]?.[1] as unknown as {
       action: { label: string; onClick: () => void }
     }
-    expect(options.action.label).toBe('Log in')
+    expect(options.action.label).toBe('Re-login')
     options.action.onClick()
     expect(mocks.openBackendLoginModal).toHaveBeenCalledWith('claude', 'acc-b')
   })

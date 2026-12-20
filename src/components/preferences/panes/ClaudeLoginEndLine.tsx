@@ -48,7 +48,7 @@ export function ClaudeLoginEndLine({
           className="h-6 shrink-0 px-2 text-xs font-normal text-foreground"
           onClick={() => void openBackendLoginModal('claude', login.accountId)}
         >
-          Log in
+          {expired ? 'Log in' : 'Re-login'}
         </Button>
       )}
     </div>

@@ -13,7 +13,7 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   Claude → Accounts and the usage view show the end of each login ("Ends in 12
   days") or "Expired", and the usage badge gets a dot near the end. Splitkick
   reminds you once 5 days before, once 1 day before and once when the active
-  login has expired, with a Log in button that fills in your address. This also
+  login has expired, with a Re-login button that fills in your address. This also
   works for remote servers and needs Claude CLI 2.1.318 or newer. (#192)
 
 ## [1.7.7] - 2026-12-19
