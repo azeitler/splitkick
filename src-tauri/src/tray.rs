@@ -634,6 +634,8 @@ mod tests {
             active: false,
             usage,
             error: None,
+            login_ends_at: None,
+            login_expired: false,
         }
     }
 

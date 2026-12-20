@@ -95,3 +95,27 @@ export interface ClaudeUsageSnapshot {
    */
   authError?: { kind: 'auth_failed'; message: string }
 }
+
+/** How close the end of a Claude login is (#192). */
+export type ClaudeLoginStage = 'fiveDays' | 'oneDay' | 'expired'
+
+/** One account's login. Times are unix seconds. */
+export interface ClaudeLogin {
+  accountId: string
+  label: string
+  active: boolean
+  /** Address for `claude auth login --email`, when known. */
+  email: string | null
+  /**
+   * Log in again before this time. Null when not known, or when the login can
+   * end any day now.
+   */
+  endsAt: number | null
+  /** The login ends at this time at the latest. Null when not known. */
+  endsBy: number | null
+  /** Null while the end is far away or not known. */
+  stage: ClaudeLoginStage | null
+  /** The reminder a client can claim now. */
+  due: ClaudeLoginStage | null
+  checkedAt: number
+}

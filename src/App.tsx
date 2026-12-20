@@ -89,6 +89,7 @@ import { useZoom } from './hooks/use-zoom'
 import { useExternalDisplayZoomTip } from './hooks/use-external-display-zoom-tip'
 import { useImmediateSessionStateSave } from './hooks/useImmediateSessionStateSave'
 import { useCliVersionCheck } from './hooks/useCliVersionCheck'
+import { useClaudeLoginReminder } from './hooks/useClaudeLoginReminder'
 import { useServerUpdateCheck } from './hooks/useServerUpdateCheck'
 import { useQueueProcessor } from './hooks/useQueueProcessor'
 import { usePromptOutboxRecovery } from './hooks/usePromptOutboxRecovery'
@@ -953,6 +954,9 @@ function App() {
 
   // Headless jean-server binary updates (Web Access only)
   useServerUpdateCheck()
+
+  // Reminder before a Claude login ends
+  useClaudeLoginReminder()
 
   // Global streaming event listeners - must be at App level so they stay active
   // even when ChatWindow is unmounted (e.g., when viewing a different worktree)

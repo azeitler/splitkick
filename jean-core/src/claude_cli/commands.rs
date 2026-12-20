@@ -1460,6 +1460,11 @@ pub struct ClaudeAccountUsage {
     /// The fetch error, or `auth_failed: <message>` when `usage` holds stored
     /// figures of a failed login (`usage.authError`, #171).
     pub error: Option<String>,
+    /// Sign in before this time (unix seconds): the login ends at it or up to
+    /// a few days later (#192). `None` when the CLI does not tell.
+    pub login_ends_at: Option<u64>,
+    /// The login reached its time limit; runs fail until a new login.
+    pub login_expired: bool,
 }
 
 /// Usage of every configured Claude account, root first. One account at a time,
@@ -1482,6 +1487,9 @@ async fn accounts_usage(
     let prefs = crate::load_preferences_sync(&app).unwrap_or_default();
     let active = accounts::active_account(&prefs);
     let active_id = active.id.clone();
+    let logins = super::get_claude_logins(app.clone(), false)
+        .await
+        .unwrap_or_default();
     let mut result = Vec::new();
     for account in accounts::all_accounts(&prefs) {
         let cache_path = get_claude_usage_cache_path(account.config_dir.as_deref());
@@ -1507,7 +1515,11 @@ async fn accounts_usage(
                 .map(|e| format!("{}: {}", e.kind, e.message)),
             Err(e) => Some(e.clone()),
         };
+        let login = logins.iter().find(|login| login.account_id == account.id);
         result.push(ClaudeAccountUsage {
+            login_ends_at: login.and_then(|login| login.ends_at.or(login.ends_by)),
+            login_expired: login
+                .is_some_and(|login| login.stage == Some(super::LoginStage::Expired)),
             active: account.id == active_id,
             account_id: account.id,
             label: account.label,

@@ -3025,6 +3025,17 @@ pub async fn dispatch_command(
             let result = crate::claude_cli::get_claude_usage(app.clone(), account_id).await?;
             to_value(result)
         }
+        "get_claude_logins" => {
+            let force: bool = from_field_opt(&args, "force")?.unwrap_or(false);
+            let result = crate::claude_cli::get_claude_logins(app.clone(), force).await?;
+            to_value(result)
+        }
+        "claim_claude_login_reminder" => {
+            let account_id: String = field(&args, "accountId", "account_id")?;
+            let result =
+                crate::claude_cli::claim_claude_login_reminder(app.clone(), account_id).await?;
+            to_value(result)
+        }
         "get_claude_accounts_usage" => {
             let result = crate::claude_cli::get_claude_accounts_usage(app.clone()).await?;
             to_value(result)

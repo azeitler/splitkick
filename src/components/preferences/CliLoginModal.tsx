@@ -11,7 +11,7 @@ import { toast } from 'sonner'
 import { invoke, listen } from '@/lib/transport'
 import { useQueryClient } from '@tanstack/react-query'
 import { logger } from '@/lib/logger'
-import { claudeCliQueryKeys } from '@/services/claude-cli'
+import { claudeCliQueryKeys, refreshClaudeLogins } from '@/services/claude-cli'
 import { ghCliQueryKeys } from '@/services/gh-cli'
 import { codexCliQueryKeys } from '@/services/codex-cli'
 import { opencodeCliQueryKeys } from '@/services/opencode-cli'
@@ -190,6 +190,7 @@ function CliLoginModalContent({
         // Invalidate caches so views auto-refetch after login/update
         if (cliType === 'claude') {
           queryClient.invalidateQueries({ queryKey: claudeCliQueryKeys.all })
+          void refreshClaudeLogins(queryClient)
         } else if (cliType === 'gh') {
           queryClient.invalidateQueries({ queryKey: ghCliQueryKeys.all })
           queryClient.invalidateQueries({ queryKey: githubQueryKeys.all })
@@ -210,7 +211,9 @@ function CliLoginModalContent({
         } else if (cliType === 'kimi') {
           queryClient.invalidateQueries({ queryKey: kimiCliQueryKeys.all })
         } else if (cliType === 'antigravity') {
-          queryClient.invalidateQueries({ queryKey: antigravityCliQueryKeys.all })
+          queryClient.invalidateQueries({
+            queryKey: antigravityCliQueryKeys.all,
+          })
         } else if (cliType === 'coderabbit') {
           queryClient.invalidateQueries({
             queryKey: coderabbitCliQueryKeys.all,
@@ -236,7 +239,12 @@ function CliLoginModalContent({
       const output = outputBufferRef.current.join('\n').trim()
       const logBase =
         `[CliLoginModal] ${cliName} exited code=${exitCode} signal=${signal ?? 'none'}` +
-        ` command=${command} args=${JSON.stringify(commandArgs)}`
+        ` command=${command} args=${JSON.stringify(
+          // No e-mail address in the log (`--email <address>`).
+          commandArgs?.map((arg, i) =>
+            commandArgs[i - 1] === '--email' ? '…' : arg
+          )
+        )}`
       const logOutput = output
         ? `\nTerminal output (last ${MAX_OUTPUT_LINES} lines):\n${output}`
         : '\nNo terminal output captured'

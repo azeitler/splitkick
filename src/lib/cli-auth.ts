@@ -13,7 +13,12 @@ import { useUIStore } from '@/store/ui-store'
 import type { AppPreferences, CliBackend } from '@/types/preferences'
 import { queryClient } from '@/lib/query-client'
 import { preferencesQueryKeys } from '@/services/preferences'
-import { activeClaudeAccount, claudeLoginCommand } from '@/lib/claude-accounts'
+import {
+  activeClaudeAccount,
+  claudeLoginCommand,
+  listClaudeAccounts,
+} from '@/lib/claude-accounts'
+import { claudeLoginEmail } from '@/services/claude-cli'
 import { getBackendPlainLabel } from '@/components/ui/backend-label'
 
 /** True when a backend error indicates the user needs to re-authenticate. */
@@ -139,10 +144,12 @@ const STATUS_COMMANDS: Partial<
 /**
  * Resolve the binary path for a backend and open the CLI login modal.
  * Returns false if the backend is not installed / path is unknown.
- * Claude logs in to the active account: every Claude run uses it (#131).
+ * Claude logs in to the active account, the one every Claude run uses (#131),
+ * unless `claudeAccountId` names another one.
  */
 export async function openBackendLoginModal(
-  backend: CliBackend
+  backend: CliBackend,
+  claudeAccountId?: string
 ): Promise<boolean> {
   const statusCmd = STATUS_COMMANDS[backend]
   if (!statusCmd) {
@@ -186,14 +193,17 @@ export async function openBackendLoginModal(
       return false
     }
     if (backend === 'claude') {
-      // Log in to the active account (Settings → Claude → Accounts).
       const preferences = queryClient.getQueryData<AppPreferences>(
         preferencesQueryKeys.preferences()
       )
+      const account =
+        listClaudeAccounts(preferences).find(a => a.id === claudeAccountId) ??
+        activeClaudeAccount(preferences)
       const login = claudeLoginCommand(
         path,
         args,
-        activeClaudeAccount(preferences).configDir
+        account.configDir,
+        claudeLoginEmail(queryClient, account.id)
       )
       useUIStore
         .getState()

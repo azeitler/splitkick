@@ -11,6 +11,7 @@ import {
   useQueries,
   useMutation,
   useQueryClient,
+  type QueryClient,
 } from '@tanstack/react-query'
 import { invoke, useWsConnectionStatus } from '@/lib/transport'
 import { listen } from '@/lib/transport'
@@ -23,6 +24,7 @@ import type {
   ReleaseInfo,
   InstallProgress,
   ClaudeUsageSnapshot,
+  ClaudeLogin,
 } from '@/types/claude-cli'
 
 import { hasBackendTransport } from '@/lib/environment'
@@ -41,6 +43,8 @@ export const claudeCliQueryKeys = {
   /** Auth of one account; under `auth()` so its invalidation reaches it. */
   accountAuth: (accountId: string) =>
     [...claudeCliQueryKeys.auth(), 'account', accountId] as const,
+  /** When each account's login ends (#192). */
+  logins: () => [...claudeCliQueryKeys.all, 'logins'] as const,
   usage: () => [...claudeCliQueryKeys.all, 'usage'] as const,
   accountUsage: (accountId: string) =>
     [...claudeCliQueryKeys.usage(), accountId] as const,
@@ -179,6 +183,50 @@ export function useClaudeAccountAuth(
     staleTime: 1000 * 60 * 5,
     gcTime: 1000 * 60 * 10,
   })
+}
+
+/**
+ * When each account's login ends (#192). The backend keeps the dates and asks
+ * the Claude CLI only now and then. An older server without the command gives
+ * no data.
+ */
+export function useClaudeLogins() {
+  return useQuery({
+    queryKey: claudeCliQueryKeys.logins(),
+    queryFn: async (): Promise<ClaudeLogin[]> => {
+      if (!isTauri()) return []
+      return (await invoke<ClaudeLogin[] | null>('get_claude_logins')) ?? []
+    },
+    retry: false,
+    staleTime: 1000 * 60 * 5,
+    refetchInterval: 1000 * 60 * 60,
+  })
+}
+
+/** Asks the Claude CLI again, after a login. */
+export async function refreshClaudeLogins(
+  queryClient: QueryClient
+): Promise<void> {
+  try {
+    const logins = await invoke<ClaudeLogin[]>('get_claude_logins', {
+      force: true,
+    })
+    queryClient.setQueryData(claudeCliQueryKeys.logins(), logins)
+  } catch (error) {
+    logger.debug('Claude login refresh failed', { error: String(error) })
+  }
+}
+
+/** The address of an account's login, to fill in the login page. */
+export function claudeLoginEmail(
+  queryClient: QueryClient,
+  accountId: string
+): string | null {
+  return (
+    queryClient
+      .getQueryData<ClaudeLogin[]>(claudeCliQueryKeys.logins())
+      ?.find(login => login.accountId === accountId)?.email ?? null
+  )
 }
 
 /** How often a usage card checks again while its token is renewed (#134). */

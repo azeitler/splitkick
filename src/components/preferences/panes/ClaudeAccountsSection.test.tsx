@@ -1,7 +1,7 @@
 import type * as PreferencesService from '@/services/preferences'
 import type * as ClaudeCliService from '@/services/claude-cli'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@/test/test-utils'
+import { render, screen, within } from '@/test/test-utils'
 import userEvent from '@testing-library/user-event'
 import { ClaudeAccountsSection } from './ClaudeAccountsSection'
 import { useUIStore } from '@/store/ui-store'
@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   usePreferences: vi.fn(),
   mutate: vi.fn(),
   useClaudeAccountAuth: vi.fn(),
+  useClaudeLogins: vi.fn(),
+  refreshClaudeLogins: vi.fn(),
 }))
 
 vi.mock('@/services/preferences', async importOriginal => ({
@@ -28,6 +30,8 @@ vi.mock('@/services/claude-cli', async importOriginal => ({
     },
   }),
   useClaudeAccountAuth: (id: string) => mocks.useClaudeAccountAuth(id),
+  useClaudeLogins: () => mocks.useClaudeLogins(),
+  refreshClaudeLogins: mocks.refreshClaudeLogins,
 }))
 
 const work = { id: 'acc-work', label: 'Work', config_dir: '/u/.claude-work' }
@@ -42,6 +46,7 @@ describe('ClaudeAccountsSection', () => {
         claude_active_account: null,
       },
     })
+    mocks.useClaudeLogins.mockReturnValue({ data: undefined })
     mocks.useClaudeAccountAuth.mockImplementation((id: string) => ({
       isLoading: false,
       data: { authenticated: id === 'root', error: null },
@@ -143,5 +148,79 @@ describe('ClaudeAccountsSection', () => {
       'auth',
       'login',
     ])
+  })
+
+  describe('end of the login', () => {
+    const now = Math.floor(Date.now() / 1000)
+    const login = (patch: object) => ({
+      accountId: 'root',
+      label: 'Personal',
+      active: true,
+      email: 'me@example.com',
+      endsAt: now + 12 * 86_400 + 60,
+      endsBy: now + 15 * 86_400,
+      stage: null,
+      due: null,
+      checkedAt: now,
+      ...patch,
+    })
+    const row = () => screen.getByTestId('claude-account-root')
+
+    it('shows the time left with the date', () => {
+      mocks.useClaudeLogins.mockReturnValue({ data: [login({})] })
+      render(<ClaudeAccountsSection />)
+      expect(row()).toHaveTextContent(/Ends in 12 days \(.+\)/)
+      expect(mocks.refreshClaudeLogins).not.toHaveBeenCalled()
+    })
+
+    it('marks a login that ends soon', () => {
+      mocks.useClaudeLogins.mockReturnValue({
+        data: [login({ endsAt: null, stage: 'oneDay' })],
+      })
+      render(<ClaudeAccountsSection />)
+      expect(screen.getByText(/^Ends any day now \(by /)).toHaveClass(
+        'text-amber-600'
+      )
+    })
+
+    it('shows Expired instead of the login status, with Login', () => {
+      mocks.useClaudeLogins.mockReturnValue({
+        data: [login({ stage: 'expired' })],
+      })
+      render(<ClaudeAccountsSection />)
+      expect(row()).toHaveTextContent('Expired')
+      expect(row()).not.toHaveTextContent(/logged in/i)
+      expect(
+        within(row()).getByRole('button', { name: 'Login' })
+      ).toBeInTheDocument()
+    })
+
+    it('shows nothing when the CLI does not tell', () => {
+      mocks.useClaudeLogins.mockReturnValue({
+        data: [login({ endsAt: null, endsBy: null })],
+      })
+      render(<ClaudeAccountsSection />)
+      expect(row()).toHaveTextContent('Logged in')
+      expect(row()).not.toHaveTextContent(/Ends|Expired/)
+    })
+
+    it('fills in the address, and asks the CLI again when the dates are old', async () => {
+      const openCliLoginModal = vi.fn()
+      useUIStore.setState({ openCliLoginModal })
+      mocks.useClaudeLogins.mockReturnValue({
+        data: [login({ checkedAt: now - 3600 })],
+      })
+      render(<ClaudeAccountsSection />)
+      expect(mocks.refreshClaudeLogins).toHaveBeenCalledTimes(1)
+      await userEvent.click(
+        within(row()).getByRole('button', { name: 'Relogin' })
+      )
+      expect(openCliLoginModal).toHaveBeenCalledWith('claude', '/bin/claude', [
+        'auth',
+        'login',
+        '--email',
+        'me@example.com',
+      ])
+    })
   })
 })

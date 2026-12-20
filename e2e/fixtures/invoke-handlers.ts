@@ -90,6 +90,8 @@ export const defaultResponses: Record<string, unknown> = {
   // CLI checks
   check_claude_cli_installed: { installed: true, version: '1.0.0' },
   check_claude_cli_auth: { authenticated: true },
+  get_claude_logins: [],
+  claim_claude_login_reminder: null,
   check_gh_cli_installed: { installed: true },
   check_gh_cli_auth: { authenticated: true },
   get_available_cli_versions: [],

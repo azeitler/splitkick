@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -7,8 +7,10 @@ import { Input } from '@/components/ui/input'
 import { SettingsSection } from '@/components/preferences/SettingsSection'
 import {
   claudeCliQueryKeys,
+  refreshClaudeLogins,
   useClaudeAccountAuth,
   useClaudeCliStatus,
+  useClaudeLogins,
 } from '@/services/claude-cli'
 import { usePatchPreferences, usePreferences } from '@/services/preferences'
 import { useUIStore } from '@/store/ui-store'
@@ -21,9 +23,15 @@ import {
   newClaudeAccountId,
   type ClaudeAccountView,
 } from '@/lib/claude-accounts'
+import { claudeLoginEndLabel } from '@/lib/claude-logins'
+import { cn } from '@/lib/utils'
+import type { ClaudeLogin } from '@/types/claude-cli'
 import { isLocalBackend, isNativeApp } from '@/lib/environment'
 import { isWindows } from '@/lib/platform'
 import type { ClaudeAccount } from '@/types/preferences'
+
+/** Opening the section asks the CLI again when the dates are older. */
+const LOGINS_MAX_AGE_MS = 5 * 60 * 1000
 
 /**
  * Settings → Claude → Accounts (#90): label the root install, add more
@@ -36,8 +44,20 @@ export function ClaudeAccountsSection() {
   const queryClient = useQueryClient()
   const accounts = listClaudeAccounts(preferences)
   const extraAccounts = preferences?.claude_accounts ?? []
+  const { data: logins } = useClaudeLogins()
   const [newLabel, setNewLabel] = useState('')
   const [newFolder, setNewFolder] = useState('')
+
+  // Once per visit: a login in a terminal shows without a long wait.
+  const loginsChecked = useRef(false)
+  useEffect(() => {
+    if (!logins?.length || loginsChecked.current) return
+    loginsChecked.current = true
+    const oldest = Math.min(...logins.map(login => login.checkedAt)) * 1000
+    if (Date.now() - oldest > LOGINS_MAX_AGE_MS) {
+      void refreshClaudeLogins(queryClient)
+    }
+  }, [logins, queryClient])
 
   const saveAccounts = useCallback(
     (patch: {
@@ -181,6 +201,7 @@ export function ClaudeAccountsSection() {
           <ClaudeAccountRow
             key={account.id}
             account={account}
+            login={logins?.find(login => login.accountId === account.id)}
             onRename={handleRename}
             onRemove={handleRemove}
             onActivate={handleActivate}
@@ -217,11 +238,13 @@ export function ClaudeAccountsSection() {
 
 function ClaudeAccountRow({
   account,
+  login,
   onRename,
   onRemove,
   onActivate,
 }: {
   account: ClaudeAccountView
+  login: ClaudeLogin | undefined
   onRename: (account: ClaudeAccountView, label: string) => void
   onRemove: (account: ClaudeAccountView) => void
   onActivate: (account: ClaudeAccountView) => void
@@ -245,15 +268,20 @@ function ClaudeAccountRow({
     const { command, args } = claudeLoginCommand(
       cliStatus.path,
       loginArgsForBackend('claude', cliStatus.supports_auth_command),
-      account.configDir
+      account.configDir,
+      login?.email
     )
     openCliLoginModal('claude', command, args)
   }, [
     account.configDir,
     cliStatus?.path,
     cliStatus?.supports_auth_command,
+    login?.email,
     openCliLoginModal,
   ])
+
+  const expired = login?.stage === 'expired'
+  const loginEnd = claudeLoginEndLabel(login)
 
   return (
     <div
@@ -274,20 +302,28 @@ function ClaudeAccountRow({
       <code className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
         {account.configDir ?? '~/.claude (root install)'}
       </code>
-      <span className="text-xs text-muted-foreground">
+      <span
+        className={cn(
+          'text-xs text-muted-foreground',
+          loginEnd && login?.stage && 'text-amber-600 dark:text-amber-400',
+          expired && 'text-destructive dark:text-destructive'
+        )}
+      >
         {!cliStatus?.installed ? (
           'CLI not installed'
+        ) : expired ? (
+          loginEnd
         ) : auth.isLoading ? (
           <Loader2 className="size-3 animate-spin" />
         ) : auth.data?.authenticated ? (
-          'Logged in'
+          (loginEnd ?? 'Logged in')
         ) : (
           'Not logged in'
         )}
       </span>
       {loginSupported ? (
         <Button size="sm" variant="outline" onClick={handleLogin}>
-          {auth.data?.authenticated ? 'Relogin' : 'Login'}
+          {auth.data?.authenticated && !expired ? 'Relogin' : 'Login'}
         </Button>
       ) : null}
       {account.isActive ? (

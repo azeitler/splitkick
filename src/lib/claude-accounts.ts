@@ -91,13 +91,17 @@ export function claudeAccountLabel(
 /**
  * Terminal command for a Claude login. A non-root account runs through
  * `env CLAUDE_CONFIG_DIR=<dir>` so the login lands in that folder; the root
- * install runs the CLI as it is.
+ * install runs the CLI as it is. A known `email` is filled in on the login
+ * page (`--email`, only for `auth login`).
  */
 export function claudeLoginCommand(
   cliPath: string,
-  args: string[],
-  configDir: string | null
+  baseArgs: string[],
+  configDir: string | null,
+  email?: string | null
 ): { command: string; args: string[] } {
+  const args =
+    email && baseArgs[0] === 'auth' ? [...baseArgs, '--email', email] : baseArgs
   if (!configDir) return { command: cliPath, args }
   return {
     command: 'env',

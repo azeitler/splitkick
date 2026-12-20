@@ -39,6 +39,7 @@ import {
   useClaudeCliAuth,
   useAvailableCliVersions,
   claudeCliQueryKeys,
+  claudeLoginEmail,
   useClaudePathDetection,
 } from '@/services/claude-cli'
 import {
@@ -1561,10 +1562,12 @@ export const GeneralPane: React.FC<{ scope?: PreferencesPaneScope }> = ({
 
     // Not authenticated, open login modal (for the active account)
     const args = cliStatus.supports_auth_command ? ['auth', 'login'] : ['login']
+    const account = activeClaudeAccount(preferences)
     const login = claudeLoginCommand(
       cliStatus.path,
       args,
-      activeClaudeAccount(preferences).configDir
+      account.configDir,
+      claudeLoginEmail(queryClient, account.id)
     )
     openCliLoginModal('claude', login.command, login.args)
   }, [
@@ -1672,10 +1675,12 @@ export const GeneralPane: React.FC<{ scope?: PreferencesPaneScope }> = ({
   const handleClaudeRelogin = useCallback(() => {
     if (!cliStatus?.path) return
     const args = cliStatus.supports_auth_command ? ['auth', 'login'] : ['login']
+    const account = activeClaudeAccount(preferences)
     const login = claudeLoginCommand(
       cliStatus.path,
       args,
-      activeClaudeAccount(preferences).configDir
+      account.configDir,
+      claudeLoginEmail(queryClient, account.id)
     )
     openCliLoginModal('claude', login.command, login.args)
   }, [
@@ -1683,6 +1688,7 @@ export const GeneralPane: React.FC<{ scope?: PreferencesPaneScope }> = ({
     cliStatus?.supports_auth_command,
     openCliLoginModal,
     preferences,
+    queryClient,
   ])
 
   const handleGhRelogin = useCallback(() => {

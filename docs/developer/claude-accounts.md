@@ -130,6 +130,58 @@ session ID: <id>`. Transcripts live in `<dir>/projects/<cwd>/<id>.jsonl`.
   575 input + 6 output tokens (USD 0.00012); the new token lives 8 hours.
   `--bare` cannot be used: it never reads the Keychain.
 
+## End of a login (#192)
+
+A claude.ai login has a hard time limit; using Claude does not extend it
+(https://code.claude.com/docs/en/authentication, "Check when a stored login
+ends"). The length is not documented: never hard-code it.
+
+**CLI behaviour** (verified 2026-12-20, Claude Code 2.1.352, macOS, throwaway
+config folders with fake credentials behind a proxy that refuses and logs every
+connection):
+
+- `claude auth status --text` (2.1.318+) prints `Sign-in ends: between <A> and
+<B> (<ISO of B>)`. A is three days before B, in UTC days. Once A is reached:
+  `Sign-in ends: any day now, by <B> (…)`. After B: `Sign-in may have ended:
+between …`. The docs say to sign in before **A**.
+- `loginExpiresAt` of `--json` is **B, the later date**. It is the credentials'
+  `refreshTokenExpiresAt`. That is why Jean reads the text form.
+- **`auth status` can start a token refresh, in both forms.** With an expired
+  access token, 15 of 15 runs of each form connected to `platform.claude.com`;
+  with a valid one, none did. The CLI has a lock between processes for the
+  refresh, and the known sign-outs by short commands were fixed in 2.1.301 and
+  2.1.317. A race with a running `claude` is unlikely but not ruled out.
+- A login past its end can still report `loggedIn: true` until a refresh is
+  refused.
+
+**Backend** (`jean-core/src/claude_cli/login_end.rs`):
+
+- `get_claude_logins(force?)` gives one entry per account: `endsAt` (A), `endsBy`
+  (B), `stage` and `due`. The state is in `<app data>/claude-logins.json` (dates
+  and shown reminders, no token, no address).
+- Reads are rare: every 6 hours, every hour near the end or when signed out, one
+  account at a time. A login with a known end is not read while a `claude`
+  process of the account runs. Always read: after a login (`force`), when the
+  Accounts section opens with dates older than 5 minutes, and before a reminder.
+  CLIs before 2.1.318 are not asked. There is no scheduler: the clients' hourly
+  query and `get_usage` trigger the reads.
+- Stages: 5 days and 1 day before A, and expired (B is past, or signed out after
+  A). Each is shown once per login, only the closest one. Expired reminds only
+  for the active account. A new login (B moves by a day or more) resets them.
+- `claim_claude_login_reminder(accountId)` reads the login again and gives a due
+  reminder to the first caller only, so it does not repeat on a restart or on a
+  second client. Changes go to every client as `claude-login:updated`.
+- `get_usage` lists `loginEndsAt` and `loginExpired` per account.
+
+**Frontend**: `useClaudeLoginReminder` claims and shows the toast (plus a system
+notification when the desktop app is in the background). A hidden browser tab
+does not claim. The toast goes away when any client logs in. The login command
+gets `--email` when the address is known; the login modal keeps it out of the
+log.
+
+`check_claude_cli_auth` (Settings, onboarding) still uses the JSON form as
+before.
+
 ## Limits of the proof of concept
 
 - No per-session or per-project account choice.
