@@ -7,6 +7,8 @@ import { formatResetLine, staleUsageLabel, UsagePane } from './UsagePane'
 const mocks = vi.hoisted(() => ({
   useClaudeCliStatus: vi.fn(),
   useClaudeCliAuth: vi.fn(),
+  useClaudeLogins: vi.fn(),
+  openBackendLoginModal: vi.fn(),
   useClaudeUsage: vi.fn(),
   // Usage per Claude account id; falls back to useClaudeUsage for one account.
   useClaudeAccountUsage: vi.fn(),
@@ -24,9 +26,14 @@ vi.mock('@/services/claude-cli', () => ({
   claudeCliQueryKeys: { all: ['claude-cli'] },
   useClaudeCliStatus: () => mocks.useClaudeCliStatus(),
   useClaudeCliAuth: () => mocks.useClaudeCliAuth(),
+  useClaudeLogins: () => mocks.useClaudeLogins(),
   useClaudeUsage: () => mocks.useClaudeUsage(),
   useClaudeAccountsUsage: (ids: string[]) =>
     ids.map(id => mocks.useClaudeAccountUsage(id) ?? mocks.useClaudeUsage()),
+}))
+
+vi.mock('@/lib/cli-auth', () => ({
+  openBackendLoginModal: mocks.openBackendLoginModal,
 }))
 
 vi.mock('@/services/preferences', async importOriginal => ({
@@ -61,11 +68,24 @@ function idleQuery(data: unknown = undefined) {
   }
 }
 
+const claudeLogin = (stage: string | null, days: number) => ({
+  accountId: 'root',
+  label: 'Default',
+  active: true,
+  email: null,
+  endsAt: stage === 'expired' ? null : Date.now() / 1000 + days * 86_400 + 60,
+  endsBy: Date.now() / 1000 + days * 86_400 + 60,
+  stage,
+  due: null,
+  checkedAt: 0,
+})
+
 describe('UsagePane', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.usePreferences.mockReturnValue({ data: undefined })
     mocks.useClaudeAccountUsage.mockReturnValue(undefined)
+    mocks.useClaudeLogins.mockReturnValue({ data: undefined })
     mocks.useClaudeCliStatus.mockReturnValue(
       idleQuery({ installed: true, version: '1.0.0', path: '/usr/bin/claude' })
     )
@@ -531,5 +551,40 @@ describe('UsagePane', () => {
     expect(screen.getByTestId('claude-usage-account-root')).toHaveTextContent(
       'Default'
     )
+  })
+
+  it('shows when the Claude login ends, with Log in only near the end', async () => {
+    mocks.useClaudeLogins.mockReturnValue({ data: [claudeLogin(null, 12)] })
+    const { rerender } = render(<UsagePane />)
+    const line = () => screen.getByTestId('claude-usage-login-root')
+    expect(line()).toHaveTextContent(/^Login ends in 12 days \(/)
+    expect(line()).toHaveAttribute('data-stage', 'normal')
+    expect(within(line()).queryByRole('button')).toBeNull()
+
+    mocks.useClaudeLogins.mockReturnValue({
+      data: [claudeLogin('fiveDays', 4)],
+    })
+    rerender(<UsagePane />)
+    expect(line()).toHaveTextContent(/^Login ends in 4 days/)
+    await userEvent.click(
+      within(line()).getByRole('button', { name: 'Log in' })
+    )
+    expect(mocks.openBackendLoginModal).toHaveBeenCalledWith('claude', 'root')
+  })
+
+  it('keeps Claude in the list when its only login has expired', () => {
+    mocks.useClaudeCliAuth.mockReturnValue(idleQuery({ authenticated: false }))
+    mocks.useClaudeLogins.mockReturnValue({
+      data: [claudeLogin('expired', -1)],
+    })
+    render(<UsagePane />)
+    const line = screen.getByTestId('claude-usage-login-root')
+    expect(line).toHaveTextContent('Login expired')
+    expect(within(line).getByRole('button', { name: 'Log in' })).toBeVisible()
+  })
+
+  it('shows no login line when the end is not known', () => {
+    render(<UsagePane />)
+    expect(screen.queryByTestId('claude-usage-login-root')).toBeNull()
   })
 })

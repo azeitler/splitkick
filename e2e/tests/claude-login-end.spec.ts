@@ -130,6 +130,25 @@ test('each account row shows the end of its login', async ({ mockPage }) => {
   await capture(mockPage, 'claude-accounts', 'login-end-rows')
 })
 
+test('the usage view shows the login of each account', async ({ mockPage }) => {
+  await withHost(mockPage)
+  await mockPage.getByTestId('toggle-left-sidebar').first().click()
+  const badge = mockPage.getByTestId('titlebar-usage')
+  await expect(badge.getByTestId('titlebar-usage-login')).toBeVisible()
+  await badge.click()
+
+  const line = (id: string) => mockPage.getByTestId(`claude-usage-login-${id}`)
+  await expect(line('root')).toContainText(/Login ends in 4 days \(.+\)/)
+  await expect(line('acc-b')).toContainText(/Login ends in 12 days \(.+\)/)
+  await expect(line('acc-b').getByRole('button')).toHaveCount(0)
+  await expect(line('acc-c')).toContainText('Login expired')
+  await expect(line('acc-d')).toHaveCount(0)
+  await capture(mockPage, null, 'login-end-usage')
+
+  await line('acc-c').getByRole('button', { name: 'Log in' }).click()
+  await expect(mockPage.getByText('Claude CLI Login')).toBeVisible()
+})
+
 test('the reminder shows once and goes away after a login', async ({
   mockPage,
   emitEvent,

@@ -14,13 +14,16 @@ import {
  */
 
 const project = createProject({ name: 'Phone Project' })
+// The lists sort by activity, so the sessions need fixed, different times.
 const recent = createSession({
   name: 'Opened recently',
+  created_at: 1_700_000_900,
   last_opened_at: 1_700_000_900,
 })
 const earlier = createSession({
   name: 'Opened earlier',
   order: 1,
+  created_at: 1_700_000_100,
   last_opened_at: 1_700_000_100,
 })
 const starred = createSession({ name: 'Starred work', order: 2 })

@@ -7,6 +7,7 @@ import {
   useClaudeAccountsUsage,
   useClaudeCliAuth,
   useClaudeCliStatus,
+  useClaudeLogins,
 } from '@/services/claude-cli'
 import { usePatchPreferences, usePreferences } from '@/services/preferences'
 import {
@@ -25,6 +26,7 @@ import {
   useGrokUsage,
 } from '@/services/grok-cli'
 import { cn } from '@/lib/utils'
+import { ClaudeLoginEndLine } from './ClaudeLoginEndLine'
 
 function CompactSection({
   title,
@@ -311,6 +313,9 @@ export const UsagePane: React.FC<UsagePaneProps> = ({
   const { data: preferences } = usePreferences()
   const claudeAccounts = listClaudeAccounts(preferences)
   const claudeMultiAccount = claudeAccounts.length > 1
+  const { data: claudeLogins } = useClaudeLogins()
+  const claudeLogin = (accountId: string) =>
+    claudeLogins?.find(login => login.accountId === accountId)
   const patchPreferences = usePatchPreferences()
   const queryClient = useQueryClient()
   // Same write as Settings → Claude → Accounts → Make active. New Claude runs
@@ -413,7 +418,10 @@ export const UsagePane: React.FC<UsagePaneProps> = ({
 
   const showClaude = claudeMultiAccount
     ? !!claudeStatus.data?.installed
-    : claudeReady || claudePendingAuth
+    : claudeReady ||
+      claudePendingAuth ||
+      // An expired login is not "no Claude": say it, with a way to log in.
+      (!!claudeStatus.data?.installed && claudeLogins?.[0]?.stage === 'expired')
   const showCodex = codexReady || codexPendingAuth
   const showGrok = grokReady || grokPendingAuth
   const hasAnyBackend = showClaude || showCodex || showGrok
@@ -492,7 +500,12 @@ export const UsagePane: React.FC<UsagePaneProps> = ({
     }
     if (!claudeMultiAccount) {
       const only = claudeUsages[0]
-      return only ? renderClaudeUsage(only) : null
+      return (
+        <div className="space-y-2">
+          <ClaudeLoginEndLine login={claudeLogins?.[0]} />
+          {only && claudeReady ? renderClaudeUsage(only) : null}
+        </div>
+      )
     }
     return (
       <div className="space-y-2">
@@ -525,6 +538,7 @@ export const UsagePane: React.FC<UsagePaneProps> = ({
                   </Button>
                 )}
               </div>
+              <ClaudeLoginEndLine login={claudeLogin(account.id)} />
               {query ? renderClaudeUsage(query) : null}
             </div>
           )

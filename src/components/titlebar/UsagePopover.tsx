@@ -21,6 +21,7 @@ import {
 import {
   useClaudeAccountAuth,
   useClaudeCliStatus,
+  useClaudeLogins,
   useClaudeUsage,
 } from '@/services/claude-cli'
 import { usePreferences } from '@/services/preferences'
@@ -41,6 +42,8 @@ import { useUIStore } from '@/store/ui-store'
 import { getBackendIcon } from '@/components/ui/backend-label'
 import { resolveSelectedModelForBackend } from '@/lib/session-defaults'
 import type { CliBackend } from '@/types/preferences'
+import { claudeLoginEndLabel } from '@/lib/claude-logins'
+import type { ClaudeLogin } from '@/types/claude-cli'
 import { cn } from '@/lib/utils'
 
 interface UsageWindowCandidate {
@@ -73,6 +76,8 @@ export interface UsageBadge {
   peak: PeakUsage | null
   /** How many other signed-in backends the popover also shows. */
   otherBackends: number
+  /** The active Claude login when it ends soon or has expired (#192). */
+  endingLogin: ClaudeLogin | null
 }
 
 /**
@@ -123,6 +128,11 @@ export function useUsageBadge(fetchEnabled: boolean): UsageBadge {
   const claudeAuth = useClaudeAccountAuth(claudeAccount.id, {
     enabled: !!claudeStatus.data?.installed,
   })
+  const { data: claudeLogins } = useClaudeLogins()
+  const endingLogin =
+    (backend === 'claude' &&
+      claudeLogins?.find(l => l.accountId === claudeAccount.id && l.stage)) ||
+    null
   const claudeReady =
     !!claudeStatus.data?.installed && !!claudeAuth.data?.authenticated
   const claudeUsage = useClaudeUsage({
@@ -182,7 +192,12 @@ export function useUsageBadge(fetchEnabled: boolean): UsageBadge {
     ]
   }
 
-  return { backend, peak: findPeakUsage(candidates), otherBackends }
+  return {
+    backend,
+    peak: findPeakUsage(candidates),
+    otherBackends,
+    endingLogin,
+  }
 }
 
 /**
@@ -254,7 +269,7 @@ export function UsagePopover({ className }: { className?: string } = {}) {
   const [open, setOpen] = useState(false)
   // Same gate as the dock badge: dev builds only fetch on demand, so a
   // restart loop does not hit the usage endpoints' rate limits.
-  const { backend, peak, otherBackends } = useUsageBadge(
+  const { backend, peak, otherBackends, endingLogin } = useUsageBadge(
     !import.meta.env.DEV || open
   )
   const rounded = peak ? Math.round(peak.percent) : null
@@ -262,6 +277,10 @@ export function UsagePopover({ className }: { className?: string } = {}) {
     otherBackends > 0
       ? `${otherBackends} more ${otherBackends === 1 ? 'backend' : 'backends'}`
       : null
+
+  const loginLabel = endingLogin
+    ? `Claude login: ${claudeLoginEndLabel(endingLogin)}`
+    : null
 
   const openSettings = useCallback(() => {
     setOpen(false)
@@ -291,6 +310,7 @@ export function UsagePopover({ className }: { className?: string } = {}) {
                 aria-label={[
                   peak ? `Usage, ${peak.label} ${rounded}%` : 'Usage',
                   moreLabel,
+                  loginLabel,
                 ]
                   .filter(Boolean)
                   .join(', ')}
@@ -322,11 +342,28 @@ export function UsagePopover({ className }: { className?: string } = {}) {
                 ) : (
                   <BarChart3 className="size-3.5" />
                 )}
+                {endingLogin ? (
+                  <span
+                    data-testid="titlebar-usage-login"
+                    aria-hidden
+                    className={cn(
+                      'size-1.5 shrink-0 rounded-full',
+                      peak && 'mr-1',
+                      endingLogin.stage === 'expired'
+                        ? 'bg-destructive'
+                        : 'bg-amber-500'
+                    )}
+                  />
+                ) : null}
               </Button>
             </PopoverTrigger>
           </TooltipTrigger>
           <TooltipContent>
-            {[peak ? `Usage · ${peak.label} ${rounded}%` : 'Usage', moreLabel]
+            {[
+              peak ? `Usage · ${peak.label} ${rounded}%` : 'Usage',
+              moreLabel,
+              loginLabel,
+            ]
               .filter(Boolean)
               .join(' · ')}
           </TooltipContent>

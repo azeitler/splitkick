@@ -13,6 +13,7 @@ import { useUIStore } from '@/store/ui-store'
 const mocks = vi.hoisted(() => ({
   useClaudeCliStatus: vi.fn(),
   useClaudeCliAuth: vi.fn(),
+  useClaudeLogins: vi.fn(),
   useSession: vi.fn(),
   useClaudeUsage: vi.fn(),
   // Usage per Claude account id; falls back to useClaudeUsage for one account.
@@ -35,6 +36,7 @@ vi.mock('@/services/claude-cli', () => ({
   claudeCliQueryKeys: { all: ['claude-cli'] },
   useClaudeCliStatus: () => mocks.useClaudeCliStatus(),
   useClaudeCliAuth: () => mocks.useClaudeCliAuth(),
+  useClaudeLogins: () => mocks.useClaudeLogins(),
   useClaudeAccountAuth: () => mocks.useClaudeCliAuth(),
   useClaudeUsage: (options?: { accountId?: string }) =>
     (options?.accountId && mocks.useClaudeAccountUsage(options.accountId)) ??
@@ -88,6 +90,7 @@ describe('UsagePopover', () => {
     mocks.useSession.mockReturnValue({ data: undefined })
     mocks.usePreferences.mockReturnValue({ data: undefined })
     mocks.useClaudeAccountUsage.mockReturnValue(undefined)
+    mocks.useClaudeLogins.mockReturnValue({ data: undefined })
     mocks.useClaudeCliStatus.mockReturnValue(
       idleQuery({ installed: true, version: '1.0.0', path: '/usr/bin/claude' })
     )
@@ -362,6 +365,39 @@ describe('UsagePopover', () => {
     expect(
       screen.getByRole('button', { name: 'Usage, Claude · Session 22%' })
     ).toBeInTheDocument()
+  })
+
+  it('marks the badge when the active Claude login ends soon', () => {
+    const login = {
+      accountId: 'root',
+      endsAt: Date.now() / 1000 + 4 * 86_400 + 60,
+      endsBy: Date.now() / 1000 + 7 * 86_400,
+      stage: null as string | null,
+    }
+    mocks.useClaudeLogins.mockReturnValue({ data: [login] })
+    const { rerender } = render(<UsagePopover />)
+    expect(screen.queryByTestId('titlebar-usage-login')).toBeNull()
+
+    mocks.useClaudeLogins.mockReturnValue({
+      data: [
+        { ...login, stage: 'fiveDays' },
+        { ...login, accountId: 'acc-b', stage: 'expired' },
+      ],
+    })
+    rerender(<UsagePopover />)
+    expect(screen.getByTestId('titlebar-usage-login')).toHaveClass(
+      'bg-amber-500'
+    )
+    expect(
+      screen.getByRole('button', { name: /Claude login: Ends in 4 days/ })
+    ).toBeInTheDocument()
+
+    // Another account's login does not mark the badge.
+    mocks.useClaudeLogins.mockReturnValue({
+      data: [login, { ...login, accountId: 'acc-b', stage: 'expired' }],
+    })
+    rerender(<UsagePopover />)
+    expect(screen.queryByTestId('titlebar-usage-login')).toBeNull()
   })
 
   it('falls back to a plain icon when no usage is known', () => {

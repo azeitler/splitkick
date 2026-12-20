@@ -179,6 +179,12 @@ does not claim. The toast goes away when any client logs in. The login command
 gets `--email` when the address is known; the login modal keeps it out of the
 log.
 
+The usage view (popover in the sidebar footer, Settings → Usage, phone Usage
+tab) has one line per account (`ClaudeLoginEndLine`): green, amber from 5 days on, red when
+expired, with Log in near the end. The badge in the sidebar footer gets a dot
+for the active account only. With one account, Claude stays in the list when its login
+has expired.
+
 `check_claude_cli_auth` (Settings, onboarding) still uses the JSON form as
 before.
 
