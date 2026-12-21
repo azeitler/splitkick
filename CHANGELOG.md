@@ -18,10 +18,11 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
-- **Queued messages leave the list on the phone.** When a phone lost its
-  connection (screen lock, app switch) while a queued message started, the
-  message stayed in the queued list after it ran. Web Access now reads the
-  queue again when the connection is back. (#193)
+- **Queued messages leave the list after a reconnect.** When Web Access or a
+  window of a remote server lost its connection (a phone screen lock, a laptop
+  that sleeps) while a queued message started, the message stayed in the queued
+  list after it ran. The app now reads the queue again when the connection is
+  back. (#193)
 
 ## [1.7.7] - 2026-12-19
 
