@@ -397,6 +397,14 @@ function App() {
       })
     }
     try {
+      // Already downloaded here: installAppUpdate would relaunch at once, and
+      // the requester would never see a phase (#195). The restart waits for
+      // its confirmation, as after a download.
+      const readyVersion = useUIStore.getState().updateReadyVersion
+      if (readyVersion) {
+        report('ready', readyVersion)
+        return
+      }
       if (pendingUpdateRef.current) {
         const version = pendingUpdateRef.current.version as string
         report('downloading', version)

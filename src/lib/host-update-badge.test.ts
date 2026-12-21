@@ -30,11 +30,27 @@ describe('hostUpdateBadge', () => {
   })
 
   it('disables the control while the host downloads', () => {
-    for (const phase of ['requested', 'downloading'] as const) {
-      const badge = hostUpdateBadge({ ...base, hostInstallPhase: phase })
-      expect(badge.label).toBe('Updating host…')
-      expect(badge.busy).toBe(true)
+    for (const channel of ['desktop', 'server'] as const) {
+      for (const phase of ['requested', 'downloading', 'installing'] as const) {
+        const badge = hostUpdateBadge({
+          ...base,
+          channel,
+          hostInstallPhase: phase,
+        })
+        expect(badge.label).toBe('Updating host…')
+        expect(badge.busy).toBe(true)
+      }
     }
+  })
+
+  it('shows the restart until the host is back (#195)', () => {
+    const badge = hostUpdateBadge({
+      ...base,
+      channel: 'server',
+      hostInstallPhase: 'restarting',
+    })
+    expect(badge.label).toBe('Restarting host…')
+    expect(badge.busy).toBe(true)
   })
 
   it('asks for the restart here once the host finished installing', () => {

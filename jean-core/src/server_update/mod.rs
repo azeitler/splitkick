@@ -89,11 +89,16 @@ pub enum HostInstallPhase {
     Idle,
     /// Asked, host shell has not started downloading yet.
     Requested,
-    /// Tauri updater is downloading/installing on the host.
+    /// Tauri updater (desktop) or this process (server) downloads the update.
     Downloading,
+    /// Server only: verified download is being written over the binary.
+    Installing,
     /// Installed on the host; it must relaunch to apply. The user confirms
     /// that from the remote client — nobody is sitting at the host.
     Ready,
+    /// The host restarts into the new version. Clients see the socket drop,
+    /// reconnect and read the new version with `check_server_update`.
+    Restarting,
     /// The host install failed; `message` carries the reason.
     Failed,
 }
@@ -124,8 +129,10 @@ fn set_host_install_state(state: HostInstallState) {
 
 /// Record how the host install is going and tell every connected client.
 ///
-/// Called by the host desktop shell around its Tauri updater run; remote
-/// clients render the phase on the title-bar badge.
+/// Called by the host desktop shell around its Tauri updater run, and by the
+/// headless server around its own install. The phase is also returned by
+/// `check_server_update`, so a client that missed the event (socket down)
+/// reads it again (#195).
 pub fn report_host_update_state(
     app: &AppHandle,
     phase: HostInstallPhase,
@@ -154,8 +161,7 @@ pub struct ServerUpdateStatus {
     pub reason: Option<String>,
     #[serde(default)]
     pub channel: HostUpdateChannel,
-    /// Progress of a remotely requested install on a desktop host. Always
-    /// idle on the server channel, which installs in this process.
+    /// Progress of a remotely requested install, on both channels.
     #[serde(default)]
     pub host_install: HostInstallState,
 }
@@ -226,6 +232,10 @@ async fn check_headless_server_update() -> Result<ServerUpdateStatus, String> {
         }
     }
 
+    if !available {
+        set_host_install_state(HostInstallState::default());
+    }
+
     Ok(ServerUpdateStatus {
         update_available: available,
         current_version,
@@ -234,7 +244,7 @@ async fn check_headless_server_update() -> Result<ServerUpdateStatus, String> {
         can_update,
         reason,
         channel: HostUpdateChannel::Server,
-        host_install: HostInstallState::default(),
+        host_install: host_install_state(),
     })
 }
 
@@ -314,26 +324,25 @@ pub async fn apply_server_update(app: AppHandle) -> Result<ServerUpdateApplyResu
         format!("No update asset for platform '{platform}' in server-latest.json")
     })?;
 
-    let _ = app.emit_all(
-        "server:update-progress",
-        &serde_json::json!({ "stage": "downloading", "version": latest }),
-    );
-
-    let archive = download_bytes(&asset.url).await?;
-    verify_sha256(&archive, &asset.sha256)?;
-
-    let _ = app.emit_all(
-        "server:update-progress",
-        &serde_json::json!({ "stage": "installing", "version": latest }),
-    );
-
-    let binary = extract_server_binary(&archive)?;
-    install_binary_atomically(&binary)?;
-
-    let _ = app.emit_all(
-        "server:update-progress",
-        &serde_json::json!({ "stage": "restarting", "version": latest }),
-    );
+    // Clients render these phases; a failure is reported too, so a client
+    // that only reconnects later still learns what happened (#195).
+    let report = |phase: HostInstallPhase, message: Option<String>| {
+        let _ = report_host_update_state(&app, phase, Some(latest.clone()), message);
+    };
+    report(HostInstallPhase::Downloading, None);
+    let installed = async {
+        let archive = download_bytes(&asset.url).await?;
+        verify_sha256(&archive, &asset.sha256)?;
+        report(HostInstallPhase::Installing, None);
+        let binary = extract_server_binary(&archive)?;
+        install_binary_atomically(&binary)
+    }
+    .await;
+    if let Err(error) = installed {
+        report(HostInstallPhase::Failed, Some(error.clone()));
+        return Err(error);
+    }
+    report(HostInstallPhase::Restarting, None);
 
     schedule_restart();
 
@@ -366,6 +375,12 @@ async fn apply_desktop_host_update(app: AppHandle) -> Result<ServerUpdateApplyRe
             .version
             .clone()
             .unwrap_or_else(|| crate::release_version().to_string());
+        report_host_update_state(
+            &app,
+            HostInstallPhase::Restarting,
+            Some(version.clone()),
+            None,
+        )?;
         app.emit_all(
             "host:relaunch-after-update",
             &serde_json::json!({ "version": version }),
@@ -913,6 +928,18 @@ mod tests {
         assert!(json.contains("\"phase\":\"downloading\""));
         let back: HostInstallState = serde_json::from_str(&json).unwrap();
         assert_eq!(back, state);
+    }
+
+    /// The web client shows these phases as the install runs and across the
+    /// restart (#195); their wire names are the client's `HostInstallPhase`.
+    #[test]
+    fn install_and_restart_phases_use_the_client_names() {
+        for (phase, name) in [
+            (HostInstallPhase::Installing, "installing"),
+            (HostInstallPhase::Restarting, "restarting"),
+        ] {
+            assert_eq!(serde_json::to_value(phase).unwrap(), name);
+        }
     }
 
     #[test]

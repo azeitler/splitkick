@@ -7,6 +7,17 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Fixed
+
+- **Web Access shows the host update until the new version runs.** After
+  "Update host" or "Update & restart", the page showed nothing more. It now
+  shows each step like the desktop update: downloading, installing, ready to
+  restart, restarting, and then "Host updated to …", or the error with a Retry
+  button. After the host restarts, the page reconnects and reads the state
+  again, also when it missed the updates while it was offline. A desktop host
+  that already had the update downloaded now asks for the restart instead of
+  restarting at once. (#195)
+
 ## [1.7.8] - 2026-12-21
 
 Built on Jean 0.1.73.

@@ -106,7 +106,9 @@ export type HostInstallPhase =
   | 'idle'
   | 'requested'
   | 'downloading'
+  | 'installing'
   | 'ready'
+  | 'restarting'
   | 'failed'
 
 export interface PendingServerUpdate {
@@ -120,7 +122,7 @@ export interface PendingServerUpdate {
    * Both are the *host*, never this client's own app update.
    */
   channel: 'server' | 'desktop'
-  /** Desktop hosts only — drives the badge between offer and restart. */
+  /** Drives the badge and the install toast between offer and restart. */
   hostInstallPhase: HostInstallPhase
   /** Failure reason from the host install, when the phase is `failed`. */
   hostInstallMessage?: string | null

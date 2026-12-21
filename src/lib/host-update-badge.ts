@@ -3,9 +3,9 @@
  *
  * The badge is about the **host** a remote client is connected to, never about
  * this app — conflating the two made every remote session read "Update
- * available" as if the local app were out of date. A desktop host installs
- * with its own Tauri updater and cannot ask anyone to restart it, so the badge
- * walks the install phases and ends on "Restart host".
+ * available" as if the local app were out of date. The badge walks the
+ * install phases on both channels; a desktop host cannot ask anyone to
+ * restart it, so it stops on "Restart host".
  */
 
 import { PRODUCT_NAME } from '@/lib/build-info'
@@ -29,27 +29,36 @@ export function hostUpdateBadge(pending: PendingServerUpdate): HostUpdateBadge {
   const isDesktop = pending.channel === 'desktop'
   const target = hostUpdateLabel(pending.channel)
   const phase = pending.hostInstallPhase
-  const busy = isDesktop && (phase === 'requested' || phase === 'downloading')
+  const busy =
+    phase === 'requested' ||
+    phase === 'downloading' ||
+    phase === 'installing' ||
+    phase === 'restarting'
 
-  const label = !isDesktop
-    ? 'Server update'
-    : phase === 'ready'
+  const label =
+    phase === 'ready'
       ? 'Restart host'
-      : busy
-        ? 'Updating host…'
-        : phase === 'failed'
-          ? 'Host update failed'
-          : 'Host update'
+      : phase === 'restarting'
+        ? 'Restarting host…'
+        : busy
+          ? 'Updating host…'
+          : phase === 'failed'
+            ? 'Host update failed'
+            : isDesktop
+              ? 'Host update'
+              : 'Server update'
 
   const tooltip = !pending.canUpdate
     ? `${target.charAt(0).toUpperCase()}${target.slice(1)} v${pending.latestVersion} available — ${pending.reason || 'manual update required'}`
-    : phase === 'ready' && isDesktop
+    : phase === 'ready'
       ? `v${pending.latestVersion} is installed on the host. Restart it to apply.`
-      : busy
-        ? `Installing v${pending.latestVersion} on the host…`
-        : phase === 'failed' && isDesktop
-          ? `Host install failed — ${pending.hostInstallMessage || 'retry the update'}`
-          : `Update ${target} to v${pending.latestVersion} (currently v${pending.currentVersion})`
+      : phase === 'restarting'
+        ? `The host restarts into v${pending.latestVersion}…`
+        : busy
+          ? `Installing v${pending.latestVersion} on the host…`
+          : phase === 'failed'
+            ? `Host install failed — ${pending.hostInstallMessage || 'retry the update'}`
+            : `Update ${target} to v${pending.latestVersion} (currently v${pending.currentVersion})`
 
   return { label, tooltip, busy }
 }

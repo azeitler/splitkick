@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { useUIStore, type PendingServerUpdate } from '@/store/ui-store'
+import { toast } from 'sonner'
 import { applyServerUpdate, useServerUpdateCheck } from './useServerUpdateCheck'
 
 const invokeMock = vi.fn()
@@ -17,6 +18,11 @@ vi.mock('@/lib/transport', () => ({
 
 vi.mock('@/lib/environment', () => ({
   isLocalBackend: () => isLocalBackendMock(),
+}))
+
+let backendOffline = false
+vi.mock('@/lib/backend-online', () => ({
+  useBackendOffline: () => backendOffline,
 }))
 
 vi.mock('sonner', () => ({
@@ -40,6 +46,8 @@ const serverPending: PendingServerUpdate = {
 }
 
 function reset() {
+  sessionStorage.clear()
+  backendOffline = false
   useUIStore.getState().setPendingServerUpdate(null)
   useUIStore.getState().setPendingUpdateVersion(null)
   useUIStore.getState().setUpdateModalVersion(null)
@@ -48,6 +56,7 @@ function reset() {
 describe('useServerUpdateCheck', () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    vi.clearAllMocks()
     invokeMock.mockReset()
     listeners.clear()
     isLocalBackendMock.mockReturnValue(false)
@@ -175,10 +184,12 @@ describe('useServerUpdateCheck', () => {
     expect(useUIStore.getState().pendingServerUpdate).toBeNull()
   })
 
-  it('clears sticky state after a restart-scheduled apply', async () => {
+  // #195: the page went blank after "Update" — the restart cleared the offer
+  // and nothing waited for the host to come back on the new version.
+  it('shows the restart and then the new version after the host is back', async () => {
     useUIStore.getState().setPendingServerUpdate(serverPending)
 
-    invokeMock.mockResolvedValue({
+    invokeMock.mockResolvedValueOnce({
       success: true,
       version: '1.2.0',
       message: 'Installed Splitkick server 1.2.0; restart scheduled',
@@ -187,8 +198,115 @@ describe('useServerUpdateCheck', () => {
 
     await applyServerUpdate('1.2.0')
 
-    expect(useUIStore.getState().pendingServerUpdate).toBeNull()
     expect(invokeMock).toHaveBeenCalledWith('apply_server_update')
+    expect(useUIStore.getState().pendingServerUpdate?.hostInstallPhase).toBe(
+      'restarting'
+    )
+    expect(toast.loading).toHaveBeenLastCalledWith(
+      'Restarting the host to apply 1.2.0...',
+      expect.objectContaining({ id: 'host-update-progress' })
+    )
+
+    // The host is down for a while, then answers on the new version.
+    invokeMock.mockRejectedValueOnce(new Error('offline'))
+    invokeMock.mockResolvedValue({
+      updateAvailable: false,
+      currentVersion: '1.2.0',
+      latestVersion: '1.2.0',
+      canUpdate: false,
+      channel: 'server',
+    })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+
+    expect(useUIStore.getState().pendingServerUpdate).toBeNull()
+    expect(toast.success).toHaveBeenLastCalledWith(
+      'Host updated to 1.2.0',
+      expect.objectContaining({ id: 'host-update-progress' })
+    )
+  })
+
+  it('shows each install phase the host reports, like the desktop update', async () => {
+    invokeMock.mockResolvedValue({
+      updateAvailable: true,
+      currentVersion: '1.0.0',
+      latestVersion: '1.2.0',
+      canUpdate: true,
+      channel: 'server',
+    })
+    renderHook(() => useServerUpdateCheck())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_000)
+    })
+
+    const emit = (phase: string, message?: string) =>
+      act(async () => {
+        listeners.get('host:update-state')?.({
+          payload: { phase, version: '1.2.0', message },
+        })
+      })
+
+    await emit('downloading')
+    expect(toast.loading).toHaveBeenLastCalledWith(
+      'Downloading update 1.2.0 on the host...',
+      expect.objectContaining({ id: 'host-update-progress' })
+    )
+    await emit('installing')
+    expect(toast.loading).toHaveBeenLastCalledWith(
+      'Installing update 1.2.0 on the host...',
+      expect.objectContaining({ id: 'host-update-progress' })
+    )
+    await emit('failed', 'checksum mismatch')
+    expect(toast.error).toHaveBeenLastCalledWith(
+      'Host update failed: checksum mismatch',
+      expect.objectContaining({
+        id: 'host-update-progress',
+        action: expect.objectContaining({ label: 'Retry' }),
+      })
+    )
+  })
+
+  it('reads the install phase again after a reconnect', async () => {
+    invokeMock.mockResolvedValue({
+      updateAvailable: true,
+      currentVersion: '1.0.0',
+      latestVersion: '1.2.0',
+      canUpdate: true,
+      channel: 'desktop',
+      hostInstall: { phase: 'idle' },
+    })
+    const { rerender } = renderHook(() => useServerUpdateCheck())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_000)
+    })
+
+    // The socket was down while the host finished downloading.
+    backendOffline = true
+    rerender()
+    invokeMock.mockResolvedValue({
+      updateAvailable: true,
+      currentVersion: '1.0.0',
+      latestVersion: '1.2.0',
+      canUpdate: true,
+      channel: 'desktop',
+      hostInstall: { phase: 'ready', version: '1.2.0' },
+    })
+    backendOffline = false
+    rerender()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+
+    expect(useUIStore.getState().pendingServerUpdate?.hostInstallPhase).toBe(
+      'ready'
+    )
+    expect(toast.success).toHaveBeenLastCalledWith(
+      '1.2.0 is ready on the host. Restart it to install.',
+      expect.objectContaining({
+        action: expect.objectContaining({ label: 'Restart host' }),
+      })
+    )
   })
 
   it('keeps the badge when a desktop host only accepted the request', async () => {
@@ -210,7 +328,10 @@ describe('useServerUpdateCheck', () => {
 
     // Nothing is installed yet — clearing here is what made the badge come
     // back on the next check and look permanent.
-    expect(useUIStore.getState().pendingServerUpdate).toEqual(desktopPending)
+    expect(useUIStore.getState().pendingServerUpdate).toEqual({
+      ...desktopPending,
+      hostInstallPhase: 'requested',
+    })
   })
 
   it('keeps sticky state when apply fails so the user can retry', async () => {
@@ -220,6 +341,16 @@ describe('useServerUpdateCheck', () => {
 
     await applyServerUpdate('1.2.0')
 
-    expect(useUIStore.getState().pendingServerUpdate).toEqual(serverPending)
+    expect(useUIStore.getState().pendingServerUpdate).toEqual({
+      ...serverPending,
+      hostInstallPhase: 'failed',
+      hostInstallMessage: 'sessions still running',
+    })
+    expect(toast.error).toHaveBeenLastCalledWith(
+      'Host update failed: sessions still running',
+      expect.objectContaining({
+        action: expect.objectContaining({ label: 'Retry' }),
+      })
+    )
   })
 })
