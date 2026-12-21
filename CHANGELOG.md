@@ -7,6 +7,10 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.7.8] - 2026-12-21
+
+Built on Jean 0.1.73.
+
 ### Added
 
 - **See when a Claude login ends, and get a reminder before it.** Settings →
@@ -4495,7 +4499,8 @@ Built on Jean 0.1.73.
     status now wins over a waiting status. It still does not hide a run that is
     in flight, scheduled, or crashed.
 
-[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.7...HEAD
+[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.8...HEAD
+[1.7.8]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.7...splitkick-v1.7.8
 [1.7.7]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.6...splitkick-v1.7.7
 [1.7.6]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.5...splitkick-v1.7.6
 [1.7.5]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.4...splitkick-v1.7.5
