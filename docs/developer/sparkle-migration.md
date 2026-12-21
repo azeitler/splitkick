@@ -54,6 +54,9 @@ deltas, no channels and no install on quit.
 
 ## Phase 0: updates without a click on the host (0.5–1 day)
 
+**Done 2026-12-21: pass on macOS and Windows.** See
+[Phase 0 results](#phase-0-results-2026-12-21).
+
 Test with a small test app and throwaway keys:
 
 1. **macOS:** an own `SPUUserDriver` that accepts the update, the download and
@@ -68,6 +71,138 @@ Test with a small test app and throwaway keys:
 4. The Windows UAC prompt ([#152](https://github.com/azeitler/splitkick/issues/152))
    is gone for a per-user install: the installer starts without elevation,
    whoever starts it. An all-users install still needs a click on the host.
+
+## Phase 0 results (2026-12-21)
+
+**Result: pass on both systems.** A remote client updated the host without a
+click on the host and without a UAC prompt, and it saw the progress and the
+errors. The Splitkick app, CI and release config are not changed.
+
+| Point                                | macOS, Sparkle 2.10.1                                | Windows 11, WinSparkle 0.9.4                    |
+| ------------------------------------ | ---------------------------------------------------- | ----------------------------------------------- |
+| 1, 2: remote update without a click  | Pass (proven)                                        | Pass (proven)                                   |
+| 3: progress and errors to the client | Pass: phases, bytes, extraction, error text (proven) | Pass with limits: phases only, no text (proven) |
+| 4: UAC for a per-user install        | –                                                    | Pass: no prompt (proven)                        |
+
+**Test setup.** A small Tauri 2.12.3 test app (not Splitkick) with a
+throwaway Ed25519 key (made with OpenSSL, not in the Keychain) and a feed on
+127.0.0.1. A local HTTP endpoint in the app plays the Web Access client:
+`POST /update` (with `?hold=1` it stops at `ready`), `POST /restart`,
+`GET /state`. The state uses the phases of `HostInstallPhase` and is written
+to a file, so the new version reports the result after the restart. Nobody
+touched the host during a test. The test app stays local and unversioned in
+`tmp/sparkle-phase0/` on the Mac where the test ran (keys, builds, scripts).
+
+### macOS
+
+The test app has an own `SPUUserDriver` in Rust (`objc2` 0.6.5
+`define_class!`, `block2` 0.6.2). It wraps `SPUStandardUserDriver` and
+forwards each call, except while a remote request runs. The updater is
+`-[SPUUpdater initWithHostBundle:applicationBundle:userDriver:delegate:]` and
+`startUpdater:`. Info.plist as in "Configuration", with
+`SUEnableAutomaticChecks` false. The archive was a zip, not a DMG.
+References: [SPUUserDriver](https://sparkle-project.org/documentation/api-reference/Protocols/SPUUserDriver.html),
+[SPUUpdater](https://www.sparkle-project.org/documentation/api-reference/Classes/SPUUpdater.html),
+[custom user interfaces](https://sparkle-project.org/documentation/custom-user-interfaces/).
+
+Proven:
+
+- **Remote update 1.0.0 → 1.1.0** in 3 s: check, download, extraction,
+  restart. Only the app's own window was on the screen (window list read at
+  each phase). 1.1.0 runs, its signature is valid.
+- **Stop at `ready`** (1.1.0 → 1.2.0): the driver keeps the reply block of
+  `showReadyToInstallAndRelaunch:`. The host waited 105 s, then restarted on
+  `POST /restart`. This is the flow of today.
+- **Progress:** download bytes in steps of about 10 % (7.4 MB at 1.3 MB/s),
+  then the extraction fraction.
+- **Errors with Sparkle's text:** no update ("You're up to date!"), feed not
+  reachable, wrong archive signature, changed feed. The app stays at its
+  version; no window stays open.
+- **A user at the Mac** gets the standard window ("A new version … is
+  available", Skip, Install).
+- **Remote request while that window waits:** `checkForUpdates` does nothing
+  while a session runs (source: `SPUUpdater.h`, `sessionInProgress`); the
+  request stopped at `requested` (proven). Fix in the test app: the driver
+  keeps the reply that the window waits on, wrapped so that it fires once. A
+  remote request closes the window (`dismissUpdateInstallation`) and answers
+  Install. Proven with "update found" (1.4.0 → 1.5.0); not tested at "ready to
+  install".
+- **Protocol check:** the objc2 debug build compares each method with the
+  protocol (encodings, required methods) when it registers the class. Passed.
+- **Signing:** an ad-hoc build with hardened runtime cannot load
+  `Sparkle.framework` (library validation needs the same team). With the
+  Developer ID (local, not notarized) and the framework signed as in "Signing
+  trap", it loads.
+
+Found by accident: the app was quit while a remote request still waited. The
+remote flag stayed set, so the driver answered the next session itself; Sparkle
+downloaded and waited to install on quit. Phase 1 must give a remote request a
+time limit and clear the flag when a session ends (error, no update, dismiss).
+
+### Windows
+
+The test app has the same NSIS setup as Splitkick (`installMode: both`, a copy
+of `installer-hooks.nsh`, manifest `asInvoker`) and loads `WinSparkle.dll`
+(x64, SHA-256 equal to GitHub's digest `6037df37…c976`) at run time. Feed:
+`appcast-windows.xml` with `sparkle:os="windows"` and
+`sparkle:installerArguments="/P /R /UPDATE"`, signed with the throwaway key
+(Node `crypto` Ed25519, the same format as `sign_update`). VM as in
+[windows-vm-testing.md](windows-vm-testing.md): Windows 11 ARM64, x64 app
+under emulation; the signed-in user is in Administrators, UAC is on.
+References: [winsparkle.h 0.9.4](https://github.com/vslavik/winsparkle/blob/v0.9.4/include/winsparkle.h),
+[ui.cpp 0.9.4](https://github.com/vslavik/winsparkle/blob/v0.9.4/src/ui.cpp),
+[basic setup](https://github.com/vslavik/winsparkle/wiki/Basic-Setup).
+
+- **No last click (point 2).** Source: in `ui.cpp`, with "install
+  automatically", `StateUpdateDownloaded` calls `OnRunInstaller` itself; the
+  installer starts through `ShellExecuteEx` without `runas`. Proven: with
+  `win_sparkle_check_update_with_ui_and_install`, 1.0.0 → 1.1.0 in 15 s. The
+  WinSparkle progress window and the passive NSIS progress showed; no input;
+  the installer started the app again (`/R`). Callback order:
+  `did_find_update` → `can_shutdown` → `user_run_installer` →
+  `shutdown_request`.
+- **Stop at `ready`:** `can_shutdown` (not on the main thread) waits until the
+  remote client confirms (proven, 1.1.0 → 1.2.0). The plan says to save in
+  `can_shutdown`; both fit.
+- **Remote request while the standard window waits:** WinSparkle uses its open
+  window and installs (proven, 1.2.0 → 1.3.0). No extra code.
+- **Progress and errors (point 3), with limits.** WinSparkle has no download
+  progress callback, and its error callback has no arguments (source:
+  `winsparkle.h`). The host can report: requested, downloading, ready,
+  restarting, the new version, and "failed" without a reason. A wrong
+  signature is refused (proven). WinSparkle's error window stays on the host
+  until somebody closes it or the next check closes it (proven).
+- **UAC (point 4).** Proven: in 4 updates and the silent first install
+  (`/S /CURRENTUSER`, exit code 0), `consent.exe` never ran (checked every
+  250 ms). All built installers have `asInvoker`. A standard user account was
+  not tested; the manifest makes that the same case (source).
+- **Installer detection.** Proven: the first test app was named
+  "UpdaterPhase0" and got a UAC prompt when it started. Windows asks for
+  elevation for an exe without `requestedExecutionLevel` whose name or version
+  info has "update", "setup" or "install", and the Tauri exe manifest has no
+  `requestedExecutionLevel`. `Splitkick.exe` does not match (assumption from
+  the rule). Never give a helper exe such a name, or add `asInvoker` to the app
+  manifest.
+
+### Risks for Phase 1 and 2
+
+1. **Sparkle says a driver "must present a user interface"** and is "not used
+   in a way that eliminates UI" (source: custom user interfaces). It works in
+   2.10.1 (proven), but it is not a promised use. Pin the version, repeat this
+   test with each Sparkle update, and show a notice on the host.
+2. **Take-over of a waiting standard window** uses the kept reply blocks. Test
+   it at "ready to install" too.
+3. **Time limit and reset of a remote request** (see "Found by accident").
+4. **Only Developer ID builds load Sparkle.** Local builds without it have no
+   updater; the bridge returns false.
+5. **An update that needs admin rights** (app owned by root, standard account)
+   shows a password prompt on the Mac (source: custom user interfaces), and
+   an all-users install on Windows asks for elevation. A remote update then
+   cannot finish (assumption: the same as today).
+6. **Windows reports less:** Web Access must show progress without a
+   percentage and a general error ("see the host").
+
+**Recommendation: go** for Phase 1, with the risks above in its work list.
 
 ## Phase 1: macOS (2–3 days)
 
