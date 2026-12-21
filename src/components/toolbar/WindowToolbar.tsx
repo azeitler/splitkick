@@ -26,10 +26,6 @@ import {
   type KeybindingAction,
 } from '@/types/keybindings'
 import { UnreadBell } from '@/components/unread/UnreadBell'
-import {
-  ServerUpdateIndicator,
-  UpdateIndicator,
-} from '@/components/titlebar/update-indicators'
 import { useIsHomeActive } from '@/components/home/useIsHomeActive'
 import { useContextPanelShown } from '@/components/layout/use-context-panel-shown'
 import { LinuxWindowControls } from '@/components/titlebar/LinuxWindowControls'
@@ -229,14 +225,6 @@ export function WindowToolbar({
   const zenMode = useUIStore(state => state.zenMode)
   const toggleZenMode = useUIStore(state => state.toggleZenMode)
   const sidebarVisible = useUIStore(state => state.leftSidebarVisible)
-  // Found, downloading or downloaded: the update is offered by a toast, and
-  // this button keeps it in sight after the toast is gone (#135).
-  const appUpdate = useUIStore(
-    state =>
-      state.updateReadyVersion !== null ||
-      state.pendingUpdateVersion !== null ||
-      state.isUpdateInstalling
-  )
   const hasTitle = useToolbarHasTitle()
   const titleRef = useToolbarSlotRef('title')
   const subtitleRef = useToolbarSlotRef('subtitle')
@@ -312,12 +300,6 @@ export function WindowToolbar({
       )}
 
       <div {...drag} className="h-full min-w-4 flex-1" />
-
-      {/* An app update keeps its button in sight, also with the sidebar (and
-          its Updates button) hidden and in zen; so does a host update, which
-          its toast promises (#135). */}
-      {appUpdate && <UpdateIndicator />}
-      <ServerUpdateIndicator />
 
       {zenMode ? (
         <>

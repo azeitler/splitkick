@@ -7,6 +7,21 @@
 import { test, expect } from '../fixtures/tauri-mock'
 import type { Page } from '@playwright/test'
 
+/**
+ * The host badge lives in the sidebar's Updates popover (the window toolbar
+ * has no update buttons). Opens the sidebar and the popover when needed.
+ */
+async function hostBadge(page: Page) {
+  const badge = page.getByTestId('host-update-indicator')
+  if (await badge.isVisible().catch(() => false)) return badge
+  const updates = page.getByTestId('sidebar-updates')
+  if (!(await updates.isVisible().catch(() => false))) {
+    await page.getByTestId('toggle-left-sidebar').first().click()
+  }
+  await updates.click()
+  return badge
+}
+
 /** A host on 1.0.0 with 1.0.1 out. `apply_server_update` waits for the test. */
 async function mockHost(page: Page, channel: 'server' | 'desktop') {
   await page.evaluate(channel => {
@@ -64,10 +79,11 @@ test('a server update shows each phase and the new version after the restart', a
   emitEvent,
 }) => {
   await mockHost(mockPage, 'server')
-  const badge = mockPage.getByTestId('host-update-indicator')
-  await expect(badge).toHaveText('Server update', { timeout: 15_000 })
+  await expect(await hostBadge(mockPage)).toHaveText('Server update', {
+    timeout: 15_000,
+  })
 
-  await badge.click()
+  await (await hostBadge(mockPage)).click()
   const toasts = mockPage.locator('[data-sonner-toast]')
   await expect(
     toasts.getByText('Update 1.0.1 requested on the host...')
@@ -80,8 +96,8 @@ test('a server update shows each phase and the new version after the restart', a
   await expect(
     toasts.getByText('Downloading update 1.0.1 on the host...')
   ).toBeVisible()
-  await expect(badge).toHaveText('Updating host…')
-  await expect(badge).toBeDisabled()
+  await expect(await hostBadge(mockPage)).toHaveText('Updating host…')
+  await expect(await hostBadge(mockPage)).toBeDisabled()
   await shot(mockPage, 'host-update-downloading')
 
   await emitEvent('host:update-state', {
@@ -97,7 +113,7 @@ test('a server update shows each phase and the new version after the restart', a
   await expect(
     toasts.getByText('Restarting the host to apply 1.0.1...')
   ).toBeVisible()
-  await expect(badge).toHaveText('Restarting host…')
+  await expect(await hostBadge(mockPage)).toHaveText('Restarting host…')
   await expect(
     toasts.getByText('Splitkick server 1.0.1 is available')
   ).toHaveCount(0)
@@ -110,7 +126,7 @@ test('a server update shows each phase and the new version after the restart', a
   await expect(toasts.getByText('This page reconnects by itself.')).toHaveCount(
     0
   )
-  await expect(badge).toHaveCount(0)
+  await expect(mockPage.getByTestId('sidebar-updates')).toHaveCount(0)
   await shot(mockPage, 'host-update-done')
 })
 
@@ -119,10 +135,11 @@ test('a desktop host asks here for the restart, and a failure offers a retry', a
   emitEvent,
 }) => {
   await mockHost(mockPage, 'desktop')
-  const badge = mockPage.getByTestId('host-update-indicator')
-  await expect(badge).toHaveText('Host update', { timeout: 15_000 })
+  await expect(await hostBadge(mockPage)).toHaveText('Host update', {
+    timeout: 15_000,
+  })
 
-  await badge.click()
+  await (await hostBadge(mockPage)).click()
   await releaseApply(mockPage, false)
   const toasts = mockPage.locator('[data-sonner-toast]')
   await emitEvent('host:update-state', {
@@ -157,7 +174,7 @@ test('a desktop host asks here for the restart, and a failure offers a retry', a
   await expect(
     toasts.getByText('1.0.1 is ready on the host. Restart it to install.')
   ).toBeVisible()
-  await expect(badge).toHaveText('Restart host')
+  await expect(await hostBadge(mockPage)).toHaveText('Restart host')
   await expect(
     toasts.getByRole('button', { name: 'Restart host' })
   ).toBeVisible()

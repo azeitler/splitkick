@@ -7,6 +7,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Changed
+
+- **No update buttons in the window toolbar.** The update of this app and the
+  update of a remote host no longer show a button in the toolbar. The update
+  toast, the Updates button in the sidebar footer and the menu bar icon still
+  offer them.
+
 ### Fixed
 
 - **Web Access shows the host update until the new version runs.** After

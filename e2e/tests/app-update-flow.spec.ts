@@ -6,8 +6,8 @@ import { test, expect } from '../fixtures/tauri-mock'
  * (`e2e/stubs/tauri-plugin-updater.ts`). From 1.5.9 to 1.5.14 the only
  * Restart button sat in a toast that could not be seen, so no update was
  * applied (#135). A finished download shows a toast with Restart; the
- * toolbar and the tray also offer the restart, so it never depends on the
- * toast alone.
+ * sidebar's Updates button and the tray also offer the restart, so it never
+ * depends on the toast alone. The window toolbar has no update button.
  */
 const VERSION = '9.9.9'
 
@@ -90,9 +90,10 @@ async function expectOffer(page: Page) {
   await expect(
     page.getByRole('dialog', { name: 'Update Available' })
   ).toHaveCount(0)
+  // The window toolbar has no update button; the sidebar has Updates.
   await expect(
     page.getByTestId('window-toolbar').getByTestId('app-update-indicator')
-  ).toHaveText('Update available')
+  ).toHaveCount(0)
   return offer
 }
 
@@ -144,22 +145,29 @@ test.describe('App update flow (#135)', () => {
     ).toHaveLength(1)
   })
 
-  test('the toolbar offers the restart too, also with the sidebar hidden', async ({
+  test('the sidebar Updates button offers the restart; the toolbar has none', async ({
     mockPage,
   }) => {
     await asReleasedDesktopApp(mockPage)
     await downloadToReady(mockPage)
 
-    const toolbar = mockPage.getByTestId('window-toolbar')
-    const restart = toolbar.getByTestId('app-update-indicator')
-    await expect(restart).toBeInViewport()
+    await expect(
+      mockPage.getByTestId('window-toolbar').getByTestId('app-update-indicator')
+    ).toHaveCount(0)
+    const updates = mockPage.getByTestId('sidebar-updates')
+    if (!(await updates.isVisible().catch(() => false))) {
+      await mockPage.getByTestId('toggle-left-sidebar').first().click()
+    }
+    await updates.click()
+    const restart = mockPage.getByTestId('app-update-indicator')
     await expect(restart).toHaveText('Restart to update')
-
-    // Hide the sidebar (its footer holds the other Updates button).
-    const hide = mockPage.getByRole('button', { name: 'Hide sidebar' })
-    if (await hide.isVisible().catch(() => false)) await hide.click()
-    await expect(mockPage.getByTestId('sidebar-updates')).toBeHidden()
-    await expect(restart).toBeInViewport()
+    const dir = process.env.CAPTURE_DIR
+    if (dir) {
+      const d = new Date()
+      const two = (n: number) => String(n).padStart(2, '0')
+      const stamp = `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}-${two(d.getHours())}${two(d.getMinutes())}${two(d.getSeconds())}`
+      await mockPage.screenshot({ path: `${dir}/update-sidebar-${stamp}.png` })
+    }
 
     await restart.click()
     await expect.poll(() => calls(mockPage)).toContain('relaunch_app null')
