@@ -5,7 +5,7 @@
 [WinSparkle](https://github.com/vslavik/winsparkle) on Windows. Linux keeps no
 updater (no fork build uses one). This file is the work list and the findings
 of the evaluation (trials on 2026-12-12 with macOS and 2026-12-13 with
-Windows 11). Nothing in the app is changed yet.
+Windows 11). Phase 1 (macOS) is built; no release has it yet.
 
 **Proven** = seen in the trials. **Source** = read in documentation or source
 code. **Assumption** = not tested.
@@ -39,9 +39,11 @@ deltas, no channels and no install on quit.
   writing `latest.json` (and `app.tar.gz`) with the present updater key in
   every release, pointing to the newest release. Keep that key in the password
   manager. The host update check also reads `latest.json`.
-- **macOS 12 becomes the minimum** (Sparkle needs it; `tauri.conf.json`
-  permits 10.15). Set `minimumSystemVersion` 12.0 in `tauri.fork.conf.json`.
-  Users on an older macOS must get an update answer that they can read.
+- **macOS 12 becomes the minimum in Phase 3, not before** (Sparkle needs it;
+  `tauri.conf.json` permits 10.15). Users on an older macOS must get an update
+  answer that they can read, and `latest.json` cannot name a minimum version:
+  released versions would install a build that macOS 11 refuses to open. In
+  Phase 1 an app on macOS 11 keeps the Tauri updater, so nobody is cut off.
 
 ## Before the start
 
@@ -204,31 +206,113 @@ References: [winsparkle.h 0.9.4](https://github.com/vslavik/winsparkle/blob/v0.9
 
 **Recommendation: go** for Phase 1, with the risks above in its work list.
 
-## Phase 1: macOS (2–3 days)
+## Phase 1: macOS
 
-1. **Own EdDSA key** for Splitkick (`generate_keys --account splitkick`), in
-   the password manager and as a CI secret of this repo only. The maintainer
-   creates or approves it. The same key signs the Windows installer.
-2. **Bridge** `src-tauri/src/sparkle.rs` (see the appendix), `Sparkle.framework`
-   2.10.1 (checked SHA-256, without the XPC services) and the `SU…` keys, all in
-   the fork config. Start it only for `app.splitkick.desktop` (the same rule as
-   `isUpdateCheckEnabled`), never in dev or test builds. The bridge loads the
-   framework at run time, so `tauri dev` needs no special case. Do not use
+**Built 2026-12-22, not released.** See
+[Phase 1 results](#phase-1-results-2026-12-22).
+
+1. **Own EdDSA key** (`generate_keys --account splitkick`), created
+   2026-12-22. Public key: `SUPublicEDKey` in `src-tauri/sparkle/Info.plist`.
+   The private key is in the password manager and in the CI secret
+   `SPLITKICK_SPARKLE_PRIVATE_KEY`. The same key signs the Windows installer.
+2. **Bridge** `src-tauri/src/sparkle.rs`. It loads the framework at run time.
+   `updates_allowed` lets only `app.splitkick.desktop` follow the release feed;
+   another identifier may follow only a feed on this machine. We do not use
    `tauri-plugin-sparkle-updater`: it gives the web page 47 commands and cannot
    wait for a save before the restart.
-3. **Quit rules:** Sparkle ends the app with the normal quit. `quit_policy.rs`
-   can then hide the app or ask because of running sessions and schedules, and
-   the update waits. Call `background::authorise_relaunch()` before Sparkle
-   restarts the app. This needs an updater delegate
-   (`updater:shouldPostponeRelaunchForUpdate:untilInvokingBlock:` or
-   `updaterWillRelaunchApplication:`); the bridge below has none.
-4. **CI (`preflight.yml`):** sign `Autoupdate`, `Updater.app` and the framework
-   before the app (see "Signing trap"); use the notarized DMG as the update
-   archive; write and sign `appcast.xml` with `generate_appcast`
-   (`--ed-key-file -`, key on standard input); publish it with the release.
-   Start without deltas (they need the earlier archives in the same folder).
-5. `RELAUNCH_SCRIPT` in `desktop_commands.rs` is then not used for updates.
-   Check whether other code needs it before you remove it.
+3. **Own overlay** `src-tauri/tauri.sparkle.conf.json` (framework and `SU…`
+   keys), not the fork overlay: a local build has no Developer ID, so it could
+   not load the framework. Without the overlay the app keeps the Tauri updater.
+4. **Quit rules and save:** the updater delegate asks the main window to write
+   its UI state (`native-update:prepare-relaunch`, at most 5 s) and calls
+   `background::authorise_relaunch()`.
+5. **Frontend:** `src/lib/native-updater.ts`. Where Sparkle runs, the automatic
+   check, "Check for Updates…" and the host update go to it, and the Tauri
+   updater stays quiet. Nothing of the old update UI is removed (Phase 3).
+6. **CI (`preflight.yml`):** `scripts/sparkle-framework.sh` (pinned SHA-256,
+   signs the framework), then `scripts/sparkle-appcast.mjs` writes
+   `appcast.xml` for the stapled DMG and checks both signatures with the public
+   key of the app. No deltas (they need the earlier archives).
+7. `RELAUNCH_SCRIPT` in `desktop_commands.rs` stays: the restart for Full Disk
+   Access uses it too.
+
+The risks of Phase 0 and what covers them:
+
+| Risk                                        | In Phase 1                                                                                 |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| A driver without a window is not promised   | Version and SHA-256 are pinned; the host shows a notification. Repeat the test per version |
+| Take-over at "ready to install"             | Built and proven                                                                           |
+| A remote request that never ends            | Limit of 2 minutes without news; the end of each session clears the request                |
+| A build without Developer ID has no Sparkle | It keeps the Tauri updater                                                                 |
+| An update that needs admin rights           | Open: not tested                                                                           |
+
+### Before the first release with Sparkle
+
+Done 2026-12-22:
+
+- The private key is in the password manager (copy compared) and in the CI
+  secret `SPLITKICK_SPARKLE_PRIVATE_KEY`. The secret switches Sparkle on:
+  without it a build keeps the Tauri updater and publishes no `appcast.xml`.
+- `https://splitkick.app/update/appcast.xml` redirects (307) to `appcast.xml` of
+  the newest release. It is a 404 until the first release with Sparkle.
+
+Still to do: push `main` **without a new version** first. That run builds, signs,
+notarizes and writes the feed, but publishes nothing. Check in it that the app
+is notarized with the framework and that "Write the Sparkle feed" passes. Only
+then cut the release.
+
+Then **keep the secret**: a release without `appcast.xml` gives every app with
+Sparkle a 404 until the next release that has one.
+
+## Phase 1 results (2026-12-22)
+
+Splitkick test builds 9.0.1 to 9.0.4 (debug, own identifier, own data folder,
+throwaway key, local feed, Developer ID, **not notarized**, DMG archives of
+65 MB). A script played the Web Access client over the WebSocket. All proven:
+
+- **Remote update** without a click: percent in tens, `installing`, `ready`,
+  restart after the confirmation. The host was back on the new version within
+  10 s.
+- **User at the Mac:** "Check for Updates…" opens Sparkle's window; its Install
+  Update downloads and shows Install and Relaunch.
+- **Take-over:** a remote request takes over a window at "update found" and at
+  "ready to install". The other way round, "Check for Updates…" on the host
+  moves a remote update at `ready` into a window.
+- **Running session and schedule:** the update from the window restarted the app
+  at once, with no question. The session kept running and its answer arrived
+  after the restart. A remote request is refused while a session runs (as
+  before).
+- **No main window** (app in the background): the remote restart works.
+- **Errors for the client:** no update, changed feed, damaged DMG, a feed that
+  hangs (60 s, Sparkle's own limit). An installer that hangs ends after 2
+  minutes; later the update shows as a window to the user at the Mac.
+- `sparkle-framework.sh` signs from a temporary keychain and restores the search
+  list (tested with a self-signed certificate, which its team check refuses).
+
+Not tested: notarization of the app with the framework, the workflow on GitHub,
+the real key in `generate_appcast`, an update that needs admin rights, and the
+change from a released version through `latest.json` with this build (proven only
+in the trials of 2026-12-12).
+
+### Repeat the test
+
+Build two versions with a config layer that sets another `productName`,
+`mainBinaryName`, `identifier` (`app.splitkick.desktop.<name>`), deep-link
+scheme, `infoPlist` (local `SUFeedURL`, throwaway `SUPublicEDKey`,
+`NSAllowsLocalNetworking`) and updater endpoint:
+
+```bash
+export APPLE_SIGNING_IDENTITY="Developer ID Application: …"
+scripts/sparkle-framework.sh
+bun run tauri build --debug --bundles app,dmg -c src-tauri/tauri.fork.conf.json \
+  -c src-tauri/tauri.sparkle.conf.json -c test.conf.json -c '{"version":"9.0.1"}'
+VERSION=9.0.2 DOWNLOAD_PREFIX=http://127.0.0.1:18765/ SPARKLE_PLIST=test.plist \
+  SPLITKICK_SPARKLE_PRIVATE_KEY="$(cat throwaway.key)" \
+  node scripts/sparkle-appcast.mjs Test-9.0.2.dmg feed/appcast.xml
+```
+
+Never test with the identifier or the scheme of the released app. A debug build
+needs `LSEnvironment` with `RUST_MIN_STACK` 33554432 in the test plist.
 
 ### Configuration
 
@@ -269,7 +353,7 @@ for p in Versions/B/Autoupdate Versions/B/Updater.app ""; do
 done
 ```
 
-The certificate must be in the CI keychain before this step. Hardened runtime
+`scripts/sparkle-framework.sh` does this. Hardened runtime
 needs no extra entitlement when the app and the framework have the same team
 (proven). The universal build works (proven).
 
@@ -331,7 +415,9 @@ Notarization, admin rights, App Translocation, Intel hardware, macOS 12–26,
 installation for all users on Windows, code signing and SmartScreen, a real
 x64 Windows machine.
 
-## Appendix: the bridge (as tested)
+## Appendix: the simple bridge of the trials
+
+The app uses `src-tauri/src/sparkle.rs` instead (own user driver).
 
 Crates: `objc2` 0.6, `objc2-foundation` 0.3 (`NSBundle`, `NSString`). Tauri
 config: `bundle.macOS.frameworks: ["./Sparkle.framework"]`.

@@ -2817,6 +2817,7 @@ version = "0.1.73"
 dependencies = [
  "arboard",
  "base64 0.22.1",
+ "block2",
  "chrono",
  "dirs 5.0.1",
  "gtk",

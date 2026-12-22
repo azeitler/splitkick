@@ -7,6 +7,14 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Changed
+
+- **macOS updates use Sparkle.** Released Mac builds check once a day and show
+  the standard update window with the release notes, Skip and Install. The update
+  installs after the app has ended. "Update host" from Web Access still needs no
+  click on the Mac and now shows the download progress. Windows and local builds
+  keep the present updater.
+
 ## [1.7.9] - 2026-12-22
 
 Built on Jean 0.1.73.

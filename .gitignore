@@ -51,3 +51,7 @@ docs/mockups/sidebar-sticky/
 
 # Internal agent notes (kept local)
 .ai/
+
+# Sparkle, prepared by scripts/sparkle-framework.sh
+src-tauri/sparkle/Sparkle.framework/
+src-tauri/sparkle/bin/

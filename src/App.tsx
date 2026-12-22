@@ -48,6 +48,10 @@ import {
   shouldSurfaceGlobalError,
   isBenignBrowserError,
 } from '@/lib/global-error-utils'
+import {
+  listenForNativeRelaunch,
+  nativeUpdaterActive,
+} from '@/lib/native-updater'
 import { relaunchAfterUIStateSave } from '@/lib/ui-state-teardown'
 import { useClaudeCliStatus, useClaudeCliAuth } from './services/claude-cli'
 import {
@@ -381,6 +385,8 @@ function App() {
   /** Native shell: run Tauri updater when a web client requests desktop install. */
   const runNativeDesktopUpdateInstall = useCallback(async () => {
     if (!isNativeApp()) return
+    // Sparkle listens for the same event in Rust (src-tauri/src/sparkle.rs)
+    if (await nativeUpdaterActive()) return
     // The requester is on another machine and cannot see this app's toasts, so
     // every outcome goes back over the WebSocket as an install phase.
     const report = (
@@ -1464,6 +1470,8 @@ function App() {
     // (native shell only; web clients use useServerUpdateCheck → host check)
     const checkForUpdates = async () => {
       if (!isNativeApp()) return
+      // Sparkle runs its own daily check
+      if (await nativeUpdaterActive()) return
       if (!(await updateChecksEnabledForThisApp())) return
       const ui = useUIStore.getState()
       // Don't re-offer while deferred, downloading, or already installed (#507)
@@ -1809,12 +1817,24 @@ function App() {
     let unlisten: (() => void) | undefined
     listen<{ version?: string }>('host:relaunch-after-update', () => {
       if (!isLocalBackend()) return
-      void relaunchApp()
+      void nativeUpdaterActive().then(active => {
+        if (!active) void relaunchApp()
+      })
     }).then(fn => {
       unlisten = fn
     })
     return () => unlisten?.()
   }, [relaunchApp])
+
+  // Sparkle restarts this app: the main window saves its state first.
+  useEffect(() => {
+    if (!isNativeApp() || isConnectionWindow()) return
+    let unlisten: (() => void) | undefined
+    void listenForNativeRelaunch().then(fn => {
+      unlisten = fn
+    })
+    return () => unlisten?.()
+  }, [])
 
   // Show loading screen while preloading initial data (web view only).
   // QuitConfirmationDialog stays mounted so X/quit can still confirm or

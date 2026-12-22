@@ -14,9 +14,12 @@ mod dock;
 mod http_server;
 mod installed_apps;
 mod memory_log;
+mod native_update;
 mod platform;
 mod quit_policy;
 mod remote_install;
+#[cfg(target_os = "macos")]
+mod sparkle;
 #[cfg(any(target_os = "macos", windows))]
 mod tray;
 #[cfg(not(any(target_os = "macos", windows)))]
@@ -355,6 +358,7 @@ fn setup_runtime(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>>
         app_menu::create_app_menu(app)?;
         app_menu::install_menu_events(app);
         dock::install(app.handle());
+        sparkle::start(app.handle());
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -536,6 +540,9 @@ pub fn run() {
             desktop_commands::set_open_at_login,
             desktop_commands::send_native_notification,
             desktop_commands::relaunch_app,
+            native_update::native_updater_active,
+            native_update::check_native_update,
+            native_update::native_update_prepared,
             desktop_commands::read_clipboard_image,
             desktop_commands::write_clipboard_text,
             desktop_commands::read_clipboard_text,

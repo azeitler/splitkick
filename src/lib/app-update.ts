@@ -17,6 +17,7 @@ import { isNativeApp } from '@/lib/environment'
 import { logger } from '@/lib/logger'
 import { toast } from 'sonner'
 import { logNativeError, logNativeInfo } from '@/lib/native-log'
+import { nativeUpdaterActive } from '@/lib/native-updater'
 import { notify } from '@/lib/notifications'
 import { invoke } from '@/lib/transport'
 import { useUIStore } from '@/store/ui-store'
@@ -223,6 +224,19 @@ function showCheckResult(text: string, kind: 'info' | 'error' = 'info') {
 
 export async function checkForUpdatesManually(): Promise<void> {
   if (!isNativeApp()) return
+  if (await nativeUpdaterActive()) {
+    logNativeInfo('Update check (manual): Sparkle')
+    try {
+      if (!(await invoke<boolean>('check_native_update'))) {
+        showCheckResult(
+          'An update that a connected device asked for is being installed.'
+        )
+      }
+    } catch (error) {
+      showCheckResult(`The update check failed: ${String(error)}`, 'error')
+    }
+    return
+  }
   if (!(await updateChecksEnabledForThisApp())) {
     logNativeInfo('Update check (manual): off for this build')
     showCheckResult('Updates are off in development builds.')

@@ -16,7 +16,7 @@ import {
   shouldOfferUpdateCheck,
 } from './app-update'
 
-vi.mock('@/lib/transport', () => ({ invoke: vi.fn() }))
+vi.mock('@/lib/transport', () => ({ invoke: vi.fn(), listenLocal: vi.fn() }))
 vi.mock('@/lib/native-log', () => ({ logNativeError: vi.fn() }))
 
 describe('describeUpdateCheckFailure', () => {
@@ -233,7 +233,9 @@ vi.mock('sonner', () => ({
 
 describe('checkForUpdatesManually (#100)', () => {
   // Fresh modules each test: the enabled flag is cached per module instance.
-  async function load(ui: Partial<AppUpdateGuardState> = {}) {
+  async function load(
+    ui: Partial<AppUpdateGuardState> & { updateCheckResult?: null } = {}
+  ) {
     vi.resetModules()
     const [{ checkForUpdatesManually }, { useUIStore }] = await Promise.all([
       import('./app-update'),
@@ -249,6 +251,7 @@ describe('checkForUpdatesManually (#100)', () => {
   }
 
   beforeEach(() => {
+    vi.mocked(invoke).mockReset().mockResolvedValue(null)
     updater.identifier = RELEASE_IDENTIFIER
     updater.native = true
     updater.check.mockReset()
@@ -282,6 +285,29 @@ describe('checkForUpdatesManually (#100)', () => {
     await checkForUpdatesManually()
     expect(updater.check).not.toHaveBeenCalled()
     expect(updater.notify).not.toHaveBeenCalled()
+  })
+
+  it('leaves the check to Sparkle where it runs', async () => {
+    vi.mocked(invoke).mockResolvedValue(true)
+    const { checkForUpdatesManually, useUIStore } = await load({
+      updateCheckResult: null,
+    })
+    await checkForUpdatesManually()
+    expect(invoke).toHaveBeenCalledWith('check_native_update')
+    expect(updater.check).not.toHaveBeenCalled()
+    expect(updater.loading).not.toHaveBeenCalled()
+    expect(useUIStore.getState().updateCheckResult).toBeNull()
+  })
+
+  it('says why Sparkle opens no window during a remote install', async () => {
+    vi.mocked(invoke).mockImplementation(command =>
+      Promise.resolve(command === 'native_updater_active')
+    )
+    const { checkForUpdatesManually, useUIStore } = await load()
+    await checkForUpdatesManually()
+    expect(useUIStore.getState().updateCheckResult?.text).toBe(
+      'An update that a connected device asked for is being installed.'
+    )
   })
 
   it('says updates are off in a development build', async () => {

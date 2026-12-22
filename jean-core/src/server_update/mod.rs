@@ -409,8 +409,9 @@ async fn apply_desktop_host_update(app: AppHandle) -> Result<ServerUpdateApplyRe
         });
     }
 
-    // Native App.tsx listens and runs @tauri-apps/plugin-updater, then reports
-    // back through `report_host_update_state`.
+    // The shell installs and reports back through `report_host_update_state`:
+    // Sparkle on macOS (src-tauri/src/sparkle.rs), else App.tsx with
+    // @tauri-apps/plugin-updater.
     report_host_update_state(
         &app,
         HostInstallPhase::Requested,

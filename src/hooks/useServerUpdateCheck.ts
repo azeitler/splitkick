@@ -279,7 +279,9 @@ function showHostInstallPhase(pending: PendingServerUpdate): void {
       break
     case 'downloading':
       toast.loading(
-        `Downloading update ${version} on the host...`,
+        `Downloading update ${version} on the host...${
+          pending.hostInstallMessage ? ` ${pending.hostInstallMessage}` : ''
+        }`,
         PROGRESS_TOAST
       )
       break
@@ -482,7 +484,12 @@ export function useServerUpdateCheck() {
           hostInstallMessage: null,
         })
         void check()
-      } else if (current.hostInstallPhase !== install.phase) {
+      } else if (
+        current.hostInstallPhase !== install.phase ||
+        // Download progress of a Sparkle host: the same phase, new percent
+        (install.phase === 'downloading' &&
+          (current.hostInstallMessage ?? null) !== install.message)
+      ) {
         setHostInstallPhase(install.phase, install.message)
       }
     }).then(fn => {

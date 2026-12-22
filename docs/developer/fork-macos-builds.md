@@ -203,6 +203,12 @@ The in-app update is signed with a separate minisign key, read as a pair:
 | `SPLITKICK_UPDATER_PRIVATE_KEY`          | Content of the private key file, one base64 line |
 | `SPLITKICK_UPDATER_PRIVATE_KEY_PASSWORD` | Its password (Tauri rejects an empty one)        |
 
+Sparkle, the macOS updater, has its own EdDSA key in the secret
+`SPLITKICK_SPARKLE_PRIVATE_KEY` (one base64 line, from
+`generate_keys --account splitkick -x <file>`). It switches Sparkle on; read
+[the steps before the first release](sparkle-migration.md#before-the-first-release-with-sparkle)
+first.
+
 ## Data folder and bundle identifier
 
 Splitkick ships `app.splitkick.desktop` and keeps its data in
@@ -261,6 +267,12 @@ grants do not stick for it. Only a Developer ID build keeps them.
 
 ## The updater
 
+On macOS, a notarized CI build with the Sparkle key updates itself with Sparkle
+(`src-tauri/src/sparkle.rs`, plan and tests in
+[sparkle-migration.md](sparkle-migration.md)). It reads `appcast.xml` and
+downloads the versioned DMG. The rest of this section is the Tauri updater:
+Windows, older installed versions, and macOS builds without Sparkle.
+
 The app checks for updates after launch and from "Check for Updates…". The
 overlay points the check at Splitkick's feed and key. **Endpoint and key move
 together**: upstream's key would accept upstream builds, and the JeanZ key
@@ -273,6 +285,7 @@ would accept JeanZ builds.
 | `Splitkick-aarch64.app.tar.gz`      | What the updater downloads and unpacks over the app                                |
 | `Splitkick-x64-setup.exe`           | Windows installer; also what the Windows updater runs                              |
 | `Splitkick-<version>-x64-setup.exe` | The same installer under its versioned name                                        |
+| `appcast.xml`                       | Signed feed of Sparkle (macOS)                                                     |
 | `latest.json`                       | Version, date, URL and signature per platform (`darwin-aarch64`, `windows-x86_64`) |
 
 `createUpdaterArtifacts` stays off in the overlay; CI turns it on with a `-c`

@@ -252,6 +252,12 @@ describe('useServerUpdateCheck', () => {
       'Downloading update 1.2.0 on the host...',
       expect.objectContaining({ id: 'host-update-progress' })
     )
+    // A Sparkle host reports the percent in the same phase
+    await emit('downloading', '40%')
+    expect(toast.loading).toHaveBeenLastCalledWith(
+      'Downloading update 1.2.0 on the host... 40%',
+      expect.objectContaining({ id: 'host-update-progress' })
+    )
     await emit('installing')
     expect(toast.loading).toHaveBeenLastCalledWith(
       'Installing update 1.2.0 on the host...',
