@@ -16,6 +16,11 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Fixed
 
+- **New sessions show in the phone History tab.** History listed only sessions
+  that you had opened once, so a new session made on another device or by an
+  agent was missing. It now lists every session by activity, like the desktop
+  Recent tab. (#196)
+
 - **Web Access shows the host update until the new version runs.** After
   "Update host" or "Update & restart", the page showed nothing more. It now
   shows each step like the desktop update: downloading, installing, ready to

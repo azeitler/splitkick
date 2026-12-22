@@ -13,6 +13,7 @@ import {
   groupProjectsByFolder,
   hasQueuedSessionOpen,
   openProjectFromTab,
+  historySessions,
   recentlyOpenedSessions,
 } from './mobile-nav-utils'
 
@@ -42,6 +43,21 @@ function entry(sessions: Session[], worktree = 'main'): AllSessionsEntry {
 function project(id: string, extra: Partial<Project> = {}): Project {
   return { id, name: id, ...extra } as unknown as Project
 }
+
+describe('historySessions', () => {
+  it('lists new sessions that were never opened, by activity', () => {
+    // A session made on another device or by an agent belongs in History.
+    const rows = historySessions([
+      entry([
+        session('opened', { last_message_at: 5, last_opened_at: 5 }),
+        session('new', { last_message_at: 9 }),
+        session('gone', { last_message_at: 10, archived_at: 10 }),
+      ]),
+    ])
+
+    expect(rows.map(row => row.session.id)).toEqual(['new', 'opened'])
+  })
+})
 
 describe('recentlyOpenedSessions', () => {
   it('orders by activity, not by when a session was opened', () => {

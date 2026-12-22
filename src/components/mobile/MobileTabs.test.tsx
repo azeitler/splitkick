@@ -396,12 +396,13 @@ describe('MobileTabShell', () => {
       expect(historyNames()).toHaveLength(1)
     })
 
-    it('lists opened sessions, newest activity first', () => {
-      // `first` was viewed last, but `second` has the newer activity.
+    it('lists every session, new ones too, newest activity first', () => {
+      // `first` was viewed last, but `second` has the newer activity. `new`
+      // was never opened (made on another device or by an agent).
       withSessions([
         session('first', { last_message_at: 100, last_opened_at: 200 }),
         session('second', { last_message_at: 200, last_opened_at: 100 }),
-        session('never'),
+        session('new', { last_message_at: 300 }),
       ])
       renderShell()
 
@@ -409,9 +410,10 @@ describe('MobileTabShell', () => {
       const names = within(list)
         .getAllByRole('button')
         .map(button => button.textContent ?? '')
-      expect(names[0]).toContain('second')
-      expect(names[1]).toContain('first')
-      expect(names).toHaveLength(2)
+      expect(names[0]).toContain('new')
+      expect(names[1]).toContain('second')
+      expect(names[2]).toContain('first')
+      expect(names).toHaveLength(3)
     })
 
     it("shows each session's status dot and label", () => {

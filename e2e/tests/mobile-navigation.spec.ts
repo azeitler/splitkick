@@ -118,10 +118,12 @@ test.describe('Phone navigation', () => {
     await mockPage.getByRole('tab', { name: 'History' }).click()
     const history = mockPage.getByTestId('mobile-history-sessions')
     const rows = history.getByRole('button')
-    // Opened sessions only, most recently opened first.
-    await expect(rows).toHaveCount(2)
-    await expect(rows.nth(0)).toContainText('Opened recently')
-    await expect(rows.nth(1)).toContainText('Opened earlier')
+    // Every session by activity, also one that was never opened: the starred
+    // session was made last and never opened.
+    await expect(rows).toHaveCount(3)
+    await expect(rows.nth(0)).toContainText('Starred work')
+    await expect(rows.nth(1)).toContainText('Opened recently')
+    await expect(rows.nth(2)).toContainText('Opened earlier')
   })
 
   test('opens a project as a modal and closes it back to the tab', async ({

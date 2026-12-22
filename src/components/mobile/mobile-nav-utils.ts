@@ -9,8 +9,19 @@ import {
 } from '@/components/home/home-utils'
 
 /**
- * Every session the user has opened, newest activity first — the History
- * tab, and its first row is Home's Continue.
+ * Every live session, newest activity first — the History tab, the same list
+ * as the desktop Recent tab. New sessions show up too, also those made on
+ * another device or by an agent.
+ */
+export function historySessions(
+  entries: readonly AllSessionsEntry[]
+): HomeSessionEntry[] {
+  return flattenAllSessions(entries)
+}
+
+/**
+ * Every session the user has opened, newest activity first — Home's Continue
+ * takes the first one.
  *
  * Ordered by activity, like every other recents list: viewing a session must
  * not move it to the top. Sessions never opened (created over MCP, for

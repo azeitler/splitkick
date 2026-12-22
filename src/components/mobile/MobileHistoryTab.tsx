@@ -18,7 +18,7 @@ import {
   matchesSessionQuery,
   resolveSessionLabel,
 } from '@/components/home/home-utils'
-import { recentlyOpenedSessions } from './mobile-nav-utils'
+import { historySessions } from './mobile-nav-utils'
 import {
   MobileEmptyState,
   MobileSessionList,
@@ -36,7 +36,7 @@ export const MobileHistoryTab = memo(function MobileHistoryTab() {
   const filter = useUIStore(state => state.recentStateFilter)
 
   const rows = useMemo(
-    () => recentlyOpenedSessions(data?.entries ?? []),
+    () => historySessions(data?.entries ?? []),
     [data?.entries]
   )
 
