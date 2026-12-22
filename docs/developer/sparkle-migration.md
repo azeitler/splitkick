@@ -172,9 +172,9 @@ References: [winsparkle.h 0.9.4](https://github.com/vslavik/winsparkle/blob/v0.9
   restarting, the new version, and "failed" without a reason. A wrong
   signature is refused (proven). WinSparkle's error window stays on the host
   until somebody closes it or the next check closes it (proven).
-- **UAC (point 4).** Proven: in 4 updates and the silent first install
-  (`/S /CURRENTUSER`, exit code 0), `consent.exe` never ran (checked every
-  250 ms). All built installers have `asInvoker`. A standard user account was
+- **UAC (point 4).** Proven: in 3 updates, `consent.exe` never ran (checked
+  about every 250 ms). The silent first install (`/S /CURRENTUSER`) ended with
+  exit code 0 and nobody answered a prompt. All built installers have `asInvoker`. A standard user account was
   not tested; the manifest makes that the same case (source).
 - **Installer detection.** Proven: the first test app was named
   "UpdaterPhase0" and got a UAC prompt when it started. Windows asks for
