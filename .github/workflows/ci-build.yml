@@ -21,3 +21,16 @@ jobs:
     with:
       publishFlavor: true
     secrets: inherit
+
+  # The headless server ships with every app release, in the same version:
+  # its Linux tarballs and server-latest.json go onto the release that
+  # Publish just created (splitkick-v<version>).
+  server:
+    name: Server
+    needs: preflight
+    if: ${{ needs.preflight.outputs.published == 'true' }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/server-build.yml
+    with:
+      tag: ${{ needs.preflight.outputs.tag }}

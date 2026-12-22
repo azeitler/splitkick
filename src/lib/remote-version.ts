@@ -1,5 +1,5 @@
 /**
- * Remote Jean version probing and compatibility checks.
+ * Remote Splitkick version probing and compatibility checks.
  *
  * Native desktop clients keep their bundled React UI while talking to a
  * remote headless/Web Access backend. When versions diverge we surface a
@@ -10,9 +10,10 @@
  * - `appVersion`: the version of the app code the host runs (its web build,
  *   `jean-build.json`). The desktop app and the headless server are built
  *   from the same code, so this is the one to compare.
- * - `serverVersion`: only from a headless `splitkick-server`, which has its
- *   own release track (`1.0.0-pre.N`). It is shown, never compared: a
- *   server 1.0.0-pre.1 built from app 1.5.16 matches desktop app 1.5.16.
+ * - `serverVersion`: only from a headless `splitkick-server`. Since 1.8.0 it
+ *   is the app's version, released together with the app. It is shown,
+ *   never compared, so an older server from the 1.0.0-pre.N track still
+ *   compares by the app code it runs.
  */
 
 import { PRODUCT_NAME } from '@/lib/build-info'
@@ -24,7 +25,7 @@ import { logger } from './logger'
 export interface RemoteServerInfo {
   ok: boolean
   appVersion: string | null
-  /** Headless server release (own track); null on desktop hosts. */
+  /** Headless server version (the app's since 1.8.0); null on desktop hosts. */
   serverVersion: string | null
   webBuildId: string | null
   /** The host's Settings → Web Access "Instance Name" (else its computer name). */
@@ -187,6 +188,13 @@ export function formatRemoteServerLabel(info: {
   serverVersion?: string | null
 }): string {
   if (!info.serverVersion) return formatJeanVersionLabel(info.appVersion)
+  // Since 1.8.0 the server has the app's version: name it once.
+  if (
+    !info.appVersion ||
+    compareVersions(info.serverVersion, info.appVersion) === 0
+  ) {
+    return `server ${formatJeanVersionLabel(info.serverVersion)}`
+  }
   return `server ${formatJeanVersionLabel(info.serverVersion)} (app ${formatJeanVersionLabel(info.appVersion)})`
 }
 

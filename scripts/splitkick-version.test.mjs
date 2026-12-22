@@ -20,7 +20,7 @@ const REFS = [
   'refs/tags/splitkick-v1.0.0-rc.1^{}',
   'refs/tags/splitkick-v1.0.0',
   'refs/tags/splitkick-v1.0.1',
-  // The headless server's own pre-release track, not a desktop release.
+  // A server-only tag (the old pre-release plan) is not a desktop release.
   'refs/tags/splitkick-server-v1.0.0-pre.1',
   'refs/tags/splitkick-server-v9.9.9-pre.1',
 ]

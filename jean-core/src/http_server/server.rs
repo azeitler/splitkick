@@ -463,10 +463,9 @@ async fn ws_handler(
 
 /// Version of the headless `splitkick-server` binary, `None` on a desktop host.
 ///
-/// The server has its own release track (`1.0.0-pre.N`), so its version says
-/// nothing about compatibility. `appVersion` stays the version of the app
-/// code (web build) the host runs; clients compare that one and only show
-/// this one.
+/// Since 1.8.0 the server has the app's version and ships with every app
+/// release. Clients still compare `appVersion` (the web build the host runs),
+/// which is also right for servers from the old 1.0.0-pre.N track.
 fn server_version() -> Option<&'static str> {
     crate::server_update::is_headless_host().then(crate::app_version)
 }

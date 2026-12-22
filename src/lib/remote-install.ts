@@ -5,12 +5,10 @@
  * access token stays out of every process argument list (#105). Set this to
  * false to offer only an existing Web Access URL.
  *
- * Off in the app: the server ships on its own pre-release track
- * (1.0.0-pre.N) and is not tested enough for the app to install it.
- * Before turning this on: `remote_install.rs` still fetches the installer
- * from the desktop tag (`splitkick-v<app version>`) and passes the app
- * version as `--version`, but server releases are `splitkick-server-v<server
- * version>` now, so that install would fail.
+ * Off in the app for now. Since 1.8.0 the server ships on the app release
+ * (`splitkick-v<version>`) in the app's version, which is the tag and
+ * `--version` that `remote_install.rs` uses, so the paths match. Turn it on
+ * once an SSH install of a released server has been tested.
  */
 export const REMOTE_INSTALL_ENABLED = false
 

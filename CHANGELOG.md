@@ -7,6 +7,21 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Added
+
+- **Splitkick server for Linux.** The headless `splitkick-server` ships with
+  every Splitkick release, in the app's version: tarballs for amd64 and arm64,
+  each with a `.sha256` file, on the release `splitkick-v<version>`. Install it
+  with `scripts/install-splitkick-server.sh` (system service or
+  `--user-install`); without `--version` it takes the newest release. A missing
+  or wrong checksum stops the install, and `--token-file` keeps the access token
+  out of every process argument list. Connect to it from the app with Add
+  server and its address and token. There is no Docker image, and the app does
+  not install the server over SSH yet. (#105)
+
+- **The server updates itself.** A server shows a newer Splitkick release in
+  Web Access and installs it on Update & restart, after a SHA-256 check.
+
 ### Changed
 
 - **macOS updates use Sparkle.** Released Mac builds check once a day and show

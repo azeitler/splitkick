@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Cuts the `## [Unreleased]` section of CHANGELOG.md into a release and sets
- * the Splitkick version in src-tauri/tauri.fork.conf.json.
+ * the Splitkick version in src-tauri/tauri.fork.conf.json (and the same
+ * version in the dev config and the headless server's src-server/Cargo.toml).
  *
  * The version is chosen by hand (semver, e.g. 1.0.1, 1.1.0, 1.1.0-rc.1) and
  * checked against the tags on `origin`: it must be new and newer than every
@@ -96,6 +97,33 @@ export function setOverlayVersion(json, version) {
     throw new Error('the Tauri config has no "version" line')
   }
   return json.replace(line, `$1${JSON.stringify(version)}`)
+}
+
+/**
+ * Set the `[package]` version of the headless server (`src-server/Cargo.toml`).
+ * The server has the app's version: `--version` and `/api/auth` read it
+ * through CARGO_PKG_VERSION. Only the first `version = "…"` line changes,
+ * which is the one in `[package]`.
+ */
+export function setCargoVersion(toml, version) {
+  const line = /^version = "[^"]*"/m
+  if (!line.test(toml)) {
+    throw new Error('src-server/Cargo.toml has no package version line')
+  }
+  return toml.replace(line, `version = ${JSON.stringify(version)}`)
+}
+
+/**
+ * Set the version of `splitkick-server` in its Cargo.lock. CI builds with
+ * `--locked`, which refuses a lock file whose root package version differs
+ * from Cargo.toml.
+ */
+export function setCargoLockVersion(lock, version) {
+  const entry = /(\[\[package\]\]\nname = "splitkick-server"\nversion = )"[^"]*"/
+  if (!entry.test(lock)) {
+    throw new Error('src-server/Cargo.lock has no splitkick-server entry')
+  }
+  return lock.replace(entry, `$1${JSON.stringify(version)}`)
 }
 
 /**
@@ -227,6 +255,9 @@ function main() {
   const overlayPath = resolve(root, 'src-tauri/tauri.fork.conf.json')
   // The dev build carries the same version, so it does not show upstream's.
   const devConfigPath = resolve(root, 'src-tauri/tauri.conf.dev.json')
+  // The headless server ships with every release, in the same version.
+  const serverCargoPath = resolve(root, 'src-server/Cargo.toml')
+  const serverLockPath = resolve(root, 'src-server/Cargo.lock')
   let cut
   try {
     cut = cutChangelog(readFileSync(changelogPath, 'utf8'), {
@@ -251,6 +282,14 @@ function main() {
   for (const path of [overlayPath, devConfigPath]) {
     writeFileSync(path, setOverlayVersion(readFileSync(path, 'utf8'), version))
   }
+  writeFileSync(
+    serverCargoPath,
+    setCargoVersion(readFileSync(serverCargoPath, 'utf8'), version)
+  )
+  writeFileSync(
+    serverLockPath,
+    setCargoLockVersion(readFileSync(serverLockPath, 'utf8'), version)
+  )
   console.log(
     `Cut ${version}. Review CHANGELOG.md, then commit and push to publish it.`
   )

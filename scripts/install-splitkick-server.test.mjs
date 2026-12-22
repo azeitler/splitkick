@@ -46,11 +46,11 @@ test('install-splitkick-server.sh script covers download, verify, systemd, env f
 test('install-splitkick-server.sh installs Splitkick, never upstream Jean', () => {
   const source = readFileSync(script, 'utf8')
   assert.match(source, /REPO="\$\{SPLITKICK_REPO:-azeitler\/splitkick\}"/)
-  // Own release track: never the desktop tag, never releases/latest (that
-  // is the desktop release; a pre-release is never latest).
-  assert.match(source, /TAG_PREFIX="splitkick-server-v"/)
-  assert.doesNotMatch(source, /releases\/latest/)
-  assert.match(source, /releases\?per_page=100/)
+  // The server is an asset of the app release, in the app's version; with no
+  // --version it takes GitHub's latest release (never an -rc.N).
+  assert.match(source, /TAG_PREFIX="splitkick-v"/)
+  assert.doesNotMatch(source, /splitkick-server-v/)
+  assert.match(source, /releases\/latest"/)
   assert.match(source, /DEFAULT_PORT="3460"/)
   assert.doesNotMatch(source, /coollabsio/)
   assert.doesNotMatch(source, /com\.jean\.desktop/)

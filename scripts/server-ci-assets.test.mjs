@@ -20,30 +20,34 @@ test('server build workflow builds and tests the Linux binaries', () => {
   assert.equal(existsSync('.github/workflows/server-release.yml'), false)
 })
 
-test('the server is published as its own pre-release, never latest', () => {
+test('the server is added to the app release, in the app version', () => {
   const workflow = read('.github/workflows/server-build.yml')
 
-  // Own version and tag, apart from the desktop splitkick-v<version>.
+  // Same version as the app; the tag is the app release's.
   assert.match(workflow, /src-server\/Cargo\.toml/)
-  assert.doesNotMatch(workflow, /tauri\.fork\.conf\.json/)
-  assert.match(workflow, /TAG="splitkick-server-v\$VERSION"/)
-  assert.match(workflow, /\*-pre\.\*\) ;;/)
-  // The desktop updater reads releases/latest: never take it over.
-  assert.match(workflow, /gh release create "\$RELEASE_TAG"/)
-  assert.match(workflow, /--prerelease \\/)
-  assert.match(workflow, /--latest=false \\/)
-  assert.doesNotMatch(workflow, /gh release upload/)
+  assert.match(workflow, /tauri\.fork\.conf\.json/)
+  assert.match(workflow, /"splitkick-v\$VERSION"/)
+  assert.doesNotMatch(workflow, /splitkick-server-v/)
+  // It only uploads to the release Publish created: never creates a release,
+  // never marks one latest, never writes the desktop feeds.
+  assert.match(workflow, /gh release upload "\$RELEASE_TAG"/)
+  assert.doesNotMatch(workflow, /gh release create/)
+  assert.doesNotMatch(workflow, /--latest|--prerelease/)
+  assert.doesNotMatch(workflow, /(?<!server-)latest\.json"|appcast\.xml"/)
+  assert.doesNotMatch(workflow, /src-server\/CHANGELOG/)
   // No Docker image: agents must run on the host itself.
   assert.doesNotMatch(workflow, /docker|ghcr|packages: write/i)
-  assert.doesNotMatch(workflow, /workflow_call:/)
+  assert.match(workflow, /workflow_call:/)
 })
 
-test('a desktop release does not build the server (own pre-release track)', () => {
+test('every app release builds the server after Publish', () => {
   const ci = read('.github/workflows/ci-build.yml')
-  const server = read('.github/workflows/server-build.yml')
 
-  assert.doesNotMatch(ci, /server-build\.yml/)
-  assert.match(server, /workflow_dispatch:/)
+  assert.match(ci, /uses: \.\/\.github\/workflows\/server-build\.yml/)
+  assert.match(ci, /needs: preflight/)
+  assert.match(ci, /needs\.preflight\.outputs\.published == 'true'/)
+  assert.match(ci, /tag: \$\{\{ needs\.preflight\.outputs\.tag \}\}/)
+  assert.equal(existsSync('src-server/CHANGELOG.md'), false)
 })
 
 test('native release workflow does not require a previous CI build', () => {
@@ -62,7 +66,7 @@ test('there is no Docker image for the server', () => {
   ]) {
     assert.equal(existsSync(file), false, file)
   }
-  // The version comes from src-server/Cargo.toml, not the desktop config.
+  // The version comes from src-server/Cargo.toml (set by release:cut).
   assert.equal(existsSync('src-server/build.rs'), false)
 })
 

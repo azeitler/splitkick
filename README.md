@@ -77,7 +77,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and [docs/devel
 
 - **macOS** on Apple Silicon (arm64): desktop app, signed and notarized.
 - **Windows** x64 (Windows 10 or 11): desktop app, since v1.5.
-- **Linux**: no desktop build yet. The headless server `splitkick-server` for Linux (amd64, arm64) has its own pre-release track (`splitkick-server-v<version>`); see [docs/headless-server.md](docs/headless-server.md).
+- **Linux**: no desktop build yet. The headless server `splitkick-server` for Linux (amd64, arm64) ships with every release since v1.8.0, in the same version; see [docs/headless-server.md](docs/headless-server.md).
 
 ## Security
 

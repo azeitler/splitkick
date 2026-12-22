@@ -1,10 +1,10 @@
 #[tokio::main]
 async fn main() {
-    // The server has its own version (src-server/Cargo.toml, 1.0.0-pre.N),
-    // apart from the desktop app: --version, the `serverVersion` field of
-    // /api/auth and the self-update read it. `appVersion` in /api/auth stays
-    // the version of the app code the server is built from (the web build's
-    // jean-build.json), so desktop clients compare like with like.
+    // The server has the app's version (src-server/Cargo.toml, which
+    // `bun run release:cut` sets with the app's): --version, the
+    // `serverVersion` field of /api/auth and the self-update read it.
+    // `appVersion` in /api/auth is the version of the web build
+    // (jean-build.json); both come from the same release.
     let version = env!("CARGO_PKG_VERSION");
     jean_core::set_app_version(version);
     jean_core::set_release_version(version);

@@ -59,11 +59,11 @@ hashed `href` reaches every client on its next load.
 
 ## Which workflows run
 
-| Workflow             | State                                                                |
-| -------------------- | -------------------------------------------------------------------- |
-| CI Build / Preflight | Active: macOS arm64 and Windows x64. Builds, publishes a new version |
-| Release Jean         | Upstream's. Runs only in `coollabsio/jean` (repository guard)        |
-| Server Build         | Manual only. The headless server's own pre-release track (see below) |
+| Workflow             | State                                                                  |
+| -------------------- | ---------------------------------------------------------------------- |
+| CI Build / Preflight | Active: macOS arm64 and Windows x64. Builds, publishes a new version   |
+| Release Jean         | Upstream's. Runs only in `coollabsio/jean` (repository guard)          |
+| Server Build         | Called by CI Build after Publish: adds the headless server (see below) |
 
 Preflight runs the usual gate (typecheck, lint, branding check, clippy,
 frontend, script and Rust tests) on `macos-latest` and `windows-latest`. With
@@ -106,36 +106,29 @@ the step skips that repo with a warning. Test it locally against bare repos with
 
 ## Releasing the headless server
 
-The headless server (`src-server`, binary `splitkick-server`) is not part of a
-desktop release. It has its own pre-release track until it is tested:
+Since 1.8.0 the headless server (`src-server`, binary `splitkick-server`)
+ships with every app release, in the app's version. Nothing extra is needed
+for a release:
 
-| Piece     | Desktop app                               | Headless server                                        |
-| --------- | ----------------------------------------- | ------------------------------------------------------ |
-| Version   | `src-tauri/tauri.fork.conf.json`          | `src-server/Cargo.toml` (`1.0.0-pre.N`)                |
-| Changelog | `CHANGELOG.md`                            | `src-server/CHANGELOG.md`                              |
-| Tag       | `splitkick-v<version>`                    | `splitkick-server-v<version>`                          |
-| Release   | CI Build / Preflight on push              | Server Build, `workflow_dispatch` with input `version` |
-| "Latest"  | Yes (the updater reads `releases/latest`) | Never (`--prerelease --latest=false`)                  |
+- **Version.** `bun run release:cut <version>` also sets `src-server/Cargo.toml`
+  and the `splitkick-server` entry in `src-server/Cargo.lock` (CI builds with
+  `--locked`). `scripts/release-cut.test.mjs` fails when the server and the app
+  versions differ, and Server Build refuses to run then.
+- **Changelog.** The top-level `CHANGELOG.md`.
+- **Release files.** After Preflight's Publish job created `splitkick-v<version>`,
+  the `server` job of CI Build calls `server-build.yml` with that tag. It builds
+  amd64 and arm64 at the tag, tests each binary (`--version`, `/readyz`, the
+  `serverVersion` of `/api/auth`, no Tauri/GTK links) and uploads the tarballs,
+  their `.sha256` files and `server-latest.json` to that release with
+  `gh release upload`. It never creates a release and never touches
+  `latest.json` or `appcast.xml`. An `-rc.N` release gets the server files too.
+- **Window.** The release is public a few minutes before the server files are
+  on it. The installer says so when the download fails.
+- **Repair.** If the server job failed, run Actions → **Server Build** by hand
+  with `tag` = `splitkick-v<version>`: it builds that tag and replaces the files
+  (`--clobber`). Without `tag` it only builds and tests the current commit.
 
-To publish a server pre-release:
-
-1. Set `version` in `src-server/Cargo.toml` (and `src-server/Cargo.lock`) and
-   give it a `## [<version>] - <date>` section in `src-server/CHANGELOG.md`.
-   Commit and push.
-2. Actions → **Server Build** → Run workflow on that commit, `version` =
-   `1.0.0-pre.N`. The workflow refuses a version that does not match
-   `Cargo.toml`, that is not `x.y.z-pre.N`, whose release already exists, or
-   that has no changelog section.
-3. It builds and tests both architectures (`--version`, `/readyz`, the
-   `serverVersion` of `/api/auth`), then creates the pre-release with the
-   tarballs, `.sha256` files and `server-latest.json` (tag created at the run's
-   commit). There is no Docker image: agents must run on the host itself.
-
-`splitkick-version.mjs` and `release-cut.mjs` only read `splitkick-v*` tags,
-so a `splitkick-server-v*` tag does not change the desktop version checks.
-A pre-release server does not update itself (`prerelease_update_block` in
-`jean-core/src/server_update/mod.rs`); it is updated with the installer and
-`--version`.
+There is no Docker image: agents must run on the host itself.
 
 ## Version numbers
 

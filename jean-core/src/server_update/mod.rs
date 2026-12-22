@@ -707,30 +707,10 @@ struct Eligibility {
     block_reason: Option<String>,
 }
 
-/// Pre-release servers (`1.0.0-pre.N`) do not update themselves.
-///
-/// `server-latest.json` sits on the GitHub release that `releases/latest`
-/// points to, and that is always the desktop release: GitHub never marks a
-/// pre-release as latest. A pre-release server is updated with the installer.
-fn prerelease_update_block(version: &str) -> Option<String> {
-    let version = normalize_version(version);
-    split_version(&version).1.map(|_| {
-        format!(
-            "Pre-release server {version} does not update itself. Update it with the \
-             installer: install-splitkick-server.sh --version <new version>"
-        )
-    })
-}
-
+/// Whether this host may replace its own binary. The server ships with every
+/// Splitkick release in the app's version, so `server-latest.json` sits on
+/// the release that `releases/latest` points to (never an `-rc.N`).
 fn update_eligibility() -> Eligibility {
-    if let Some(reason) = prerelease_update_block(crate::app_version()) {
-        return Eligibility {
-            can_update: false,
-            hard_block: true,
-            block_reason: Some(reason),
-        };
-    }
-
     if !cfg!(target_os = "linux") {
         return Eligibility {
             can_update: false,
@@ -995,6 +975,9 @@ mod tests {
         // A prerelease sorts below the plain version it precedes.
         assert!(is_newer_version("0.1.73", "0.1.73-z.11"));
         assert!(!is_newer_version("0.1.73-z.11", "0.1.73"));
+        // A release-candidate server is offered the final release of its version.
+        assert!(is_newer_version("1.8.0", "1.8.0-rc.1"));
+        assert!(!is_newer_version("1.7.9", "1.8.0-rc.1"));
         // Numeric identifiers sort below text; more identifiers sort higher.
         assert!(is_newer_version("1.0.0-alpha", "1.0.0-1"));
         assert!(is_newer_version("1.0.0-alpha.1", "1.0.0-alpha"));
@@ -1049,16 +1032,6 @@ mod tests {
         // never cleared after install.
         crate::set_app_version("9.9.9-host");
         assert_eq!(crate::app_version(), "9.9.9-host");
-    }
-
-    #[test]
-    fn prerelease_servers_do_not_update_themselves() {
-        let reason = prerelease_update_block("1.0.0-pre.1").expect("blocked");
-        assert!(reason.contains("1.0.0-pre.1"), "{reason}");
-        assert!(reason.contains("--version"), "{reason}");
-        assert!(prerelease_update_block("v1.0.0-pre.2").is_some());
-        assert!(prerelease_update_block("1.0.0").is_none());
-        assert!(prerelease_update_block("1.0.0+build.5").is_none());
     }
 
     #[test]

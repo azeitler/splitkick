@@ -35,7 +35,7 @@ run() {
 run bun run typecheck
 run bun run lint
 run bun run check:branding
-run bunx prettier --check CHANGELOG.md src-server/CHANGELOG.md
+run bunx prettier --check CHANGELOG.md
 # Fewer workers: the full run times out under load with the default (#148).
 run bunx vitest run --maxWorkers=4
 run node --test scripts/*.test.mjs

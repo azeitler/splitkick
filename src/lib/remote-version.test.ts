@@ -151,6 +151,12 @@ describe('remote version helpers', () => {
     )
   })
 
+  it('names a server in the app version once', () => {
+    expect(
+      formatRemoteServerLabel({ appVersion: '1.8.0', serverVersion: '1.8.0' })
+    ).toBe('server v1.8.0')
+  })
+
   it('does not warn for a pre-release server built from the same app', async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       ok: true,

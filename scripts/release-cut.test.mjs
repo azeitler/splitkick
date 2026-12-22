@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { cutChangelog, setOverlayVersion } from './release-cut.mjs'
+import { readFileSync } from 'node:fs'
+import {
+  cutChangelog,
+  setCargoLockVersion,
+  setCargoVersion,
+  setOverlayVersion,
+} from './release-cut.mjs'
 import { sectionFor, summarize } from './changelog-notes.mjs'
 
 const CHANGELOG = `# Changelog
@@ -116,4 +122,28 @@ test('sets the version in the overlay and keeps its formatting', () => {
   const out = setOverlayVersion(json, '1.0.1')
   assert.equal(JSON.parse(out).version, '1.0.1')
   assert.equal(out, json.replace('"1.0.0"', '"1.0.1"'))
+})
+
+test('sets the server version in Cargo.toml, not a dependency version', () => {
+  const toml =
+    '[package]\nname = "splitkick-server"\nversion = "1.7.9"\nedition = "2021"\n\n[dependencies]\ntokio = { version = "1" }\n'
+  const out = setCargoVersion(toml, '1.8.0')
+  assert.equal(out, toml.replace('version = "1.7.9"', 'version = "1.8.0"'))
+  assert.match(out, /tokio = \{ version = "1" \}/)
+})
+
+test('sets the server version in Cargo.lock and leaves other packages alone', () => {
+  const lock =
+    '[[package]]\nname = "smallvec"\nversion = "1.7.9"\n\n[[package]]\nname = "splitkick-server"\nversion = "1.7.9"\ndependencies = [\n "tokio",\n]\n'
+  const out = setCargoLockVersion(lock, '1.8.0')
+  assert.match(out, /name = "splitkick-server"\nversion = "1\.8\.0"/)
+  assert.match(out, /name = "smallvec"\nversion = "1\.7\.9"/)
+})
+
+test('the server and the app have the same version in the repository', () => {
+  const app = JSON.parse(readFileSync('src-tauri/tauri.fork.conf.json', 'utf8')).version
+  const toml = readFileSync('src-server/Cargo.toml', 'utf8')
+  const lock = readFileSync('src-server/Cargo.lock', 'utf8')
+  assert.match(toml, new RegExp(`^version = "${app.replace(/\./g, '\\.')}"$`, 'm'))
+  assert.equal(setCargoLockVersion(lock, app), lock)
 })

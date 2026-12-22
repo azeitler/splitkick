@@ -7,7 +7,7 @@
 #   sudo ./scripts/install-splitkick-server.sh --host 0.0.0.0 --port 3460
 #   sudo ./scripts/install-splitkick-server.sh --host tailscale --port 3460
 #   ./scripts/install-splitkick-server.sh --user-install --host 127.0.0.1
-#   sudo ./scripts/install-splitkick-server.sh --version 1.0.0-pre.1 --token-file ./token
+#   sudo ./scripts/install-splitkick-server.sh --version 1.8.0 --token-file ./token
 #   sudo ./scripts/install-splitkick-server.sh -y   # non-interactive (localhost:3460)
 #   sudo ./scripts/install-splitkick-server.sh --uninstall
 #
@@ -20,10 +20,10 @@ set -euo pipefail
 
 REPO="${SPLITKICK_REPO:-azeitler/splitkick}"
 VERSION="${SPLITKICK_VERSION:-latest}"
-# The server has its own release track, apart from the desktop app
-# (splitkick-v<version>) and upstream Jean (v<version>):
-# splitkick-server-v<version>, for now only pre-releases (1.0.0-pre.N).
-TAG_PREFIX="splitkick-server-v"
+# The server ships with every Splitkick release, in the app's version: its
+# tarballs are assets of the app release splitkick-v<version> (never upstream
+# Jean's v<version>).
+TAG_PREFIX="splitkick-v"
 # Empty until flags/env/prompt resolve them; defaults applied later.
 HOST="${JEAN_HOST:-}"
 PORT="${JEAN_PORT:-}"
@@ -67,9 +67,9 @@ interface to bind to (localhost, all interfaces, LAN IP, Tailscale, or custom)
 and which port to use, unless --host / --port / JEAN_HOST / JEAN_PORT are set.
 
 Options:
-  --version <ver|latest>   Server version or tag (default: latest = the newest
-                           splitkick-server-v* release, pre-releases included).
-                           Example: 1.0.0-pre.1 or splitkick-server-v1.0.0-pre.1
+  --version <ver|latest>   Splitkick version or tag (default: latest = the
+                           newest Splitkick release).
+                           Example: 1.8.0, v1.8.0 or splitkick-v1.8.0
   --host <addr|preset>     Bind address or preset (skips interface prompt):
                              127.0.0.1 | localhost  — loopback only (default)
                              0.0.0.0 | all | public — all interfaces
@@ -127,7 +127,7 @@ detect_arch() {
 }
 
 normalize_version() {
-  # splitkick-server-v1.0.0-pre.1 / v1.0.0-pre.1 -> 1.0.0-pre.1 ;
+  # splitkick-v1.8.0 / v1.8.0 -> 1.8.0 ;
   # latest stays latest until resolved
   local v="$1"
   if [[ "$v" == latest ]]; then
@@ -139,15 +139,15 @@ normalize_version() {
 }
 
 resolve_latest_tag() {
-  # Not the "latest release" endpoint: that is the desktop release, and GitHub never marks
-  # a pre-release as latest. The list is newest first.
+  # The newest final Splitkick release (GitHub's "latest"; -rc.N pre-releases
+  # are never latest). It carries the server tarballs of the same version.
   need_cmd curl
   local tag
   tag="$(
     curl -fsSL \
       -H "Accept: application/vnd.github+json" \
       -H "User-Agent: splitkick-server-installer" \
-      "${GITHUB_API}/repos/${REPO}/releases?per_page=100" \
+      "${GITHUB_API}/repos/${REPO}/releases/latest" \
       | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
       | grep -m1 "^${TAG_PREFIX}" || true
   )"
@@ -757,7 +757,11 @@ else
   log "Downloading ${ASSET} (${TAG})"
   TARBALL_PATH="${TMPDIR_INSTALL}/${ASSET}"
   SHA_PATH="${TMPDIR_INSTALL}/${ASSET}.sha256"
-  download "$TARBALL_URL" "$TARBALL_PATH" || die "Download failed: ${TARBALL_URL}"
+  # Releases before 1.8.0 carry no server, and CI adds the server files a few
+  # minutes after it publishes a release.
+  download "$TARBALL_URL" "$TARBALL_PATH" || die "Download failed: ${TARBALL_URL}
+${TAG} may have no server files: releases before 1.8.0 have none, and a new
+release gets them a few minutes after it is published. Try again later or pass --version."
   download "$SHA_URL" "$SHA_PATH" || die "Checksum download failed: ${SHA_URL}"
   log "Verifying SHA-256"
   verify_sha256 "$TARBALL_PATH" "$SHA_PATH"
