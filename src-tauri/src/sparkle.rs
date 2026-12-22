@@ -37,8 +37,13 @@ use crate::CoreRuntime;
 /// `SPUUserUpdateChoice`
 const CHOICE_INSTALL: isize = 1;
 const CHOICE_DISMISS: isize = 2;
+/// `SPUUserUpdateStageInstalling`: downloaded without a window, installs when
+/// the app ends
+const STAGE_INSTALLING: isize = 2;
 /// `SUNoUpdateError`
 const NO_UPDATE_ERROR: isize = 1001;
+/// `SUResumeAppcastError`: the waiting installer did not answer the first query
+const RESUME_ERROR: isize = 1004;
 
 /// Identifier of the released app, as in `src/lib/app-update.ts`.
 const RELEASE_IDENTIFIER: &str = "app.splitkick.desktop";
@@ -90,6 +95,8 @@ struct Remote {
     /// Asked during a silent background check of Sparkle. When that check
     /// ends without an answer, this request starts its own.
     joined: bool,
+    /// Checked again after `RESUME_ERROR`; a second error ends the request.
+    retried: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -146,6 +153,18 @@ fn percent_step(received: u64, expected: u64) -> u64 {
     (received.saturating_mul(10) / expected).min(10) * 10
 }
 
+/// Whether macOS asks for an administrator password to replace the app: the
+/// app or its folder is not writable, as in Sparkle's own check.
+fn needs_admin(bundle: &std::path::Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let writable = |path: &std::path::Path| {
+        std::ffi::CString::new(path.as_os_str().as_bytes())
+            // SAFETY: a valid C string that lives during the call.
+            .is_ok_and(|path| unsafe { libc::access(path.as_ptr(), libc::W_OK) } == 0)
+    };
+    !writable(bundle) || !bundle.parent().is_some_and(writable)
+}
+
 /// Whether this build may update itself. The released app follows its feed; a
 /// test build with its own identifier only a feed on this machine, so it never
 /// installs a release over itself.
@@ -192,6 +211,18 @@ impl Driver {
         if let Some(remote) = ended {
             report(phase, remote.version, message);
         }
+    }
+
+    /// Checks again when this session has ended, once per request.
+    fn retry_remote(&self) -> bool {
+        self.ivars()
+            .remote
+            .borrow_mut()
+            .as_mut()
+            .is_some_and(|remote| {
+                remote.joined = !remote.retried;
+                !std::mem::replace(&mut remote.retried, true)
+            })
     }
 
     /// The download is done: keep the reply until the device confirms.
@@ -279,6 +310,10 @@ define_class!(
                 unsafe { msg_send![item, displayVersionString] };
             let version = version.map(|version| version.to_string());
             *self.ivars().version.borrow_mut() = version.clone();
+            // "Install" then restarts the app at once: the same question as
+            // "ready to install".
+            let stage: isize = unsafe { msg_send![state, stage] };
+            let is_ready = stage == STAGE_INSTALLING;
             if self.is_remote() {
                 if let Some(remote) = self.ivars().remote.borrow_mut().as_mut() {
                     remote.version = version;
@@ -294,11 +329,20 @@ define_class!(
                     reply.call((CHOICE_DISMISS,));
                     return;
                 }
-                reply.call((CHOICE_INSTALL,));
+                if is_ready {
+                    self.hold_ready(reply.copy());
+                } else {
+                    reply.call((CHOICE_INSTALL,));
+                }
                 return;
             }
             log::info!("Update {version:?} found; Sparkle window shown");
-            let wrapped = self.ask_in_window(Question::Found, reply.copy());
+            let kind = if is_ready {
+                Question::Ready
+            } else {
+                Question::Found
+            };
+            let wrapped = self.ask_in_window(kind, reply.copy());
             let standard = &self.ivars().standard;
             unsafe {
                 msg_send![&**standard, showUpdateFoundWithAppcastItem: item, state: state, reply: &*wrapped]
@@ -343,6 +387,11 @@ define_class!(
             let text = error_text(error);
             log::error!("Sparkle: {text}");
             if self.is_remote() {
+                let code: isize = unsafe { msg_send![error, code] };
+                if code == RESUME_ERROR && self.retry_remote() {
+                    acknowledge.call(());
+                    return;
+                }
                 self.end_remote(Phase::Failed, Some(text));
                 acknowledge.call(());
                 return;
@@ -504,7 +553,7 @@ define_class!(
             if let Err(error) = app.emit(PREPARE_EVENT, ()) {
                 log::warn!("Failed to ask the window to save its state: {error}");
             }
-            run_later(PREPARE_TIMEOUT, continue_relaunch);
+            run_later(PREPARE_TIMEOUT, stop_waiting_for_window);
             Bool::YES
         }
 
@@ -727,6 +776,26 @@ fn install_for_remote() {
         );
         return;
     }
+    // Sparkle would show a password prompt on the Mac, where nobody may be.
+    // After "ready to install" it has the permission already.
+    let is_ready = question
+        .as_ref()
+        .is_some_and(|question| question.kind == Question::Ready);
+    if !is_ready
+        && needs_admin(std::path::Path::new(
+            &NSBundle::mainBundle().bundlePath().to_string(),
+        ))
+    {
+        if let Some(question) = question {
+            question.reply.call((CHOICE_DISMISS,));
+        }
+        report(
+            Phase::Failed,
+            None,
+            Some("This update needs an administrator password. Install it on the host".to_string()),
+        );
+        return;
+    }
     *driver.ivars().remote.borrow_mut() = Some(Remote {
         phase: Phase::Requested,
         version: question
@@ -737,6 +806,7 @@ fn install_for_remote() {
         cancel: None,
         ready: None,
         joined: busy && question.is_none(),
+        retried: false,
     });
     run_later(REMOTE_STALL_POLL, stop_stalled_remote);
     show_host_notice();
@@ -843,17 +913,27 @@ fn show_host_notice() {
     });
 }
 
-/// The state is saved, or the wait is over: go on with the restart.
-pub(crate) fn continue_relaunch() {
+/// The main window saved its state: go on with the restart.
+pub(crate) fn window_saved() {
     let resume = RELAUNCH.with(|slot| slot.borrow_mut().take());
     if let Some(resume) = resume {
+        log::info!("The window saved its state before the update");
+        resume.call(());
+    }
+}
+
+/// The window did not answer in time: restart without its last changes.
+fn stop_waiting_for_window() {
+    let resume = RELAUNCH.with(|slot| slot.borrow_mut().take());
+    if let Some(resume) = resume {
+        log::warn!("The window did not save its state in time; the update goes on");
         resume.call(());
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{percent_step, updates_allowed, RELEASE_IDENTIFIER};
+    use super::{needs_admin, percent_step, updates_allowed, RELEASE_IDENTIFIER};
 
     const FEED: &str = "https://splitkick.app/update/appcast.xml";
 
@@ -874,6 +954,23 @@ mod tests {
             "http://127.0.0.1.example.com/appcast.xml"
         ));
         assert!(!updates_allowed(RELEASE_IDENTIFIER, ""));
+    }
+
+    #[test]
+    fn an_app_that_the_user_cannot_replace_needs_an_admin() {
+        use std::fs::{create_dir, set_permissions, Permissions};
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().expect("tempdir");
+        let app = folder.path().join("Splitkick.app");
+        create_dir(&app).expect("app");
+        assert!(!needs_admin(&app));
+        set_permissions(&app, Permissions::from_mode(0o555)).expect("lock the app");
+        assert!(needs_admin(&app));
+        set_permissions(&app, Permissions::from_mode(0o755)).expect("unlock the app");
+        set_permissions(folder.path(), Permissions::from_mode(0o555)).expect("lock the folder");
+        assert!(needs_admin(&app));
+        set_permissions(folder.path(), Permissions::from_mode(0o755)).expect("unlock");
+        assert!(needs_admin(&folder.path().join("missing.app")));
     }
 
     #[test]

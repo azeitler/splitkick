@@ -24,11 +24,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ### Changed
 
-- **macOS updates use Sparkle.** Released Mac builds check once a day and show
-  the standard update window with the release notes, Skip and Install. The update
-  installs after the app has ended. "Update host" from Web Access still needs no
-  click on the Mac and now shows the download progress. Windows and local builds
-  keep the present updater.
+- **macOS updates use Sparkle.** Splitkick on the Mac checks once a day and
+  shows an update window with the release notes: Install Update, Remind Me Later
+  or Skip This Version. It can also install updates by itself when you quit. The
+  new version replaces the app only after the app has ended. "Update host" from
+  Web Access still needs no click on the Mac and now shows the download progress.
+  The update from 1.7.9 to this version still comes as the old toast. Windows
+  updates do not change.
 
 ## [1.7.9] - 2026-12-22
 

@@ -37,7 +37,7 @@ pub(crate) async fn check_native_update(app: AppHandle) -> Result<bool, String> 
 #[tauri::command]
 pub(crate) fn native_update_prepared(app: AppHandle) -> Result<(), String> {
     #[cfg(target_os = "macos")]
-    app.run_on_main_thread(crate::sparkle::continue_relaunch)
+    app.run_on_main_thread(crate::sparkle::window_saved)
         .map_err(|error| error.to_string())?;
     #[cfg(not(target_os = "macos"))]
     let _ = app;

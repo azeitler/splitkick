@@ -5,7 +5,7 @@
 [WinSparkle](https://github.com/vslavik/winsparkle) on Windows. Linux keeps no
 updater (no fork build uses one). This file is the work list and the findings
 of the evaluation (trials on 2026-12-12 with macOS and 2026-12-13 with
-Windows 11). Phase 1 (macOS) is built; no release has it yet.
+Windows 11). Phase 1 (macOS) is built and ships with 1.8.0.
 
 **Proven** = seen in the trials. **Source** = read in documentation or source
 code. **Assumption** = not tested.
@@ -208,7 +208,7 @@ References: [winsparkle.h 0.9.4](https://github.com/vslavik/winsparkle/blob/v0.9
 
 ## Phase 1: macOS
 
-**Built 2026-12-22, not released.** See
+**Built 2026-12-22, first release: 1.8.0.** See
 [Phase 1 results](#phase-1-results-2026-12-22).
 
 1. **Own EdDSA key** (`generate_keys --account splitkick`), created
@@ -238,13 +238,13 @@ References: [winsparkle.h 0.9.4](https://github.com/vslavik/winsparkle/blob/v0.9
 
 The risks of Phase 0 and what covers them:
 
-| Risk                                        | In Phase 1                                                                                 |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| A driver without a window is not promised   | Version and SHA-256 are pinned; the host shows a notification. Repeat the test per version |
-| Take-over at "ready to install"             | Built and proven                                                                           |
-| A remote request that never ends            | Limit of 2 minutes without news; the end of each session clears the request                |
-| A build without Developer ID has no Sparkle | It keeps the Tauri updater                                                                 |
-| An update that needs admin rights           | Open: not tested                                                                           |
+| Risk                                        | In Phase 1                                                                                   |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| A driver without a window is not promised   | Version and SHA-256 are pinned; the host shows a notification. Repeat the test per version   |
+| Take-over at "ready to install"             | Built and proven                                                                             |
+| A remote request that never ends            | Limit of 2 minutes without news; the end of each session clears the request                  |
+| A build without Developer ID has no Sparkle | It keeps the Tauri updater                                                                   |
+| An update that needs admin rights           | A remote request fails at once with a clear text; a user at the Mac gets the password prompt |
 
 ### Before the first release with Sparkle
 
@@ -256,10 +256,20 @@ Done 2026-12-22:
 - `https://splitkick.app/update/appcast.xml` redirects (307) to `appcast.xml` of
   the newest release. It is a 404 until the first release with Sparkle.
 
-Still to do: push `main` **without a new version** first. That run builds, signs,
-notarizes and writes the feed, but publishes nothing. Check in it that the app
-is notarized with the framework and that "Write the Sparkle feed" passes. Only
-then cut the release.
+**Only CI can prove these.** Push `main` **without a new version** first (dry
+run: it builds, signs, notarizes and writes the feed, but publishes nothing):
+
+1. The app is notarized with the framework in it ("Signature status:
+   notarized").
+2. "Write the Sparkle feed" passes. It is the first use of the real key; the
+   script checks both signatures with the public key in the app.
+3. The build still makes `Splitkick-aarch64.app.tar.gz` and its `.sig`.
+
+Only then cut the release. After it, on a Mac with the released app:
+
+4. 1.7.9 → 1.8.0 through `latest.json`, still with the old update toast.
+5. `https://splitkick.app/update/appcast.xml` answers with the feed of 1.8.0.
+6. 1.8.0 → the next release through Sparkle, in the window and from Web Access.
 
 Then **keep the secret**: a release without `appcast.xml` gives every app with
 Sparkle a 404 until the next release that has one.
@@ -289,10 +299,34 @@ throwaway key, local feed, Developer ID, **not notarized**, DMG archives of
 - `sparkle-framework.sh` signs from a temporary keychain and restores the search
   list (tested with a self-signed certificate, which its team check refuses).
 
-Not tested: notarization of the app with the framework, the workflow on GitHub,
-the real key in `generate_appcast`, an update that needs admin rights, and the
-change from a released version through `latest.json` with this build (proven only
-in the trials of 2026-12-12).
+### Second run (2026-12-22, release profile)
+
+Test builds with LTO, throwaway keys for both updaters and
+`SUEnableAutomaticChecks` on. Version 1.7.9 was built from the release commit.
+All proven:
+
+- **1.7.9 → 1.8.0 through `latest.json`**, written by
+  `scripts/updater-manifest.mjs`: the Tauri updater installs the package with
+  the framework in it. Symlinks and signature stay intact, and Sparkle does its
+  first check right after the restart.
+- **State save with an open browser pane:** the log says "The window saved its
+  state before the update" in the same second, for a remote update and for one
+  from the window. "The window did not save its state in time" is the 5 s limit.
+- **Automatic check:** shows the window with Skip This Version, Remind Me Later
+  and Install Update. A remote request takes it over.
+- **"Automatically download and install updates in the future"** (a checkbox in
+  that window): the update installs without a window when the app quits. A
+  remote request finds it prepared and goes to `ready`. Before the fix of this
+  run it restarted the host without the confirmation.
+- **Admin rights:** with a read-only parent folder a remote request fails at once
+  and starts no installer; after the folder is writable the next one works.
+
+Found: after a silent installation Sparkle's waiting installer sometimes does
+not answer the first query ("Failed to resume installing update.", seen from
+33 s on). The second query works. A remote request repeats the check once; a
+user at the Mac sees the error and selects "Check for Updates…" again.
+
+Not tested: the password prompt itself, and the CI-only list above.
 
 ### Repeat the test
 
