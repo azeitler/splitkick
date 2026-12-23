@@ -7,6 +7,10 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-23
+
+Built on Jean 0.1.73.
+
 ### Added
 
 - **Splitkick server for Linux.** The headless `splitkick-server` ships with
@@ -4551,7 +4555,8 @@ Built on Jean 0.1.73.
     status now wins over a waiting status. It still does not hide a run that is
     in flight, scheduled, or crashed.
 
-[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.9...HEAD
+[unreleased]: https://github.com/azeitler/splitkick/compare/splitkick-v1.8.0...HEAD
+[1.8.0]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.9...splitkick-v1.8.0
 [1.7.9]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.8...splitkick-v1.7.9
 [1.7.8]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.7...splitkick-v1.7.8
 [1.7.7]: https://github.com/azeitler/splitkick/compare/splitkick-v1.7.6...splitkick-v1.7.7
