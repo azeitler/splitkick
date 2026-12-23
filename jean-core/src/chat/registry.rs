@@ -240,14 +240,19 @@ pub fn register_detached_process(session_id: String, pid: u32) -> bool {
     registered
 }
 
-/// Remove a process from the registry (called after completion or cancellation)
-pub fn unregister_process(session_id: &str) {
+/// Remove a run's own process from the registry (called at the end of the run).
+/// An entry with another pid belongs to a newer run of the session and stays
+/// (#197). Returns whether the entry was removed.
+pub fn unregister_process(session_id: &str, pid: u32) -> bool {
     let mut registry = lock_recover(&PROCESS_REGISTRY, "PROCESS_REGISTRY");
-    if let Some(pid) = registry.remove(session_id) {
-        log::trace!("Unregistered Claude process {pid} for session: {session_id}");
+    if registry.get(session_id) != Some(&pid) {
+        return false;
     }
+    registry.remove(session_id);
     drop(registry);
+    log::trace!("Unregistered process {pid} for session: {session_id}");
     lock_recover(&DETACHED_SESSIONS, "DETACHED_SESSIONS").remove(session_id);
+    true
 }
 
 /// Register a cancellation flag for an OpenCode session.
@@ -428,41 +433,24 @@ pub fn cleanup_session_registrations(session_id: &str) {
 /// Ownership-aware cleanup used when a cancelled send may already have released
 /// its claim and a newer send may own registry state for the same session (#329).
 ///
-/// - `pid`: remove process entry only when it still matches this run (`None` =
-///   remove any process entry; `Some(0)` skips process cleanup — OpenCode sentinel)
+/// - `pid`: remove process entry only when it still matches this run (`None` or
+///   the OpenCode sentinel 0: the run has no process)
 /// - `cancel_flag`: remove OpenCode cancel entry only when the Arc still matches
+///   (`None`: not an OpenCode run)
 pub fn cleanup_owned_session_registrations(
     session_id: &str,
     pid: Option<u32>,
     cancel_flag: Option<&Arc<AtomicBool>>,
 ) {
-    let removed_pid = match pid {
-        Some(0) => None, // OpenCode / no process
-        Some(expected) => {
-            let mut registry = lock_recover(&PROCESS_REGISTRY, "PROCESS_REGISTRY");
-            match registry.get(session_id).copied() {
-                Some(current) if current == expected => registry.remove(session_id),
-                _ => None,
-            }
-        }
-        None => lock_recover(&PROCESS_REGISTRY, "PROCESS_REGISTRY").remove(session_id),
-    };
-    if removed_pid.is_some() {
-        lock_recover(&DETACHED_SESSIONS, "DETACHED_SESSIONS").remove(session_id);
-    }
+    let removed_pid = pid.filter(|pid| unregister_process(session_id, *pid));
 
-    let removed_flag = match cancel_flag {
-        Some(flag) => {
-            let mut flags = lock_recover(&CANCEL_FLAGS, "CANCEL_FLAGS");
-            match flags.get(session_id) {
-                Some(entry) if Arc::ptr_eq(&entry.flag, flag) => flags.remove(session_id).is_some(),
-                _ => false,
-            }
+    let removed_flag = cancel_flag.is_some_and(|flag| {
+        let mut flags = lock_recover(&CANCEL_FLAGS, "CANCEL_FLAGS");
+        match flags.get(session_id) {
+            Some(entry) if Arc::ptr_eq(&entry.flag, flag) => flags.remove(session_id).is_some(),
+            _ => false,
         }
-        None => lock_recover(&CANCEL_FLAGS, "CANCEL_FLAGS")
-            .remove(session_id)
-            .is_some(),
-    };
+    });
 
     // Only clear pre-registration cancel when nothing else is actively managed.
     // A newer send may already be mid-registration.
@@ -492,6 +480,12 @@ pub fn clear_pending_cancel(session_id: &str) -> bool {
 /// Check if a session has a running process
 pub fn is_process_running(session_id: &str) -> bool {
     lock_recover(&PROCESS_REGISTRY, "PROCESS_REGISTRY").contains_key(session_id)
+}
+
+/// A run's own process is still registered. When it is not, the user cancelled
+/// the run: only `cancel_process` removes an entry before the run ends.
+pub fn is_process_registered(session_id: &str, pid: u32) -> bool {
+    lock_recover(&PROCESS_REGISTRY, "PROCESS_REGISTRY").get(session_id) == Some(&pid)
 }
 
 /// Get all session IDs that currently have running processes
@@ -766,6 +760,32 @@ mod tests {
 
         cleanup_owned_session_registrations("session", Some(222), None);
         assert!(!is_session_actively_managed("session"));
+
+        clear_registries();
+    }
+
+    /// #197: the end of process A must not end run B of the same session.
+    #[test]
+    fn the_end_of_a_run_keeps_the_process_of_a_newer_run() {
+        let _guard = lock_recover(&TEST_LOCK, "TEST_LOCK");
+        clear_registries();
+
+        assert!(register_detached_process("session-197".to_string(), 111));
+        assert!(register_detached_process("session-197".to_string(), 222));
+
+        assert!(!unregister_process("session-197", 111));
+        assert!(is_process_registered("session-197", 222));
+        assert!(!is_process_registered("session-197", 111));
+        // Still known as detached: a quit does not warn about it.
+        assert!(!has_nonsurvivable_running_sessions());
+
+        assert!(unregister_process("session-197", 222));
+        assert!(!is_process_running("session-197"));
+
+        // A run without a process of its own removes nothing.
+        assert!(register_process("session-197".to_string(), 333));
+        cleanup_owned_session_registrations("session-197", None, None);
+        assert!(is_process_registered("session-197", 333));
 
         clear_registries();
     }

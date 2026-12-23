@@ -151,6 +151,7 @@ pub(crate) fn prepare_forked_session(
 pub(crate) fn sanitize_forked_run(run: &mut RunEntry, now_ts: u64) {
     run.checkpoint_id = None;
     run.pid = None;
+    run.pid_start = None;
     run.codex_turn_id = None;
     if matches!(run.status, RunStatus::Running | RunStatus::Resumable) {
         run.status = RunStatus::Crashed;
@@ -541,6 +542,7 @@ mod tests {
             recovered: false,
             claude_session_id: None,
             pid: None,
+            pid_start: None,
             usage: None,
             codex_thread_id: None,
             codex_turn_id: None,

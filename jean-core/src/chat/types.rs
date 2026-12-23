@@ -1715,6 +1715,10 @@ pub struct RunEntry {
     /// PID of the detached Claude CLI process (for checking if still running)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pid: Option<u32>,
+    /// Start time of that process (`platform::process_start_time`): a later
+    /// process with the same pid is not this run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pid_start: Option<u64>,
     /// Token usage for this run (captured from Claude CLI result)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<UsageData>,
@@ -1754,6 +1758,33 @@ pub struct RunEntry {
     /// Who sent the prompt from a remote client (see `SentBy`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent_by: Option<SentBy>,
+}
+
+impl RunEntry {
+    /// Save the process of this run.
+    pub fn set_process(&mut self, pid: u32) {
+        self.pid = Some(pid);
+        self.pid_start = crate::platform::process_start_time(pid);
+    }
+
+    /// The run's own process is alive. False for another process that got the
+    /// same pid later.
+    pub fn process_alive(&self) -> bool {
+        self.pid.is_some_and(|pid| {
+            crate::platform::is_process_alive(pid)
+                && (self.pid_start.is_none()
+                    || self.pid_start == crate::platform::process_start_time(pid))
+        })
+    }
+
+    /// The run is not finished and still works: its process is alive, or its
+    /// Codex turn is open (the app-server runs it, there is no pid). True also
+    /// after a restart, before anything follows the run again (#197).
+    pub fn still_works(&self) -> bool {
+        matches!(self.status, RunStatus::Running | RunStatus::Resumable)
+            && (self.process_alive()
+                || (self.codex_thread_id.is_some() && self.codex_turn_id.is_some()))
+    }
 }
 
 /// How a run failed.
@@ -2916,6 +2947,7 @@ mod tests {
             recovered: false,
             claude_session_id: None,
             pid: None,
+            pid_start: None,
             usage: None,
             codex_thread_id: Some("thread-1".to_string()),
             codex_turn_id: None,
@@ -2966,6 +2998,7 @@ mod tests {
             recovered: false,
             claude_session_id: None,
             pid: Some(12345),
+            pid_start: None,
             usage: None,
             codex_thread_id: None,
             codex_turn_id: None,
@@ -3003,6 +3036,7 @@ mod tests {
             recovered: false,
             claude_session_id: None,
             pid: None,
+            pid_start: None,
             usage: None,
             codex_thread_id: Some("thread-1".to_string()),
             codex_turn_id: None,
@@ -3061,6 +3095,7 @@ mod tests {
             recovered: false,
             claude_session_id: None,
             pid: None,
+            pid_start: None,
             usage: None,
             codex_thread_id: Some("thread-1".to_string()),
             codex_turn_id: None,
@@ -3091,6 +3126,7 @@ mod tests {
             recovered: false,
             claude_session_id: None,
             pid: None,
+            pid_start: None,
             usage: None,
             codex_thread_id: Some("thread-1".to_string()),
             codex_turn_id: None,
@@ -3139,6 +3175,7 @@ mod tests {
             recovered: false,
             claude_session_id: None,
             pid: None,
+            pid_start: None,
             usage: None,
             codex_thread_id: None,
             codex_turn_id: None,
@@ -3173,6 +3210,7 @@ mod tests {
             recovered: false,
             claude_session_id: Some("claude-sess-abc".to_string()),
             pid: None,
+            pid_start: None,
             usage: None,
             codex_thread_id: None,
             codex_turn_id: None,

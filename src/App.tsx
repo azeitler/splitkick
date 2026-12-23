@@ -1647,16 +1647,21 @@ function App() {
 
           logger.info('Found resumable sessions', { count: resumable.length })
 
+          // All at once, before the slow loads below: this ends the wait of
+          // the queue processor, which must see every running session (#197).
+          for (const session of resumable) {
+            useChatStore
+              .getState()
+              .addSendingSession(session.session_id, session.started_at * 1000)
+          }
+          useChatStore.getState().setRunRecoveryDone()
+
           for (const session of resumable) {
             logger.info('Resuming session', {
               session_id: session.session_id,
               worktree_id: session.worktree_id,
             })
             const store = useChatStore.getState()
-            store.addSendingSession(
-              session.session_id,
-              session.started_at * 1000
-            )
 
             let sessionSnapshot = queryClient.getQueryData<Session>(
               chatQueryKeys.session(session.session_id)
@@ -1778,6 +1783,9 @@ function App() {
         .catch(error => {
           logger.error('Failed to check resumable sessions', { error })
         })
+        // Nothing to resume, or the check failed: the backend still refuses a
+        // second run for a busy session.
+        .finally(() => useChatStore.getState().setRunRecoveryDone())
 
       clearConnectionSwitch()
     }, 2500)

@@ -1330,7 +1330,7 @@ pub fn execute_pi(
         let prompt_line =
             serialize_pi_rpc_command("prompt", Some(message), Some(&format!("prompt-{run_id}")));
         if let Err(e) = send_pi_rpc_host_command(&socket_path, &prompt_line) {
-            super::registry::unregister_process(session_id);
+            super::registry::unregister_process(session_id, pid);
             let _ = crate::platform::kill_process_tree(pid);
             let _ = crate::platform::kill_process(pid);
             return Err(e);
@@ -1341,12 +1341,12 @@ pub fn execute_pi(
             Ok(response) => response,
             Err(e) => {
                 super::decrement_tailer_count();
-                super::registry::unregister_process(session_id);
+                super::registry::unregister_process(session_id, pid);
                 return Err(e);
             }
         };
         super::decrement_tailer_count();
-        super::registry::unregister_process(session_id);
+        super::registry::unregister_process(session_id, pid);
         if response.session_id == session_id {
             response.session_id.clear();
         }
@@ -1437,8 +1437,8 @@ pub fn execute_pi(
         let status = child
             .wait()
             .map_err(|e| format!("Failed to wait for PI CLI: {e}"))?;
-        let cancelled = !super::registry::is_process_running(session_id);
-        super::registry::unregister_process(session_id);
+        let cancelled = !super::registry::is_process_registered(session_id, pid);
+        super::registry::unregister_process(session_id, pid);
         response.cancelled = cancelled;
 
         if response.session_id == session_id {
@@ -1791,6 +1791,7 @@ mod tests {
             recovered: false,
             claude_session_id: None,
             pid: None,
+            pid_start: None,
             usage: None,
             codex_thread_id: None,
             codex_turn_id: None,

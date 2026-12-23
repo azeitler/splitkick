@@ -26,3 +26,20 @@ export function writeServerEnv(env: ServerEnv): void {
 /** PATH for the fresh server: system tools only, so an AI CLI installed on
  *  this machine does not count as installed on the server. */
 export const SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
+
+/** Stop the process and wait until it is gone. */
+export async function stopAndWait(
+  pid: number,
+  signal: NodeJS.Signals = 'SIGTERM'
+): Promise<void> {
+  process.kill(pid, signal)
+  for (let i = 0; i < 100; i++) {
+    try {
+      process.kill(pid, 0)
+    } catch {
+      return
+    }
+    await new Promise(done => setTimeout(done, 100))
+  }
+  throw new Error(`server ${pid} did not stop in 10 s`)
+}

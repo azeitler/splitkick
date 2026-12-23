@@ -647,6 +647,29 @@ marked `api_error: "usage_limit_reached"` / `error: "rate_limit"` with
   (`src/components/chat/limit-hit.tsx`); `LimitHitBanner` in `ChatWindow` offers
   **Resume** (sends "continue") and **Resume with message** (focuses the composer).
 
+## One run per session
+
+A session never has two runs at once, also after a restart (#197). The backend
+is the guard, because the app, Web Access, schedules and MCP can all send.
+
+- **`SendClaim`** (`ACTIVE_SENDS` in `chat/commands.rs`) is the session's slot.
+  A send takes it only when the registry has no run and no saved run
+  `still_works()`; check and claim are one step. A refused send returns
+  "already has an active request", and the caller queues the message.
+- **`RunEntry::still_works()`**: `Running` or `Resumable`, with a live process
+  or an open Codex turn. `pid_start` tells the run's process from a later one
+  with the same pid. After a restart this is the only sign of a detached run.
+- **`resume_session`** takes the same slot until the recovered run is finalized
+  (`RecoveredRunOwner`), then starts the queue. The desktop app calls it at the
+  start; the queue drain calls it too (`follow_leftover_run`), so a server with
+  no client also picks up the run.
+- A `Running` run whose process died is settled (`settle_dead_runs`) before the
+  next send, because `start_run` refuses a session that has one.
+- `useQueueProcessor` waits for `runRecoveryDone`, set when the sessions that
+  still run are marked as sending.
+- The registry holds one pid per session. A run's cleanup passes its own pid to
+  `unregister_process`. A tailer that no longer finds its own pid was cancelled.
+
 ## Errored runs
 
 Same pattern as the usage limit: `RunEntry.run_error` (`RunError { kind,

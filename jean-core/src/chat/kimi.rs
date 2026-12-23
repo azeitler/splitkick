@@ -1137,7 +1137,7 @@ fn execute_kimi_detached(
 
     let prompt = serialize_kimi_host_command("prompt", Some(&prepared_message));
     if let Err(error) = send_kimi_acp_host_command(&socket_path, &prompt) {
-        super::registry::unregister_process(options.jean_session_id);
+        super::registry::unregister_process(options.jean_session_id, pid);
         let _ = crate::platform::kill_process_tree(pid);
         let _ = crate::platform::kill_process(pid);
         return Err(error);
@@ -1152,7 +1152,7 @@ fn execute_kimi_detached(
         pid,
     );
     super::decrement_tailer_count();
-    super::registry::unregister_process(options.jean_session_id);
+    super::registry::unregister_process(options.jean_session_id, pid);
     let mut response = result?;
     if response.session_id.is_empty() {
         response.session_id = options
@@ -1203,8 +1203,8 @@ fn execute_kimi_attached(
     }
 
     let result = execute_kimi_child(&mut child, options);
-    let cancelled = !super::registry::is_process_running(options.jean_session_id);
-    super::registry::unregister_process(options.jean_session_id);
+    let cancelled = !super::registry::is_process_registered(options.jean_session_id, pid);
+    super::registry::unregister_process(options.jean_session_id, pid);
     let _ = child.kill();
     let _ = child.wait();
 

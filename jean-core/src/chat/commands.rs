@@ -163,8 +163,16 @@ pub(crate) struct SendClaim {
 
 impl SendClaim {
     pub(crate) fn try_acquire(session_id: &str) -> Option<Self> {
+        Self::try_acquire_if(session_id, || true)
+    }
+
+    /// Check and claim in one step: `is_free` runs under the lock, so a refused
+    /// send never holds the slot, not even for a moment. The recovery of a
+    /// running session takes the same slot and must not lose it to a send that
+    /// is refused because of that run (#197).
+    fn try_acquire_if(session_id: &str, is_free: impl FnOnce() -> bool) -> Option<Self> {
         let mut active = ACTIVE_SENDS.lock().unwrap();
-        if active.contains_key(session_id) {
+        if active.contains_key(session_id) || !is_free() {
             return None;
         }
         let generation = SEND_CLAIM_GENERATION.fetch_add(1, Ordering::Relaxed);
@@ -203,8 +211,102 @@ pub(crate) fn has_active_send(session_id: &str) -> bool {
 /// A run is in flight, so a direct send would be rejected with "Session
 /// already has an active request": a new message must go into the queue
 /// (#156).
-pub fn session_busy_for_new_message(session_id: &str) -> bool {
-    has_active_send(session_id) || super::registry::is_session_actively_managed(session_id)
+pub fn session_busy_for_new_message(app: &AppHandle, session_id: &str) -> bool {
+    has_active_send(session_id)
+        || super::registry::is_session_actively_managed(session_id)
+        || saved_run_still_works(app, session_id)
+}
+
+/// A saved run of the session is still working. After a restart this is the
+/// only sign of a run that outlived the last app process: the registry has it
+/// only once `resume_session` follows it again (#197).
+fn saved_run_still_works(app: &AppHandle, session_id: &str) -> bool {
+    load_metadata(app, session_id)
+        .ok()
+        .flatten()
+        .is_some_and(|metadata| metadata.runs.iter().any(|run| run.still_works()))
+}
+
+/// Settle the runs a previous app process left in this session, before the
+/// session gets a new message. True when one of them still works: it is then
+/// followed again, and its end starts the queue. Without this, a server that no
+/// client connects to would never do it (#197).
+async fn follow_leftover_run(app: &AppHandle, worktree_id: &str, session_id: &str) -> bool {
+    if saved_run_still_works(app, session_id) {
+        // In a normal turn its send owns the run, and this does nothing.
+        if let Err(e) =
+            resume_session(app.clone(), session_id.to_string(), worktree_id.to_string()).await
+        {
+            log::error!("Failed to follow the running turn of session {session_id}: {e}");
+        }
+        return true;
+    }
+    false
+}
+
+/// Give the runs whose process died with (or after) the previous app process
+/// their final state. `start_run` refuses a session with a `Running` run, and a
+/// run that ended on a question must hold the queue. The caller makes sure that
+/// nothing follows a run of this session.
+fn settle_dead_runs(app: &AppHandle, session_id: &str) {
+    if let Err(e) = run_log::recover_session_runs(app, session_id, &mut Vec::new(), &mut Vec::new())
+    {
+        log::error!("Failed to settle the old runs of session {session_id}: {e}");
+    }
+}
+
+/// The process saved for a run, if it got that far.
+fn saved_run_pid(app: &AppHandle, session_id: &str, run_id: &str) -> Option<u32> {
+    let metadata = load_metadata(app, session_id).ok().flatten()?;
+    metadata.runs.iter().find(|run| run.run_id == run_id)?.pid
+}
+
+/// Held while a recovered run is followed. At its end, on every exit path, it
+/// frees the send slot and then starts the queue, as the end of a normal turn
+/// does in `send_chat_message`.
+struct RecoveredRunOwner {
+    claim: Option<std::sync::Arc<SendClaim>>,
+    app: AppHandle,
+    worktree_id: String,
+    session_id: String,
+}
+
+impl RecoveredRunOwner {
+    fn new(
+        claim: std::sync::Arc<SendClaim>,
+        app: &AppHandle,
+        worktree_id: &str,
+        session_id: &str,
+    ) -> Self {
+        Self {
+            claim: Some(claim),
+            app: app.clone(),
+            worktree_id: worktree_id.to_string(),
+            session_id: session_id.to_string(),
+        }
+    }
+}
+
+impl Drop for RecoveredRunOwner {
+    fn drop(&mut self) {
+        self.claim = None;
+        drain_session_queue(&self.app, &self.worktree_id, &self.session_id);
+    }
+}
+
+/// `trigger_backend_queue_drain` for a caller that has no worktree path.
+fn drain_session_queue(app: &AppHandle, worktree_id: &str, session_id: &str) {
+    let path = load_projects_data(app)
+        .ok()
+        .and_then(|data| data.find_worktree(worktree_id).map(|w| w.path.clone()));
+    if let Some(path) = path {
+        trigger_backend_queue_drain(
+            app.clone(),
+            worktree_id.to_string(),
+            path,
+            session_id.to_string(),
+        );
+    }
 }
 
 /// Sessions with a `send_chat_message` call in flight. Their run is already
@@ -1358,6 +1460,13 @@ async fn drain_backend_queue(
             drain_queue_into_grok_turn(&app, &worktree_id, &session_id).await;
             log::trace!("[QueueDrain] session active, stop session={session_id}");
             return;
+        }
+        if follow_leftover_run(&app, &worktree_id, &session_id).await {
+            log::trace!("[QueueDrain] saved run still works, stop session={session_id}");
+            return;
+        }
+        if let Some(_claim) = SendClaim::try_acquire(&session_id) {
+            settle_dead_runs(&app, &session_id);
         }
 
         let dequeue_result = with_existing_metadata_mut(&app, &session_id, |metadata| {
@@ -3206,25 +3315,18 @@ pub async fn send_chat_message(
     clear_stale_pending_cancel_before_send(&session_id);
 
     // Guard: atomically claim the session's send slot for the duration of this
-    // call. Closes the race window where two concurrent sends (queue processor
-    // vs backend drain vs another client) both pass the registry check below
-    // before either registers a process.
-    let Some(_send_claim) = SendClaim::try_acquire(&session_id) else {
-        log::warn!(
-            "[SendChat] REJECTED session={session_id} — concurrent send in flight (duplicate send)"
-        );
+    // call, and only when no run of the session works: neither one this process
+    // follows nor one that outlived the last app process (#197). One session
+    // never has two CLI processes. The callers put a refused message (back)
+    // into the queue.
+    let Some(_send_claim) = SendClaim::try_acquire_if(&session_id, || {
+        !super::registry::is_session_actively_managed(&session_id)
+            && !saved_run_still_works(&app, &session_id)
+    }) else {
+        log::warn!("[SendChat] REJECTED session={session_id} — a run is active (duplicate send)");
         return Err("Session already has an active request".to_string());
     };
-
-    // Guard: reject if this session already has an active process being tailed.
-    // Without this, a double-send (frontend race, page reload, etc.) creates
-    // duplicate run entries and orphans the first process in the registry.
-    if super::registry::is_session_actively_managed(&session_id) {
-        log::warn!(
-            "[SendChat] REJECTED session={session_id} — already actively managed (duplicate send)"
-        );
-        return Err("Session already has an active request".to_string());
-    }
+    settle_dead_runs(&app, &session_id);
 
     // Load sessions
     let mut sessions = load_sessions(&app, &worktree_path, &worktree_id)?;
@@ -4193,7 +4295,7 @@ pub async fn send_chat_message(
             use super::storage::with_metadata_mut;
             let _ = with_metadata_mut(&app, &sid, &wid, &sname, session_order, |metadata| {
                 if let Some(run) = metadata.find_run_mut(&rid) {
-                    run.pid = Some(pid);
+                    run.set_process(pid);
                 }
                 Ok(())
             });
@@ -5866,7 +5968,7 @@ pub async fn send_chat_message(
             log::info!("[SendChat] EXIT session={session_id} reason=thread_error error={e}");
             super::registry::cleanup_owned_session_registrations(
                 &session_id,
-                None,
+                saved_run_pid(&app, &session_id, &run_id),
                 opencode_cancel_flag.as_ref(),
             );
             if let Some(ref flag) = opencode_cancel_flag {
@@ -5952,7 +6054,7 @@ pub async fn send_chat_message(
             log::info!("[SendChat] EXIT session={session_id} reason=thread_panic");
             super::registry::cleanup_owned_session_registrations(
                 &session_id,
-                None,
+                saved_run_pid(&app, &session_id, &run_id),
                 opencode_cancel_flag.as_ref(),
             );
             // Check if CLI completed despite thread panic (#209)
@@ -6859,7 +6961,8 @@ pub async fn cancel_chat_message(
     worktree_id: String,
 ) -> Result<bool, String> {
     log::trace!("Cancel chat message requested for session: {session_id}");
-    if !should_forward_cancel_request(&session_id) {
+    if !should_forward_cancel_request(&session_id) && !register_leftover_process(&app, &session_id)
+    {
         log::warn!(
             "Ignoring cancel request for idle session: {session_id} (no active send/process)"
         );
@@ -6873,6 +6976,28 @@ pub async fn cancel_chat_message(
         release_active_send(&session_id);
     }
     Ok(cancelled)
+}
+
+/// Register the process of a run that outlived the last app process, so that it
+/// can be cancelled before `resume_session` follows it (#197).
+fn register_leftover_process(app: &AppHandle, session_id: &str) -> bool {
+    let run = load_metadata(app, session_id)
+        .ok()
+        .flatten()
+        .and_then(|metadata| {
+            metadata
+                .runs
+                .into_iter()
+                .find(|run| run.still_works() && run.process_alive())
+        });
+    let Some((run_id, pid)) = run.and_then(|run| Some((run.run_id, run.pid?))) else {
+        return false;
+    };
+    // The cancel marks the `Running` run.
+    if let Err(e) = mark_run_running(app, session_id, &run_id) {
+        log::warn!("Failed to mark run {run_id} as running: {e}");
+    }
+    super::registry::register_detached_process(session_id.to_string(), pid)
 }
 
 /// Check if any sessions have running Claude processes
@@ -9330,16 +9455,20 @@ pub async fn resume_session(
 
     log::trace!("Attempting to resume session: {session_id}");
 
-    // If this session is already being actively managed (tailed by send_chat_message),
-    // skip resuming to avoid starting a duplicate tail that re-emits all events
-    // from the beginning of the output file.
-    if super::registry::is_session_actively_managed(&session_id) {
+    // If this session is already being actively managed (tailed by send_chat_message
+    // or by an earlier resume), skip resuming to avoid starting a duplicate tail that
+    // re-emits all events from the beginning of the output file.
+    // The recovered runs hold the send slot until they are finalized, as a send does:
+    // no other run starts and no second resume follows them meanwhile (#197).
+    let Some(claim) = SendClaim::try_acquire_if(&session_id, || {
+        !super::registry::is_session_actively_managed(&session_id)
+    }) else {
         log::trace!("Session {session_id} is already actively managed, skipping resume");
         return Ok(ResumeSessionResponse {
             resumed: false,
             run_count: 0,
         });
-    }
+    };
 
     // Load the metadata to find resumable runs
     let metadata = match load_metadata(&app, &session_id)? {
@@ -9353,12 +9482,15 @@ pub async fn resume_session(
         }
     };
 
-    // Find resumable runs — include both PID-based (Claude) and Codex (thread_id-based)
+    // Find resumable runs — include both PID-based (Claude) and Codex (thread_id-based).
+    // Nothing follows this session, so a `Running` run that still works is one that
+    // `recover_incomplete_runs` has not seen yet.
     let resumable_runs: Vec<_> = metadata
         .runs
         .iter()
         .filter(|r| {
-            r.status == RunStatus::Resumable && (r.pid.is_some() || r.codex_thread_id.is_some())
+            (r.status == RunStatus::Resumable || r.still_works())
+                && (r.pid.is_some() || r.codex_thread_id.is_some())
         })
         .cloned()
         .collect();
@@ -9380,9 +9512,12 @@ pub async fn resume_session(
     // Get session directory for output files
     let session_dir = get_session_dir(&app, &session_id)?;
 
+    let claim = std::sync::Arc::new(claim);
+
     // Process each resumable run
     for run in resumable_runs {
         let run_id = run.run_id.clone();
+        let claim = claim.clone();
 
         // === Codex crash recovery path ===
         if let Some(ref codex_tid) = run.codex_thread_id {
@@ -9405,6 +9540,12 @@ pub async fn resume_session(
             // resume_codex_after_crash blocks on sync mpsc — blocking a tokio
             // worker would starve the async runtime.
             std::thread::spawn(move || {
+                let _owner = RecoveredRunOwner::new(
+                    claim,
+                    &app_clone,
+                    &worktree_id_clone,
+                    &session_id_clone,
+                );
                 let emit_done = |app: &tauri::AppHandle, sid: &str, wid: &str| {
                     let _ = app.emit_all(
                         "chat:done",
@@ -9460,6 +9601,12 @@ pub async fn resume_session(
             continue;
         }
 
+        // The registry holds one process per session. A second live one (left by a
+        // version before #197) is followed when the queue starts after the first.
+        if super::registry::is_process_running(&session_id) {
+            continue;
+        }
+
         // === Pi detached RPC-host resume path ===
         if run.backend == Some(Backend::Pi) {
             let pid = match run.pid {
@@ -9489,6 +9636,12 @@ pub async fn resume_session(
             let run_id_clone = run_id.clone();
 
             tauri::async_runtime::spawn(async move {
+                let _owner = RecoveredRunOwner::new(
+                    claim,
+                    &app_clone,
+                    &worktree_id_clone,
+                    &session_id_clone,
+                );
                 let emit_done = |app: &tauri::AppHandle, sid: &str, wid: &str| {
                     let _ = app.emit_all(
                         "chat:done",
@@ -9506,7 +9659,7 @@ pub async fn resume_session(
                     Ok(response) => (response.session_id, response.usage, response.cancelled),
                     Err(e) => {
                         log::error!("Resume Pi tail failed for run: {run_id_clone}, error: {e}");
-                        super::registry::unregister_process(&session_id_clone);
+                        super::registry::unregister_process(&session_id_clone, pid);
                         if let Ok(mut writer) =
                             RunLogWriter::resume(&app_clone, &session_id_clone, &run_id_clone)
                         {
@@ -9519,7 +9672,7 @@ pub async fn resume_session(
                     }
                 };
 
-                super::registry::unregister_process(&session_id_clone);
+                super::registry::unregister_process(&session_id_clone, pid);
                 if cancelled {
                     emit_done(&app_clone, &session_id_clone, &worktree_id_clone);
                 }
@@ -9574,6 +9727,12 @@ pub async fn resume_session(
             let run_id_clone = run_id.clone();
             let execution_mode = run.execution_mode.clone();
             tauri::async_runtime::spawn(async move {
+                let _owner = RecoveredRunOwner::new(
+                    claim,
+                    &app_clone,
+                    &worktree_id_clone,
+                    &session_id_clone,
+                );
                 let response = super::antigravity::tail_antigravity_output(
                     &app_clone,
                     &session_id_clone,
@@ -9581,7 +9740,7 @@ pub async fn resume_session(
                     &output_file,
                     pid,
                 );
-                super::registry::unregister_process(&session_id_clone);
+                super::registry::unregister_process(&session_id_clone, pid);
                 match response {
                     Ok(response) => {
                         let response = super::antigravity::finish_antigravity_response(
@@ -9658,6 +9817,12 @@ pub async fn resume_session(
             let execution_mode = run.execution_mode.clone();
 
             tauri::async_runtime::spawn(async move {
+                let _owner = RecoveredRunOwner::new(
+                    claim,
+                    &app_clone,
+                    &worktree_id_clone,
+                    &session_id_clone,
+                );
                 let emit_done = |app: &tauri::AppHandle, sid: &str, wid: &str| {
                     let _ = app.emit_all(
                         "chat:done",
@@ -9679,7 +9844,7 @@ pub async fn resume_session(
                     Ok(response) => response,
                     Err(error) => {
                         log::error!("Resume Kimi tail failed for run {run_id_clone}: {error}");
-                        super::registry::unregister_process(&session_id_clone);
+                        super::registry::unregister_process(&session_id_clone, pid);
                         if let Ok(mut writer) =
                             RunLogWriter::resume(&app_clone, &session_id_clone, &run_id_clone)
                         {
@@ -9689,7 +9854,7 @@ pub async fn resume_session(
                         return;
                     }
                 };
-                super::registry::unregister_process(&session_id_clone);
+                super::registry::unregister_process(&session_id_clone, pid);
                 let response = super::kimi::finish_kimi_response(
                     &app_clone,
                     &session_id_clone,
@@ -9758,6 +9923,12 @@ pub async fn resume_session(
             let run_id_clone = run_id.clone();
 
             tauri::async_runtime::spawn(async move {
+                let _owner = RecoveredRunOwner::new(
+                    claim,
+                    &app_clone,
+                    &worktree_id_clone,
+                    &session_id_clone,
+                );
                 let emit_done = |app: &tauri::AppHandle, sid: &str, wid: &str| {
                     let _ = app.emit_all(
                         "chat:done",
@@ -9775,7 +9946,7 @@ pub async fn resume_session(
                     Ok(response) => (response.session_id, response.usage, response.cancelled),
                     Err(e) => {
                         log::error!("Resume Grok tail failed for run: {run_id_clone}, error: {e}");
-                        super::registry::unregister_process(&session_id_clone);
+                        super::registry::unregister_process(&session_id_clone, pid);
                         if let Ok(mut writer) =
                             RunLogWriter::resume(&app_clone, &session_id_clone, &run_id_clone)
                         {
@@ -9793,7 +9964,7 @@ pub async fn resume_session(
                     }
                 };
 
-                super::registry::unregister_process(&session_id_clone);
+                super::registry::unregister_process(&session_id_clone, pid);
                 if cancelled {
                     emit_done(&app_clone, &session_id_clone, &worktree_id_clone);
                 }
@@ -9867,6 +10038,8 @@ pub async fn resume_session(
 
         // Spawn a task to tail the output file
         tauri::async_runtime::spawn(async move {
+            let _owner =
+                RecoveredRunOwner::new(claim, &app_clone, &worktree_id_clone, &session_id_clone);
             log::trace!("Starting tail task for run: {run_id_clone}, session: {session_id_clone}");
 
             // Helper: emit chat:done so frontend clears sending state
@@ -9904,7 +10077,7 @@ pub async fn resume_session(
                         log::error!(
                             "Resume Claude tail failed for run: {run_id_clone}, error: {e}"
                         );
-                        super::registry::unregister_process(&session_id_clone);
+                        super::registry::unregister_process(&session_id_clone, pid);
                         if let Ok(mut writer) =
                             RunLogWriter::resume(&app_clone, &session_id_clone, &run_id_clone)
                         {
@@ -9919,7 +10092,7 @@ pub async fn resume_session(
             };
 
             // Unregister from process registry now that tailing is complete
-            super::registry::unregister_process(&session_id_clone);
+            super::registry::unregister_process(&session_id_clone, pid);
 
             log::trace!(
                 "Resume completed for run: {run_id_clone}, resume_id: {:?}, cancelled: {cancelled}",
@@ -9956,6 +10129,9 @@ pub async fn resume_session(
                             log::error!("Failed to record run error: {e}");
                         }
                     }
+                    if !cancelled {
+                        wait_for_open_dialog(&app_clone, &session_id_clone, &run);
+                    }
                     if let Err(e) =
                         writer.complete(&assistant_message_id, resume_sid, usage.clone(), limit_hit)
                     {
@@ -9981,6 +10157,30 @@ pub async fn resume_session(
     })
 }
 
+/// A recovered Claude run ended on a question or plan: save that the session
+/// waits, before the run is finalized and the queue starts (as #111 for a normal
+/// turn). A queued message goes on past a plan, not past a question.
+fn wait_for_open_dialog(app: &AppHandle, session_id: &str, run: &super::types::RunEntry) {
+    let Some(kind) = run_log::open_dialog_of_run(app, session_id, run) else {
+        return;
+    };
+    let saved = super::storage::update_metadata_if_exists(app, session_id, |metadata| {
+        if queued_prompt_skips_plan_wait(
+            !metadata.queued_messages.is_empty(),
+            kind == "question",
+            kind == "plan",
+        ) {
+            return false;
+        }
+        metadata.waiting_for_input = true;
+        metadata.waiting_for_input_type = Some(kind.to_string());
+        true
+    });
+    if let Err(e) = saved {
+        log::error!("Failed to save the waiting state of session {session_id}: {e}");
+    }
+}
+
 /// Check for resumable sessions on startup and return their info.
 ///
 /// Called by frontend on app startup to check if there are any sessions
@@ -9995,7 +10195,12 @@ pub async fn check_resumable_sessions(
     // (in PROCESS_REGISTRY or CANCEL_FLAGS) to avoid corrupting their metadata.
     let recovered = super::run_log::recover_incomplete_runs(&app)?;
 
-    let mut resumable: Vec<_> = recovered.into_iter().filter(|r| r.resumable).collect();
+    let (mut resumable, ended): (Vec<_>, Vec<_>) = recovered.into_iter().partition(|r| r.resumable);
+    // A turn that ended while the app was closed: nothing else starts the
+    // messages that wait for its end (#197).
+    for run in ended {
+        drain_session_queue(&app, &run.worktree_id, &run.session_id);
+    }
 
     // Also report sessions that are actively managed (being tailed right now).
     // The web client needs these to mark sessions as "sending" and show streaming UI.
@@ -10565,6 +10770,8 @@ pub async fn enqueue_message(
 /// - `waiting_for_input`: a pending question or plan holds the queue until the
 ///   user answers or dismisses it. (A queued prompt may still skip a plan
 ///   wait: `send_chat_message` then does not set the flag at all.)
+/// - a run still works although it is not marked `Running`: after a restart it
+///   is `Resumable` until it is followed again (#197).
 /// - the last run is still `Running`: the frontend's queue processor reacts to
 ///   `chat:done`, which backends emit *before* `send_chat_message` has written
 ///   the waiting state. Until the run is finalized, a pending question is not
@@ -10576,7 +10783,8 @@ fn dequeue_front_unless_held(
     let turn_in_flight = metadata
         .runs
         .last()
-        .is_some_and(|run| run.status == RunStatus::Running);
+        .is_some_and(|run| run.status == RunStatus::Running)
+        || metadata.runs.iter().any(|run| run.still_works());
     if metadata.waiting_for_input || turn_in_flight || metadata.queued_messages.is_empty() {
         None
     } else {
@@ -12663,6 +12871,151 @@ mod tests {
 
         assert!(dequeue_front_unless_held(&mut metadata).is_none());
         assert_eq!(metadata.queued_messages.len(), 2);
+    }
+
+    /// A session as a restart leaves it: one saved run with `status` whose
+    /// process is a real child (killed at the end), and two queued messages.
+    #[cfg(unix)]
+    struct LeftoverRun {
+        app: AppHandle,
+        session_id: String,
+        child: std::process::Child,
+        _temp: tempfile::TempDir,
+    }
+
+    #[cfg(unix)]
+    impl LeftoverRun {
+        fn new(session_id: &str, status: &str) -> Self {
+            let temp = tempfile::tempdir().unwrap();
+            let app = crate::runtime::RuntimeContext::new(temp.path().into(), temp.path().into())
+                .unwrap();
+            let child = std::process::Command::new("sleep")
+                .arg("60")
+                .spawn()
+                .unwrap();
+            let mut metadata = metadata_with_queue(status);
+            metadata.id = session_id.to_string();
+            metadata.runs[0].set_process(child.id());
+            crate::chat::storage::save_metadata(&app, &metadata).unwrap();
+            Self {
+                app,
+                session_id: session_id.to_string(),
+                child,
+                _temp: temp,
+            }
+        }
+
+        fn metadata(&self) -> crate::chat::types::SessionMetadata {
+            load_metadata(&self.app, &self.session_id).unwrap().unwrap()
+        }
+
+        fn busy(&self) -> bool {
+            session_busy_for_new_message(&self.app, &self.session_id)
+        }
+
+        fn end_process(&mut self) {
+            self.child.kill().unwrap();
+            self.child.wait().unwrap();
+        }
+    }
+
+    #[cfg(unix)]
+    impl Drop for LeftoverRun {
+        fn drop(&mut self) {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
+
+    /// Issue #197: after a restart the registry is empty. The saved run says
+    /// whether the session is busy, before and after the recovery marked it.
+    #[cfg(unix)]
+    #[test]
+    fn a_saved_run_is_busy_only_while_its_own_process_lives() {
+        for status in ["running", "resumable"] {
+            let mut run = LeftoverRun::new(&format!("leftover-{status}"), status);
+            assert!(run.busy(), "{status}, live process");
+            let mut metadata = run.metadata();
+            assert!(dequeue_front_unless_held(&mut metadata).is_none());
+
+            run.end_process();
+            assert!(!run.busy(), "{status}, dead process");
+        }
+
+        // A finished run does not count, also when its process still winds down.
+        assert!(!LeftoverRun::new("leftover-completed", "completed").busy());
+    }
+
+    /// Issue #197: another process that got the pid of a dead run must not
+    /// block the session for ever.
+    #[cfg(unix)]
+    #[test]
+    fn a_reused_pid_does_not_keep_a_session_busy() {
+        let run = LeftoverRun::new("leftover-reused", "resumable");
+        with_existing_metadata_mut(&run.app, &run.session_id, |metadata| {
+            let start = &mut metadata.runs[0].pid_start;
+            *start = Some(start.expect("start time of a live process") - 1);
+        })
+        .unwrap();
+        assert!(!run.busy());
+
+        settle_dead_runs(&run.app, &run.session_id);
+        assert_eq!(run.metadata().runs[0].status, RunStatus::Crashed);
+    }
+
+    /// Issue #197: a refused send never holds the slot, so the recovery of the
+    /// run that caused the refusal always gets it.
+    #[test]
+    fn a_refused_send_does_not_take_the_slot() {
+        let session = "refused-send-session";
+        assert!(SendClaim::try_acquire_if(session, || {
+            assert!(
+                ACTIVE_SENDS.try_lock().is_err(),
+                "check runs under the lock"
+            );
+            false
+        })
+        .is_none());
+        assert!(!has_active_send(session));
+        assert!(SendClaim::try_acquire(session).is_some());
+    }
+
+    /// Issue #197: only the slot owner starts a run. While a recovered run is
+    /// followed, a second resume and a send are refused.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_leftover_run_is_followed_once() {
+        let mut run = LeftoverRun::new("leftover-followed", "running");
+        let (app, id) = (run.app.clone(), run.session_id.clone());
+        std::fs::write(
+            get_session_dir(&app, &id).unwrap().join("run-1.jsonl"),
+            "{\"_run_meta\":true}\n",
+        )
+        .unwrap();
+
+        assert!(follow_leftover_run(&app, "wt", &id).await);
+        assert!(super::super::registry::is_process_registered(
+            &id,
+            run.child.id()
+        ));
+        assert!(has_active_send(&id));
+        assert!(SendClaim::try_acquire(&id).is_none());
+        let again = resume_session(app.clone(), id.clone(), "wt".to_string())
+            .await
+            .unwrap();
+        assert!(!again.resumed);
+        assert_eq!(run.metadata().queued_messages.len(), 2);
+
+        // Let the tail task end before the data folder goes away.
+        super::super::registry::unregister_process(&id, run.child.id());
+        run.end_process();
+        for _ in 0..100 {
+            if !has_active_send(&id) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        assert!(!has_active_send(&id), "the slot is free after the run");
     }
 
     #[test]

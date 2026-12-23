@@ -4188,7 +4188,7 @@ pub fn execute_grok(options: GrokExecutionOptions<'_>) -> Result<GrokResponse, S
             Some(&format!("prompt-{run_id}")),
         );
         if let Err(e) = send_grok_acp_host_command(&socket_path, &prompt_line) {
-            super::registry::unregister_process(jean_session_id);
+            super::registry::unregister_process(jean_session_id, pid);
             let _ = crate::platform::kill_process_tree(pid);
             let _ = crate::platform::kill_process(pid);
             return Err(e);
@@ -4207,7 +4207,7 @@ pub fn execute_grok(options: GrokExecutionOptions<'_>) -> Result<GrokResponse, S
                 Ok(response) => response,
                 Err(e) => {
                     super::decrement_tailer_count();
-                    super::registry::unregister_process(jean_session_id);
+                    super::registry::unregister_process(jean_session_id, pid);
                     let _ = app.emit_all(
                         "chat:error",
                         &ErrorEvent {
@@ -4220,7 +4220,7 @@ pub fn execute_grok(options: GrokExecutionOptions<'_>) -> Result<GrokResponse, S
                 }
             };
         super::decrement_tailer_count();
-        super::registry::unregister_process(jean_session_id);
+        super::registry::unregister_process(jean_session_id, pid);
 
         if response.session_id.is_empty() {
             response.session_id = existing_grok_session_id.unwrap_or_default().to_string();
@@ -4315,8 +4315,8 @@ pub fn execute_grok(options: GrokExecutionOptions<'_>) -> Result<GrokResponse, S
         ) {
             Ok(response) => response,
             Err(error) => {
-                let cancelled = !super::registry::is_process_running(jean_session_id);
-                super::registry::unregister_process(jean_session_id);
+                let cancelled = !super::registry::is_process_registered(jean_session_id, pid);
+                super::registry::unregister_process(jean_session_id, pid);
                 connection_guard.in_use = false;
                 if cancelled || connection_guard.child.try_wait().ok().flatten().is_some() {
                     kill_grok_acp_connection(&mut connection_guard);
@@ -4350,8 +4350,8 @@ pub fn execute_grok(options: GrokExecutionOptions<'_>) -> Result<GrokResponse, S
             }
         };
 
-        let cancelled = !super::registry::is_process_running(jean_session_id);
-        super::registry::unregister_process(jean_session_id);
+        let cancelled = !super::registry::is_process_registered(jean_session_id, pid);
+        super::registry::unregister_process(jean_session_id, pid);
         response.cancelled = cancelled;
         let exited = connection_guard.child.try_wait().ok().flatten().is_some();
         let stderr = connection_guard
@@ -5290,6 +5290,7 @@ Ship the feature end-to-end with tests and clear handoff notes for YOLO.
             recovered: false,
             claude_session_id: None,
             pid: None,
+            pid_start: None,
             usage: None,
             codex_thread_id: None,
             codex_turn_id: None,
@@ -6124,6 +6125,7 @@ Ship the feature end-to-end with tests and clear handoff notes for YOLO.
             recovered: false,
             claude_session_id: None,
             pid: Some(42),
+            pid_start: None,
             usage: None,
             codex_thread_id: None,
             codex_turn_id: None,
@@ -6205,6 +6207,7 @@ Ship the feature end-to-end with tests and clear handoff notes for YOLO.
             recovered: false,
             claude_session_id: None,
             pid: Some(42),
+            pid_start: None,
             usage: None,
             codex_thread_id: None,
             codex_turn_id: None,

@@ -555,6 +555,7 @@ mod tests {
             recovered: false,
             claude_session_id: None,
             pid: Some(42),
+            pid_start: None,
             usage: None,
             codex_thread_id: None,
             codex_turn_id: None,

@@ -47,6 +47,8 @@ export function useQueueProcessor(): void {
   // PERFORMANCE: Derived boolean selector — only re-renders when the answer changes,
   // not on every mutation to any key in the underlying records.
   const hasProcessableQueue = useChatStore(state => {
+    // After a start, wait until the sessions that still run are known (#197).
+    if (!state.runRecoveryDone) return false
     for (const [sessionId, queue] of Object.entries(state.messageQueues)) {
       if (
         queue &&

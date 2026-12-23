@@ -7,6 +7,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Fixed
+
+- **One run per session after a restart.** A message that waited in the queue,
+  or came in right after a restart, could start a second agent for a session
+  whose turn still ran, or could get lost. It now waits until that turn ends and
+  then runs once, also on a server with no open client. The end of one run no
+  longer marks another run of the session as cancelled, and a turn that survived
+  the restart can be cancelled at once. (#197)
+
 ## [1.8.0] - 2026-12-23
 
 Built on Jean 0.1.73.

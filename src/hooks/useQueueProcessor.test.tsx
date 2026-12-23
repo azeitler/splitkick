@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useChatStore } from '@/store/chat-store'
 import { useQueueProcessor } from './useQueueProcessor'
@@ -59,6 +59,7 @@ describe('useQueueProcessor', () => {
     env.hasBackend = true
     env.wsConnected = true
     useChatStore.setState({
+      runRecoveryDone: true,
       messageQueues: {},
       sendingSessionIds: {},
       waitingForInputSessionIds: {},
@@ -100,6 +101,33 @@ describe('useQueueProcessor', () => {
         'session-1'
       )
     })
+  })
+
+  // Issue #197: after a restart nothing is marked as sending until the runs
+  // that are still alive are found.
+  it('waits for the recovery of running sessions after a start', async () => {
+    useChatStore.setState({
+      runRecoveryDone: false,
+      messageQueues: { busy: [queuedMessage], idle: [queuedMessage] },
+      sessionWorktreeMap: { busy: 'worktree-1', idle: 'worktree-1' },
+      worktreePaths: { 'worktree-1': '/tmp/worktree' },
+    })
+
+    renderHook(() => useQueueProcessor())
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(persistDequeue).not.toHaveBeenCalled()
+
+    act(() => {
+      useChatStore.getState().addSendingSession('busy')
+      useChatStore.getState().setRunRecoveryDone()
+    })
+
+    await waitFor(() => expect(persistDequeue).toHaveBeenCalledTimes(1))
+    expect(persistDequeue).toHaveBeenCalledWith(
+      'worktree-1',
+      '/tmp/worktree',
+      'idle'
+    )
   })
 
   // Issue #111: the backend returns null when it holds the queue (a question

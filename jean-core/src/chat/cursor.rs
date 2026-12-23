@@ -1154,8 +1154,8 @@ pub fn execute_cursor(
     let output = child
         .wait_with_output()
         .map_err(|e| format!("Failed to wait for Cursor CLI: {e}"))?;
-    let cancelled = !super::registry::is_process_running(session_id);
-    super::registry::unregister_process(session_id);
+    let cancelled = !super::registry::is_process_registered(session_id, pid);
+    super::registry::unregister_process(session_id, pid);
     let stderr = stderr_handle
         .and_then(|handle| handle.join().ok())
         .unwrap_or_else(|| String::from_utf8_lossy(&output.stderr).to_string());

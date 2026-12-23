@@ -220,6 +220,10 @@ interface ChatUIState {
   // Message queues per session (FIFO - messages waiting to be sent)
   messageQueues: Record<string, QueuedMessage[]>
 
+  // The runs that outlived the last app process are marked as sending. Until
+  // then the queue processor cannot tell a busy session from an idle one (#197).
+  runRecoveryDone: boolean
+
   // Execution mode the currently-executing prompt was sent with (per session)
   executingModes: Record<string, ExecutionMode>
 
@@ -592,6 +596,7 @@ interface ChatUIState {
   clearStreamingPlanApproval: (sessionId: string) => void
 
   // Actions - Message queue (session-based)
+  setRunRecoveryDone: () => void
   enqueueMessage: (sessionId: string, message: QueuedMessage) => void
   dequeueMessage: (sessionId: string) => QueuedMessage | undefined
   removeQueuedMessage: (sessionId: string, messageId: string) => void
@@ -783,6 +788,7 @@ export const useChatStore = create<ChatUIState>()(
       fixedFindings: {},
       streamingPlanApprovals: {},
       messageQueues: {},
+      runRecoveryDone: false,
       executingModes: {},
       approvedTools: {},
       pendingPermissionDenials: {},
@@ -2933,6 +2939,13 @@ export const useChatStore = create<ChatUIState>()(
           },
           undefined,
           'clearStreamingPlanApproval'
+        ),
+
+      setRunRecoveryDone: () =>
+        set(
+          state => (state.runRecoveryDone ? state : { runRecoveryDone: true }),
+          undefined,
+          'setRunRecoveryDone'
         ),
 
       // Message queue (session-based)

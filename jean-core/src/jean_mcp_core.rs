@@ -1400,7 +1400,7 @@ async fn run_tool(
             let execution_mode = optional_str(&args, "executionMode");
             // A busy session rejects a direct send, so the message goes into
             // its queue and runs as its next turn (#156).
-            if crate::chat::session_busy_for_new_message(&session_id) {
+            if crate::chat::session_busy_for_new_message(app, &session_id) {
                 let position = queue_chat_message(
                     app,
                     &session_id,
@@ -9150,7 +9150,7 @@ mod tests {
 
         // The run ends. The drain takes the queued messages. The worktree
         // is made unreadable so each send stops before a CLI is started.
-        crate::chat::registry::unregister_process(sid);
+        crate::chat::registry::unregister_process(sid, 999_999);
         let wt = temp.path().join("tool-wt");
         std::fs::set_permissions(&wt, std::fs::Permissions::from_mode(0o000)).unwrap();
         drain();

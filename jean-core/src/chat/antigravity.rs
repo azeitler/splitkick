@@ -485,7 +485,7 @@ pub fn execute_antigravity(
             options.output_file,
             pid,
         );
-        super::registry::unregister_process(options.jean_session_id);
+        super::registry::unregister_process(options.jean_session_id, pid);
         response.map(|response| {
             finish_antigravity_response(
                 options.app,
@@ -555,7 +555,7 @@ pub fn execute_antigravity(
         let status = child
             .wait()
             .map_err(|error| format!("Failed to wait for Antigravity CLI: {error}"))?;
-        super::registry::unregister_process(options.jean_session_id);
+        super::registry::unregister_process(options.jean_session_id, pid);
         if !status.success() {
             return Err("Antigravity CLI exited before it completed. Open Settings → Antigravity CLI to check authentication and permissions.".to_string());
         }

@@ -261,7 +261,7 @@ impl RunLogWriter {
             self.order,
             |metadata| {
                 if let Some(run) = metadata.find_run_mut(&run_id) {
-                    run.pid = Some(pid);
+                    run.set_process(pid);
                 }
                 Ok(())
             },
@@ -488,7 +488,8 @@ pub fn start_run(
         cancelled: false,
         recovered: false,
         claude_session_id: None,
-        pid: None,   // Set later via set_pid() after spawning detached process
+        pid: None, // Set later via set_pid() after spawning detached process
+        pid_start: None,
         usage: None, // Set on completion via complete()
         codex_thread_id: None,
         codex_turn_id: None,
@@ -2048,6 +2049,7 @@ mod tests {
             recovered: false,
             claude_session_id: None,
             pid: None,
+            pid_start: None,
             usage: None,
             codex_thread_id: None,
             codex_turn_id: None,
@@ -2576,6 +2578,7 @@ Move services between instances without downtime.
             recovered: false,
             claude_session_id: None,
             pid: None,
+            pid_start: None,
             usage: None,
             codex_thread_id: None,
             codex_turn_id: None,
@@ -2926,8 +2929,6 @@ pub fn take_closed_runs() -> Vec<ClosedRun> {
 /// Check for and recover incomplete runs across all sessions
 /// Called on app startup to handle crashed runs from previous session
 pub fn recover_incomplete_runs(app: &tauri::AppHandle) -> Result<Vec<RecoveredRun>, String> {
-    use super::detached::is_process_alive;
-
     let session_ids = list_all_session_ids(app)?;
     let mut recovered = Vec::new();
     let first_recovery = !FIRST_RECOVERY_DONE.swap(true, std::sync::atomic::Ordering::SeqCst);
@@ -2947,158 +2948,7 @@ pub fn recover_incomplete_runs(app: &tauri::AppHandle) -> Result<Vec<RecoveredRu
         if actively_managed.contains(&session_id) || super::commands::has_active_send(&session_id) {
             continue;
         }
-        // Under the metadata lock: the JSONL reads below can take a while, and a
-        // write in that window (a permission change, #101) must not be lost.
-        update_metadata_if_exists(app, &session_id, |metadata| {
-            let metadata_backend = metadata.backend.clone();
-
-            let mut modified = false;
-
-            for run in &mut metadata.runs {
-                // Handle both Running (normal crash recovery) and Resumable (stale from
-                // a previous recovery that never completed — e.g. app crashed twice)
-                if run.status == RunStatus::Running || run.status == RunStatus::Resumable {
-                    let process_alive = run.pid.map(is_process_alive).unwrap_or(false);
-
-                    if process_alive {
-                        run.status = RunStatus::Resumable;
-                        modified = true;
-                        closed_runs.push(ClosedRun {
-                            session_id: session_id.clone(),
-                            session_name: metadata.name.clone(),
-                            worktree_id: metadata.worktree_id.clone(),
-                            finished: false,
-                        });
-
-                        recovered.push(RecoveredRun {
-                            session_id: session_id.clone(),
-                            worktree_id: metadata.worktree_id.clone(),
-                            run_id: run.run_id.clone(),
-                            user_message: run.user_message.clone(),
-                            resumable: true,
-                            execution_mode: run.execution_mode.clone(),
-                            started_at: run.started_at,
-                        });
-
-                        log::trace!(
-                            "Found resumable run: {} in session {} (PID: {:?})",
-                            run.run_id,
-                            session_id,
-                            run.pid
-                        );
-                    } else {
-                        // Process is dead - check if it completed successfully
-                        let completed = jsonl_has_result_line(app, &session_id, &run.run_id);
-                        let is_claude =
-                            run.backend.as_ref().unwrap_or(&metadata_backend) == &Backend::Claude;
-                        // A Claude run that ended at an open question or plan
-                        // (app quit or crash while it waited) is paused, not
-                        // crashed: it waits for the answer, which resumes it (#155).
-                        let paused_on = if is_claude {
-                            jsonl_open_dialog_kind(app, &session_id, &run.run_id).filter(|kind| {
-                                *kind == "question" || run.execution_mode.as_deref() != Some("yolo")
-                            })
-                        } else {
-                            None
-                        };
-                        if let Some(kind) = paused_on {
-                            metadata.waiting_for_input = true;
-                            metadata.waiting_for_input_type = Some(kind.to_string());
-                        }
-
-                        if completed || paused_on.is_some() {
-                            run.status = RunStatus::Completed;
-                            closed_runs.push(ClosedRun {
-                                session_id: session_id.clone(),
-                                session_name: metadata.name.clone(),
-                                worktree_id: metadata.worktree_id.clone(),
-                                finished: true,
-                            });
-                            if run.backend.as_ref().unwrap_or(&metadata_backend) == &Backend::Claude
-                            {
-                                (run.limit_hit, run.run_error) =
-                                    jsonl_claude_outcome(app, &session_id, &run.run_id);
-                            }
-                            metadata.is_reviewing = false;
-                            if metadata.status_override.as_deref() == Some("review") {
-                                metadata.status_override = None;
-                            }
-
-                            // Recover the provider-owned session id from JSONL so a
-                            // turn that completed while Jean was closed keeps its context.
-                            if let Some(sid) =
-                                extract_session_id_from_jsonl(app, &session_id, &run.run_id)
-                            {
-                                if run.backend.as_ref().unwrap_or(&metadata_backend)
-                                    == &Backend::Kimi
-                                {
-                                    run.kimi_session_id = Some(sid.clone());
-                                    metadata.kimi_session_id = Some(sid);
-                                } else if run.claude_session_id.is_none() {
-                                    run.claude_session_id = Some(sid.clone());
-                                    metadata.claude_session_id = Some(sid);
-                                }
-                            }
-                        } else if run.codex_thread_id.is_some() {
-                            // Codex sessions can be resumed via thread/resume even after
-                            // Jean crashes — threads are persisted to disk by app-server.
-                            // Mark as Resumable so resume_session can recover them.
-                            run.status = RunStatus::Resumable;
-
-                            recovered.push(RecoveredRun {
-                                session_id: session_id.clone(),
-                                worktree_id: metadata.worktree_id.clone(),
-                                run_id: run.run_id.clone(),
-                                user_message: run.user_message.clone(),
-                                resumable: true,
-                                execution_mode: run.execution_mode.clone(),
-                                started_at: run.started_at,
-                            });
-
-                            log::trace!(
-                                "Found resumable Codex run: {} in session {} (thread_id: {:?})",
-                                run.run_id,
-                                session_id,
-                                run.codex_thread_id
-                            );
-
-                            modified = true;
-                            continue;
-                        } else {
-                            run.status = RunStatus::Crashed;
-                        }
-                        if run.ended_at.is_none() {
-                            run.ended_at = Some(now_timestamp());
-                        }
-                        run.recovered = true;
-                        if run.assistant_message_id.is_none() {
-                            run.assistant_message_id = Some(Uuid::new_v4().to_string());
-                        }
-                        modified = true;
-
-                        recovered.push(RecoveredRun {
-                            session_id: session_id.clone(),
-                            worktree_id: metadata.worktree_id.clone(),
-                            run_id: run.run_id.clone(),
-                            user_message: run.user_message.clone(),
-                            resumable: false,
-                            execution_mode: run.execution_mode.clone(),
-                            started_at: run.started_at,
-                        });
-
-                        log::trace!(
-                            "Recovered {} run: {} in session {} (user message: {})",
-                            if completed { "completed" } else { "crashed" },
-                            run.run_id,
-                            session_id,
-                            run.user_message.chars().take(50).collect::<String>()
-                        );
-                    }
-                }
-            }
-
-            modified
-        })?;
+        recover_session_runs(app, &session_id, &mut recovered, &mut closed_runs)?;
     }
 
     if first_recovery {
@@ -3112,6 +2962,176 @@ pub fn recover_incomplete_runs(app: &tauri::AppHandle) -> Result<Vec<RecoveredRu
     }
 
     Ok(recovered)
+}
+
+/// Bring the saved runs of one session in line with their processes: a live one
+/// becomes `Resumable`, a dead one gets its final state. Only for a session that
+/// nothing in this process follows.
+pub(crate) fn recover_session_runs(
+    app: &tauri::AppHandle,
+    session_id: &str,
+    recovered: &mut Vec<RecoveredRun>,
+    closed_runs: &mut Vec<ClosedRun>,
+) -> Result<(), String> {
+    // Under the metadata lock: the JSONL reads below can take a while, and a
+    // write in that window (a permission change, #101) must not be lost.
+    update_metadata_if_exists(app, session_id, |metadata| {
+        let metadata_backend = metadata.backend.clone();
+
+        let mut modified = false;
+
+        for run in &mut metadata.runs {
+            // Handle both Running (normal crash recovery) and Resumable (stale from
+            // a previous recovery that never completed — e.g. app crashed twice)
+            if run.status == RunStatus::Running || run.status == RunStatus::Resumable {
+                let process_alive = run.process_alive();
+
+                if process_alive {
+                    run.status = RunStatus::Resumable;
+                    modified = true;
+                    closed_runs.push(ClosedRun {
+                        session_id: session_id.to_string(),
+                        session_name: metadata.name.clone(),
+                        worktree_id: metadata.worktree_id.clone(),
+                        finished: false,
+                    });
+
+                    recovered.push(RecoveredRun {
+                        session_id: session_id.to_string(),
+                        worktree_id: metadata.worktree_id.clone(),
+                        run_id: run.run_id.clone(),
+                        user_message: run.user_message.clone(),
+                        resumable: true,
+                        execution_mode: run.execution_mode.clone(),
+                        started_at: run.started_at,
+                    });
+
+                    log::trace!(
+                        "Found resumable run: {} in session {} (PID: {:?})",
+                        run.run_id,
+                        session_id,
+                        run.pid
+                    );
+                } else {
+                    // Process is dead - check if it completed successfully
+                    let completed = jsonl_has_result_line(app, session_id, &run.run_id);
+                    let is_claude =
+                        run.backend.as_ref().unwrap_or(&metadata_backend) == &Backend::Claude;
+                    // A Claude run that ended at an open question or plan
+                    // (app quit or crash while it waited) is paused, not
+                    // crashed: it waits for the answer, which resumes it (#155).
+                    let paused_on = if is_claude {
+                        open_dialog_of_run(app, session_id, run)
+                    } else {
+                        None
+                    };
+                    if let Some(kind) = paused_on {
+                        metadata.waiting_for_input = true;
+                        metadata.waiting_for_input_type = Some(kind.to_string());
+                    }
+
+                    if completed || paused_on.is_some() {
+                        run.status = RunStatus::Completed;
+                        closed_runs.push(ClosedRun {
+                            session_id: session_id.to_string(),
+                            session_name: metadata.name.clone(),
+                            worktree_id: metadata.worktree_id.clone(),
+                            finished: true,
+                        });
+                        if run.backend.as_ref().unwrap_or(&metadata_backend) == &Backend::Claude {
+                            (run.limit_hit, run.run_error) =
+                                jsonl_claude_outcome(app, session_id, &run.run_id);
+                        }
+                        metadata.is_reviewing = false;
+                        if metadata.status_override.as_deref() == Some("review") {
+                            metadata.status_override = None;
+                        }
+
+                        // Recover the provider-owned session id from JSONL so a
+                        // turn that completed while Jean was closed keeps its context.
+                        if let Some(sid) =
+                            extract_session_id_from_jsonl(app, session_id, &run.run_id)
+                        {
+                            if run.backend.as_ref().unwrap_or(&metadata_backend) == &Backend::Kimi {
+                                run.kimi_session_id = Some(sid.clone());
+                                metadata.kimi_session_id = Some(sid);
+                            } else if run.claude_session_id.is_none() {
+                                run.claude_session_id = Some(sid.clone());
+                                metadata.claude_session_id = Some(sid);
+                            }
+                        }
+                    } else if run.codex_thread_id.is_some() {
+                        // Codex sessions can be resumed via thread/resume even after
+                        // Jean crashes — threads are persisted to disk by app-server.
+                        // Mark as Resumable so resume_session can recover them.
+                        run.status = RunStatus::Resumable;
+
+                        recovered.push(RecoveredRun {
+                            session_id: session_id.to_string(),
+                            worktree_id: metadata.worktree_id.clone(),
+                            run_id: run.run_id.clone(),
+                            user_message: run.user_message.clone(),
+                            resumable: true,
+                            execution_mode: run.execution_mode.clone(),
+                            started_at: run.started_at,
+                        });
+
+                        log::trace!(
+                            "Found resumable Codex run: {} in session {} (thread_id: {:?})",
+                            run.run_id,
+                            session_id,
+                            run.codex_thread_id
+                        );
+
+                        modified = true;
+                        continue;
+                    } else {
+                        run.status = RunStatus::Crashed;
+                    }
+                    if run.ended_at.is_none() {
+                        run.ended_at = Some(now_timestamp());
+                    }
+                    run.recovered = true;
+                    if run.assistant_message_id.is_none() {
+                        run.assistant_message_id = Some(Uuid::new_v4().to_string());
+                    }
+                    modified = true;
+
+                    recovered.push(RecoveredRun {
+                        session_id: session_id.to_string(),
+                        worktree_id: metadata.worktree_id.clone(),
+                        run_id: run.run_id.clone(),
+                        user_message: run.user_message.clone(),
+                        resumable: false,
+                        execution_mode: run.execution_mode.clone(),
+                        started_at: run.started_at,
+                    });
+
+                    log::trace!(
+                        "Recovered {} run: {} in session {} (user message: {})",
+                        if completed { "completed" } else { "crashed" },
+                        run.run_id,
+                        session_id,
+                        run.user_message.chars().take(50).collect::<String>()
+                    );
+                }
+            }
+        }
+
+        modified
+    })?;
+    Ok(())
+}
+
+/// The question or plan (`question` / `plan`) a Claude run ended on and that
+/// the session must wait for. A plan in yolo mode is approved already.
+pub(crate) fn open_dialog_of_run(
+    app: &tauri::AppHandle,
+    session_id: &str,
+    run: &RunEntry,
+) -> Option<&'static str> {
+    jsonl_open_dialog_kind(app, session_id, &run.run_id)
+        .filter(|kind| *kind == "question" || run.execution_mode.as_deref() != Some("yolo"))
 }
 
 /// Read Claude's usage-limit stop and API error from the end of a run's

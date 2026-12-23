@@ -2,21 +2,7 @@ import { expect, test } from '@playwright/test'
 import { api, createSession } from '../../local/helpers'
 import { startInstance } from '../../local/launcher'
 import { goToSession, openApp, uniqueName } from '../../local/tests/ui'
-import { readServerEnv, writeServerEnv } from '../env'
-
-/** Stop the process and wait until it is gone. */
-async function stopAndWait(pid: number): Promise<void> {
-  process.kill(pid, 'SIGTERM')
-  for (let i = 0; i < 100; i++) {
-    try {
-      process.kill(pid, 0)
-    } catch {
-      return
-    }
-    await new Promise(done => setTimeout(done, 100))
-  }
-  throw new Error(`server ${pid} did not stop in 10 s`)
-}
+import { readServerEnv, stopAndWait, writeServerEnv } from '../env'
 
 // A server restart (update, reboot) keeps projects, worktrees and sessions.
 test('projects and sessions survive a server restart', async ({ page }) => {

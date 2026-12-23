@@ -1839,12 +1839,12 @@ pub fn execute_claude_detached(
     ) {
         Ok(resp) => {
             super::decrement_tailer_count();
-            super::registry::unregister_process(session_id);
+            super::registry::unregister_process(session_id, pid);
             resp
         }
         Err(e) => {
             super::decrement_tailer_count();
-            super::registry::unregister_process(session_id);
+            super::registry::unregister_process(session_id, pid);
             return Err(e);
         }
     };
@@ -2898,7 +2898,7 @@ pub fn tail_claude_output(
         // Check if externally cancelled (process removed from registry by cancel_process)
         // This allows the tailer to exit quickly when user cancels, instead of waiting
         // for the dead_process_timeout
-        if !super::registry::is_process_running(session_id) {
+        if !super::registry::is_process_registered(session_id, pid) {
             log::trace!("Session {session_id} cancelled externally, stopping tail");
             user_cancelled = true;
             cancelled = true;
@@ -4165,6 +4165,7 @@ mod tests {
             recovered: false,
             claude_session_id: None,
             pid: None,
+            pid_start: None,
             usage: None,
             codex_thread_id: None,
             codex_turn_id: None,
