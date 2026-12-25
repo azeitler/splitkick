@@ -21,6 +21,11 @@ export interface SessionScrollSnapshot {
    * older messages mounted when they return.
    */
   visibleCount: number
+  /**
+   * Compact view: number of recent prompts rendered. Unset until the user
+   * reveals older prompts (see useVisiblePromptCount).
+   */
+  visiblePromptCount?: number
 }
 
 const DEFAULT_VISIBLE_COUNT = 40
@@ -43,8 +48,9 @@ export function saveSessionScrollState(
 ): void {
   if (!sessionId) return
   snapshots.set(sessionId, {
+    ...snapshots.get(sessionId),
+    ...snapshot,
     scrollTop: Math.max(0, snapshot.scrollTop),
-    isFollowingTail: snapshot.isFollowingTail,
     visibleCount: Math.max(DEFAULT_VISIBLE_COUNT, snapshot.visibleCount),
   })
 }
@@ -57,9 +63,10 @@ export function updateSessionScrollState(
   if (!sessionId) return
   const prev = snapshots.get(sessionId)
   snapshots.set(sessionId, {
+    ...prev,
+    ...partial,
     scrollTop: Math.max(0, partial.scrollTop ?? prev?.scrollTop ?? 0),
-    isFollowingTail:
-      partial.isFollowingTail ?? prev?.isFollowingTail ?? true,
+    isFollowingTail: partial.isFollowingTail ?? prev?.isFollowingTail ?? true,
     visibleCount: Math.max(
       DEFAULT_VISIBLE_COUNT,
       partial.visibleCount ?? prev?.visibleCount ?? DEFAULT_VISIBLE_COUNT

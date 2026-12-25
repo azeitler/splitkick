@@ -60,6 +60,11 @@ Built on Jean 0.1.73.
   for the minute only, Resume asks first when the time of a prompt has passed,
   and errors no longer show internal ids. (#123)
 
+- **Find in chat keeps its matches.** After you left a session and came back, the
+  compact chat view showed only the newest 10 prompts again. Find in chat then
+  counted too few matches and could mark another one. The chat now shows the same
+  prompts as before when you come back. (#200)
+
 ## [1.8.0] - 2026-12-23
 
 Built on Jean 0.1.73.

@@ -83,6 +83,11 @@ function viewport(page: Page): Locator {
     .first()
 }
 
+/** Messages in the chat DOM: what the bar can search. */
+async function renderedMessages(page: Page): Promise<number> {
+  return viewport(page).locator('[data-message-anchor-id]').count()
+}
+
 async function scrollTop(page: Page): Promise<number> {
   return viewport(page).evaluate(el => Math.round(el.scrollTop))
 }
@@ -202,6 +207,7 @@ test('find bar stays on its match while a turn streams and is kept per session',
   await expect(counter).toHaveText(new RegExp(`^${Number(cur) + 1}/`))
   await expect.poll(() => activeMatchVisible(mockPage)).toBe(true)
   const restoredText = await counter.textContent()
+  const messagesBefore = await renderedMessages(mockPage)
 
   // Session B never opened the bar.
   await mockPage.locator(`[data-session-id="${sessionB.id}"]`).first().click()
@@ -214,6 +220,11 @@ test('find bar stays on its match while a turn streams and is kept per session',
   await mockPage.locator(`[data-session-id="${sessionA.id}"]`).first().click()
   await expect(findBar(mockPage)).toBeVisible()
   await expect(input).toHaveValue('webhook')
+  // The bar shows its stored counter until it has searched the chat again, so
+  // the counter alone can pass too early. The older messages must be back.
+  await expect.poll(() => renderedMessages(mockPage)).toBe(messagesBefore)
+  // Longer than the bar's search delay (150 ms after a DOM change).
+  await mockPage.waitForTimeout(500)
   await expect(counter).toHaveText(restoredText ?? '')
   await expect.poll(() => activeMatchVisible(mockPage)).toBe(true)
 

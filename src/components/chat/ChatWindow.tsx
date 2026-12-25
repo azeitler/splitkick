@@ -157,9 +157,7 @@ import { StreamingMessage } from './StreamingMessage'
 import { CompactStreamingTicker } from './CompactStreamingTicker'
 import { CompactMessageList } from './CompactMessageList'
 import {
-  DEFAULT_VISIBLE_PROMPTS,
   getRecentPromptsWindow,
-  REVEAL_PROMPT_BATCH,
   remapIndexForWindow,
 } from './compact-history-window'
 import { CodexGoalBanner } from './CodexGoalBanner'
@@ -273,6 +271,7 @@ import { useTerminalStore } from '@/store/terminal-store'
 
 // Extracted hooks (useStreamingEvents is now in App.tsx for global persistence)
 import { useScrollManagement } from './hooks/useScrollManagement'
+import { useVisiblePromptCount } from './hooks/useVisiblePromptCount'
 import { useGitOperations } from './hooks/useGitOperations'
 import { useContextOperations } from './hooks/useContextOperations'
 import { useMessageHandlers } from './hooks/useMessageHandlers'
@@ -3166,17 +3165,12 @@ export function ChatWindow({
   }, [session, isSending, messages.length])
 
   // Compact view renders the most recent prompts only. Scrolling up (or the
-  // "Load old prompts" button) reveals another batch. The revealed count is
-  // scoped to the session, so it survives new prompts but resets on switch.
-  const compactScopeKey = deferredSessionId ?? 'no-session'
-  const [revealedCompactPrompts, setRevealedCompactPrompts] = useState<{
-    key: string
-    count: number
-  } | null>(null)
-  const visibleCompactPromptCount =
-    revealedCompactPrompts?.key === compactScopeKey
-      ? revealedCompactPrompts.count
-      : DEFAULT_VISIBLE_PROMPTS
+  // "Load old prompts" button) reveals another batch. The count is kept per
+  // session, also when this window unmounts.
+  const {
+    visiblePromptCount: visibleCompactPromptCount,
+    revealOlderPrompts: handleRevealOlderCompactPrompts,
+  } = useVisiblePromptCount(deferredSessionId)
   const { newMessagesFromId } = missing
   const compactHistoryWindow = useMemo(() => {
     // Missed prompts come on top of the window, so the ones above stay.
@@ -3198,12 +3192,6 @@ export function ChatWindow({
     lastPlanMessageIndex,
     compactHistoryWindow.startIndex
   )
-  const handleRevealOlderCompactPrompts = useCallback(() => {
-    setRevealedCompactPrompts({
-      key: compactScopeKey,
-      count: visibleCompactPromptCount + REVEAL_PROMPT_BATCH,
-    })
-  }, [compactScopeKey, visibleCompactPromptCount])
 
   // Virtualizer for message list - always use virtualization for consistent performance
   // Even small conversations benefit from virtualization when messages have heavy content
