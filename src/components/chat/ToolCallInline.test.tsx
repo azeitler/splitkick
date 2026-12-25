@@ -10,6 +10,8 @@ import {
   ToolCallInline,
 } from './ToolCallInline'
 import type { ComponentProps } from 'react'
+import { useChatStore, type ScheduledWakeupState } from '@/store/chat-store'
+import type { Schedule } from '@/types/chat'
 import type * as InlineFileDiffModule from './InlineFileDiff'
 import type * as SessionLinkInsertModule from './SessionLinkInsert'
 
@@ -21,6 +23,9 @@ type InlineFileDiffProps = ComponentProps<
 vi.mock('@/services/preferences', () => ({
   usePreferences: () => ({ data: undefined }),
 }))
+
+const schedules = vi.hoisted(() => ({ data: undefined as unknown }))
+vi.mock('@/services/schedules', () => ({ useSchedules: () => schedules }))
 
 vi.mock('./InlineFileDiff', async importOriginal => {
   const actual = (await importOriginal()) as typeof InlineFileDiffModule
@@ -1173,5 +1178,59 @@ describe('ToolCallInline session link (#62)', () => {
       />
     )
     expect(screen.queryByTestId('session-link')).toBeNull()
+  })
+})
+
+// #123: a pause, an edit, a skipped or a failed run send no event, so the card
+// reads the schedules list.
+describe('ScheduleWakeup card', () => {
+  const nowUnix = Math.floor(Date.now() / 1000)
+  const later = nowUnix + 2.5 * 3600
+  const inStore = (fire_at_unix: number) =>
+    useChatStore.setState({
+      scheduledWakeups: {
+        w1: { status: 'pending', fire_at_unix } as ScheduledWakeupState,
+      },
+    })
+  const card = (listed: Partial<Schedule>[] | undefined) => {
+    schedules.data = listed?.map(s => ({ tool_call_id: 'w1', ...s }))
+    const { container } = render(
+      <ToolCallInline
+        toolCall={{
+          id: 'w1',
+          name: 'ScheduleWakeup',
+          input: { delaySeconds: 7200, prompt: 'check' },
+        }}
+      />
+    )
+    return {
+      text: container.textContent,
+      spins: container.querySelector('.animate-spin') !== null,
+    }
+  }
+
+  it.each([
+    ['paused', { enabled: false }],
+    ['skipped', { enabled: false, last_outcome: 'skipped' as const }],
+    ['failed', { enabled: false, last_outcome: 'failed' as const }],
+  ])('says %s and does not spin', (text, listed) => {
+    inStore(later)
+    const { text: shown, spins } = card([{ fire_at_unix: later, ...listed }])
+    expect(shown).toContain(text)
+    expect(spins).toBe(false)
+  })
+
+  it('counts to the edited time', () => {
+    inStore(nowUnix - 60)
+    const { text, spins } = card([{ enabled: true, fire_at_unix: later }])
+    expect(text).toContain('fires in 2h')
+    expect(spins).toBe(true)
+  })
+
+  it('has fired when its time is over and it left the list', () => {
+    inStore(nowUnix - 60)
+    const { text, spins } = card([])
+    expect(text).toContain('fired')
+    expect(spins).toBe(false)
   })
 })

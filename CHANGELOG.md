@@ -40,6 +40,15 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   schedules are converted at the first start. When a server no longer exists,
   the run goes on without it and its prompt says so. (#122)
 
+- **An agent's schedule follows the mode of its session.** When you switch a
+  session to a lower mode, the schedules that its agent made no longer run in
+  the higher one. (#123)
+
+- **Clearer schedule states.** The card of a wakeup that is paused, skipped,
+  failed or moved to another time no longer spins for ever. "Every hour" asks
+  for the minute only, Resume asks first when the time of a prompt has passed,
+  and errors no longer show internal ids. (#123)
+
 ## [1.8.0] - 2026-12-23
 
 Built on Jean 0.1.73.

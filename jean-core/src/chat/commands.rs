@@ -3715,7 +3715,8 @@ pub async fn send_chat_message(
                 log::error!("Failed to emit chat:error event: {e}");
             }
 
-            return Err(error_msg);
+            // The ids are in the log; a schedule shows this text (#123).
+            return Err("The session no longer exists".to_string());
         }
     };
 

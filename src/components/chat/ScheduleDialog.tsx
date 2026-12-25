@@ -106,6 +106,7 @@ const PRESETS: { value: RepeatPreset; label: string }[] = [
 export function presetFromRecurrence(recurrence?: ScheduleRecurrence): {
   preset: RepeatPreset
   time: string
+  minute: string
   weekday: number
   cron: string
 } {
@@ -113,16 +114,24 @@ export function presetFromRecurrence(recurrence?: ScheduleRecurrence): {
   const [m, h, dom, mon, dow, ...rest] = cron.trim().split(/\s+/)
   const isNum = (v?: string) => v !== undefined && /^\d+$/.test(v)
   const pad = (v?: string) => (v ?? '0').padStart(2, '0')
-  const custom = { preset: 'custom' as const, time: '09:00', weekday: 1, cron }
+  const minute = isNum(m) ? String(Number(m)) : '0'
+  const custom = {
+    preset: 'custom' as const,
+    time: '09:00',
+    minute,
+    weekday: 1,
+    cron,
+  }
   if (rest.length > 0 || dom !== '*' || mon !== '*' || !isNum(m)) return custom
   if (h === '*' && dow === '*')
-    return { preset: 'hourly', time: `09:${pad(m)}`, weekday: 1, cron }
+    return { preset: 'hourly', time: '09:00', minute, weekday: 1, cron }
   if (!isNum(h)) return custom
   const time = `${pad(h)}:${pad(m)}`
-  if (dow === '*') return { preset: 'daily', time, weekday: 1, cron }
-  if (dow === '1-5') return { preset: 'weekdays', time, weekday: 1, cron }
+  if (dow === '*') return { preset: 'daily', time, minute, weekday: 1, cron }
+  if (dow === '1-5')
+    return { preset: 'weekdays', time, minute, weekday: 1, cron }
   if (isNum(dow) && Number(dow) <= 6)
-    return { preset: 'weekly', time, weekday: Number(dow), cron }
+    return { preset: 'weekly', time, minute, weekday: Number(dow), cron }
   return custom
 }
 
@@ -159,6 +168,8 @@ export function ScheduleDialog({
   const start = presetFromRecurrence(initial.recurrence)
   const [preset, setPreset] = useState<RepeatPreset>(start.preset)
   const [time, setTime] = useState(start.time)
+  // The hourly preset has a minute only.
+  const [minute, setMinute] = useState(start.minute)
   const [weekday, setWeekday] = useState(start.weekday)
   const [customCron, setCustomCron] = useState(start.cron)
   const [keep, setKeep] = useState(String(initial.keepRunSessions ?? 'all'))
@@ -182,6 +193,7 @@ export function ScheduleDialog({
     const next = presetFromRecurrence(initial.recurrence)
     setPreset(next.preset)
     setTime(next.time)
+    setMinute(next.minute)
     setWeekday(next.weekday)
     setCustomCron(next.cron)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -192,10 +204,21 @@ export function ScheduleDialog({
     const cron =
       preset === 'custom'
         ? customCron.trim()
-        : presetToCron(preset, time, weekday)
+        : preset === 'hourly'
+          ? presetToCron(preset, `00:${minute.padStart(2, '0')}`)
+          : presetToCron(preset, time, weekday)
     if (!cron) return null
     return { cron, tz: initial.recurrence?.tz ?? localTz }
-  }, [kind, preset, customCron, time, weekday, initial.recurrence, localTz])
+  }, [
+    kind,
+    preset,
+    customCron,
+    time,
+    minute,
+    weekday,
+    initial.recurrence,
+    localTz,
+  ])
 
   const fireAtUnix = kind === 'once' ? fromDateTimeLocal(at) : null
   const nowUnix = Math.floor(Date.now() / 1000)
@@ -319,7 +342,19 @@ export function ScheduleDialog({
                       ))}
                     </NativeSelect>
                   )}
-                  {preset !== 'custom' && (
+                  {preset === 'hourly' && (
+                    <Input
+                      aria-label="Minute"
+                      type="number"
+                      min={0}
+                      max={59}
+                      required
+                      className="w-20"
+                      value={minute}
+                      onChange={e => setMinute(e.target.value)}
+                    />
+                  )}
+                  {preset !== 'custom' && preset !== 'hourly' && (
                     <Input
                       aria-label="Time"
                       type="time"
@@ -341,7 +376,6 @@ export function ScheduleDialog({
                 {recurrence && (
                   <p className="text-xs text-muted-foreground">
                     Runs {describeRecurrence(recurrence, localTz)}
-                    {preset === 'hourly' ? ' (the hour is not used)' : ''}
                   </p>
                 )}
                 {preset === 'custom' && cronStepHint(customCron) && (

@@ -206,6 +206,24 @@ describe('ScheduleDetailView', () => {
     expect(mocks.deleteSchedule).not.toHaveBeenCalled()
   })
 
+  it('asks before it resumes a one-off whose time has passed', async () => {
+    mocks.schedules = [
+      schedule({ enabled: false, fire_at_unix: nowSec - 7200 }),
+    ]
+    show()
+    const resume = screen.getByRole('button', { name: 'Resume' })
+    await userEvent.click(resume)
+    expect(await screen.findByText(/Its time was 2h ago \(/)).toBeVisible()
+    await cancelDialog()
+    expect(mocks.setScheduleEnabled).not.toHaveBeenCalled()
+
+    await userEvent.click(resume)
+    await confirmDialog()
+    await waitFor(() =>
+      expect(mocks.setScheduleEnabled).toHaveBeenCalledWith('sch-1', true)
+    )
+  })
+
   it('edits a schedule through the dialog', async () => {
     mocks.schedules = [schedule({ id: 'e1' })]
     show('e1')

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { usePreferences } from '@/services/preferences'
 import { PRODUCT_NAME } from '@/lib/build-info'
-import { useChatStore } from '@/store/chat-store'
+import { useChatStore, type ScheduledWakeupStatus } from '@/store/chat-store'
+import { useSchedules } from '@/services/schedules'
 import { useVisibilityAwareTicker } from '@/hooks/useVisibilityAwareTicker'
 import {
   FileText,
@@ -20,6 +21,7 @@ import {
   Users,
   Send,
   Clock,
+  Pause,
   XCircle,
   ListTodo,
   CheckCircle2,
@@ -1272,39 +1274,61 @@ interface ScheduleWakeupIndicatorProps {
   fallbackDelaySeconds?: number
 }
 
-/** Collapsed-row icon that reflects ScheduleWakeup status (pending/fired/cancelled).
- *
- * The wakeup scheduler in Rust emits `chat:wakeup_scheduled` → pending, and
- * clears the entry from memory (not from chat history) when it fires or is
- * cancelled. On app reload the `list_pending_wakeups` hydration pass seeds
- * the store with every still-pending entry; anything *not* in the store by
- * that point is assumed to have already fired in a prior session, so we
- * render it as completed rather than spinning forever.
+type WakeupStatus = ScheduledWakeupStatus | 'paused' | 'skipped' | 'failed'
+
+/**
+ * State of a ScheduleWakeup call. The schedules list says it while the
+ * schedule exists: a pause, an edit, a skipped or a failed run change only the
+ * list (#123). The store knows how it ended after that (`chat:wakeup_*`). A
+ * call that neither knows fired in an earlier app session.
  */
-function ScheduleWakeupIcon({ toolCallId }: ScheduleWakeupIndicatorProps) {
+function useWakeupState(toolCallId: string): {
+  status: WakeupStatus
+  remaining: number | null
+} {
+  const { data: schedules } = useSchedules()
   const entry = useChatStore(state => state.scheduledWakeups[toolCallId])
+  const schedule = schedules?.find(s => s.tool_call_id === toolCallId)
+  const remaining = useWakeupRemaining(
+    schedule?.fire_at_unix ?? entry?.fire_at_unix
+  )
+  if (schedule) {
+    if (schedule.enabled !== false) return { status: 'pending', remaining }
+    const outcome = schedule.last_outcome
+    return {
+      status:
+        outcome === 'failed' || outcome === 'skipped' ? outcome : 'paused',
+      remaining,
+    }
+  }
   const status = entry?.status ?? 'fired'
+  // Its time is over and it is gone from the list: the event did not arrive.
+  const missedEvent = status === 'pending' && !!schedules && remaining === 0
+  return { status: missedEvent ? 'fired' : status, remaining }
+}
+
+/** Collapsed-row icon for the state of a ScheduleWakeup. */
+function ScheduleWakeupIcon({ toolCallId }: ScheduleWakeupIndicatorProps) {
+  const { status } = useWakeupState(toolCallId)
   if (status === 'pending') {
     return <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
   }
-  if (status === 'cancelled') {
-    return <XCircle className="h-4 w-4 shrink-0" />
+  if (status === 'fired') {
+    return <CheckCircle2 className="h-4 w-4 shrink-0" />
   }
-  return <CheckCircle2 className="h-4 w-4 shrink-0" />
+  if (status === 'paused') {
+    return <Pause className="h-4 w-4 shrink-0" />
+  }
+  return <XCircle className="h-4 w-4 shrink-0" />
 }
 
 /** Collapsed-row detail text that live-ticks until fire_at_unix. */
 function ScheduleWakeupCountdown({ toolCallId }: ScheduleWakeupIndicatorProps) {
-  const entry = useChatStore(state => state.scheduledWakeups[toolCallId])
-  const remaining = useWakeupRemaining(entry?.fire_at_unix)
-  const status = entry?.status ?? 'fired'
-  if (status === 'cancelled') return <span>cancelled</span>
-  if (status === 'pending') {
-    if (remaining === null) return null
-    if (remaining <= 0) return <span>firing…</span>
-    return <span>fires in {formatWakeupDelay(remaining)}</span>
-  }
-  return <span>fired</span>
+  const { status, remaining } = useWakeupState(toolCallId)
+  if (status !== 'pending') return <span>{status}</span>
+  if (remaining === null) return null
+  if (remaining <= 0) return <span>firing…</span>
+  return <span>fires in {formatWakeupDelay(remaining)}</span>
 }
 
 function getToolDisplay(toolCall: ToolCall): ToolDisplay {

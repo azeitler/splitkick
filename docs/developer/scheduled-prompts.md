@@ -124,6 +124,18 @@ The phone layout has no Scheduled view, so Edit is on desktop and wide web only.
   than it has. MCP schedules never replace another schedule; only a new
   `ScheduleWakeup` replaces the session's previous `ScheduleWakeup` (last
   wins, keyed by `tool_call_id`, never for an empty session id) (#118).
+- At each fire, `cap_to_session_mode()` caps an agent schedule again: at the
+  mode its target session has now, or the `default_execution_mode` preference
+  when the session saved none (#123). A `new_session` run has no target session
+  and keeps the mode from its creation.
+
+## In the chat
+
+- The `ScheduleWakeup` tool card (`useWakeupState` in `ToolCallInline.tsx`)
+  reads its state from the schedules list by `tool_call_id`: pending, paused,
+  skipped or failed. Only when the schedule left the list does it use the
+  `chat:wakeup_*` events (fired, cancelled). A pause or an edit sends no such
+  event (#123).
 
 ## Notifications
 

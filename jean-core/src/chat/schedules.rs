@@ -308,6 +308,7 @@ impl Schedule {
         self.history.drain(..excess);
     }
 
+    /// The shape the frontend already renders for a pending wakeup.
     pub fn to_wakeup(&self) -> ScheduledWakeup {
         ScheduledWakeup {
             fire_at_unix: self.fire_at_unix,
@@ -675,6 +676,9 @@ pub struct ScheduleEdit {
     pub settings: Option<serde_json::Map<String, Value>>,
 }
 
+/// An action on a schedule that is not in the list any more.
+const GONE: &str = "The schedule no longer exists";
+
 /// The template fields Edit can change (#121).
 const SETTING_KEYS: [&str; 7] = [
     "backend",
@@ -711,7 +715,7 @@ pub fn edit(app: &AppHandle, schedule_id: &str, changes: ScheduleEdit) -> Result
     let now = now_unix();
     let edited = update(app, |list| {
         let Some(schedule) = list.iter_mut().find(|s| s.id == schedule_id) else {
-            return (false, Err(format!("Schedule not found: {schedule_id}")));
+            return (false, Err(GONE.to_string()));
         };
         let recurrence = schedule.recurrence.as_ref().and(changes.recurrence.clone());
         let fire_at = match first_fire_time(changes.fire_at_unix, recurrence.as_ref(), now) {
@@ -742,7 +746,7 @@ pub fn set_enabled(app: &AppHandle, schedule_id: &str, enabled: bool) -> Result<
     let now = now_unix();
     let schedule = update(app, |list| {
         let Some(schedule) = list.iter_mut().find(|s| s.id == schedule_id) else {
-            return (false, Err(format!("Schedule not found: {schedule_id}")));
+            return (false, Err(GONE.to_string()));
         };
         apply_enabled(schedule, enabled, now);
         (true, Ok(schedule.clone()))
@@ -776,7 +780,7 @@ pub async fn run_now(app: &AppHandle, schedule_id: &str) -> Result<String, Strin
         let changed = taken.as_ref().is_some_and(|s| s.recurrence.is_none());
         (changed, taken)
     })?
-    .ok_or_else(|| format!("Schedule not found: {schedule_id}"))?;
+    .ok_or_else(|| GONE.to_string())?;
     let result = fire(app, &schedule).await;
     let now = now_unix();
     update(app, |list| {
@@ -1092,18 +1096,19 @@ fn end_run(schedule: &mut Schedule, session_id: &str, end: RunEnd, error: Option
     }
 }
 
-/// The `desktop_notifications_enabled` preference (default on), read from
-/// the file like `skip_missed_runs`.
+/// One preference, read straight from the file. Not `load_preferences_sync`:
+/// that also probes installed CLIs (spawns processes), far too heavy for the
+/// scheduler tick.
+fn raw_preference(app: &AppHandle, key: &str) -> Option<Value> {
+    let contents = std::fs::read_to_string(crate::get_preferences_path(app).ok()?).ok()?;
+    let mut prefs = serde_json::from_str::<Value>(&contents).ok()?;
+    prefs.get_mut(key).map(Value::take)
+}
+
+/// The `desktop_notifications_enabled` preference (default on).
 fn desktop_notifications_enabled(app: &AppHandle) -> bool {
-    crate::get_preferences_path(app)
-        .and_then(|path| std::fs::read_to_string(path).map_err(|e| e.to_string()))
-        .ok()
-        .and_then(|contents| serde_json::from_str::<Value>(&contents).ok())
-        .and_then(|prefs| {
-            prefs
-                .get("desktop_notifications_enabled")
-                .and_then(Value::as_bool)
-        })
+    raw_preference(app, "desktop_notifications_enabled")
+        .and_then(|v| v.as_bool())
         .unwrap_or(true)
 }
 
@@ -1193,21 +1198,9 @@ fn is_missed(schedule: &Schedule, now: u64) -> bool {
     now.saturating_sub(schedule.fire_at_unix) > MISSED_AFTER_SECS
 }
 
-/// The `schedule_missed_runs` preference, read straight from the file.
-/// Not `load_preferences_sync`: that also probes installed CLIs (spawns
-/// processes), far too heavy for the scheduler tick.
+/// Whether the `schedule_missed_runs` preference says to skip missed runs.
 pub(crate) fn skip_missed_runs(app: &AppHandle) -> bool {
-    crate::get_preferences_path(app)
-        .and_then(|path| std::fs::read_to_string(path).map_err(|e| e.to_string()))
-        .ok()
-        .and_then(|contents| serde_json::from_str::<Value>(&contents).ok())
-        .and_then(|prefs| {
-            prefs
-                .get("schedule_missed_runs")
-                .and_then(Value::as_str)
-                .map(|v| v == "skip")
-        })
-        .unwrap_or(false)
+    raw_preference(app, "schedule_missed_runs").is_some_and(|v| v == "skip")
 }
 
 /// Take the due schedules out of `list`, with whether each should run.
@@ -1304,6 +1297,7 @@ async fn fire(app: &AppHandle, schedule: &Schedule) -> Result<Fired, String> {
     let worktree_path = resolve_worktree_path(app, &schedule.worktree_id)
         .filter(|path| !path.is_empty())
         .ok_or_else(|| "The worktree no longer exists".to_string())?;
+    ensure_not_archived(app, None, &schedule.worktree_id)?;
 
     let session_id = match schedule.target {
         ScheduleTarget::Session | ScheduleTarget::Agent => schedule.session_id.clone(),
@@ -1623,12 +1617,10 @@ fn enqueue(
         .ok()
         .filter(|s| !deleted_from_index(app, &s.worktree_id, session_id))
         .ok_or_else(|| "The session no longer exists".to_string())?;
-    super::ensure_session_can_run(
-        session_id,
-        session.archived_at,
-        &session.worktree_id,
-        super::worktree_archived_at(app, &session.worktree_id),
-    )?;
+    ensure_not_archived(app, session.archived_at, &session.worktree_id)?;
+    let default_mode = raw_preference(app, "default_execution_mode")
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_else(|| "plan".to_string());
     storage::with_metadata_mut(
         app,
         session_id,
@@ -1644,6 +1636,7 @@ fn enqueue(
                 m.schedule_name = Some(run_group_name(schedule));
             }
             let mut message = queued_message(m, schedule, now_unix());
+            cap_to_session_mode(&mut message, m, schedule, &default_mode);
             if !missing_servers.is_empty() {
                 message["message"] = Value::from(format!(
                     "{}\n\n{}",
@@ -1657,6 +1650,21 @@ fn enqueue(
     )
 }
 
+/// `ensure_session_can_run` in words for the Scheduled view, without ids.
+fn ensure_not_archived(
+    app: &AppHandle,
+    session_archived_at: Option<u64>,
+    worktree_id: &str,
+) -> Result<(), String> {
+    if session_archived_at.is_some() {
+        return Err("The session is archived. Unarchive it first.".to_string());
+    }
+    if super::worktree_archived_at(app, worktree_id).is_some() {
+        return Err("The worktree is archived. Unarchive it first.".to_string());
+    }
+    Ok(())
+}
+
 /// The run goes on without a server that is gone, and its prompt says so:
 /// the user sees it in the chat and the model knows why a tool is missing.
 fn missing_servers_note(names: &[String]) -> String {
@@ -1664,6 +1672,28 @@ fn missing_servers_note(names: &[String]) -> String {
         "(Note from the schedule: MCP server not found: {}. This run goes on without it.)",
         names.join(", ")
     )
+}
+
+/// An agent schedule never runs in a higher mode than the session it runs in
+/// has now (`default_mode` when the session saved none): the user may have
+/// switched it down since the schedule was made (#123). A `NewSession` run has
+/// no such session and keeps the mode that was capped when it was made.
+fn cap_to_session_mode(
+    message: &mut Value,
+    metadata: &SessionMetadata,
+    schedule: &Schedule,
+    default_mode: &str,
+) {
+    if schedule.origin != ScheduleOrigin::Agent || schedule.target == ScheduleTarget::NewSession {
+        return;
+    }
+    let current = metadata
+        .selected_execution_mode
+        .as_deref()
+        .unwrap_or(default_mode);
+    if let Some(mode) = message.get("executionMode").and_then(Value::as_str) {
+        message["executionMode"] = Value::from(capped_mode(Some(mode), Some(current)));
+    }
 }
 
 /// A repeating schedule's earlier prompt still waits in `queue`, so a new
@@ -2086,6 +2116,47 @@ mod tests {
         assert_eq!(edited, expected);
         // An edit without settings keeps them.
         assert_eq!(change(Value::Null), expected);
+    }
+
+    // #123: the user switched the session down after the schedule was made.
+    #[test]
+    fn an_agent_schedule_is_capped_at_the_mode_of_now() {
+        let (_temp, app) = app();
+        let set_mode = |mode: Option<&str>| {
+            storage::with_metadata_mut(&app, "cap-now", "w1", "S", 0, |m| {
+                m.selected_execution_mode = mode.map(str::to_string);
+                m.queued_messages.clear();
+                Ok(())
+            })
+            .unwrap();
+        };
+        let mut schedule = repeating("cap-now", 100);
+        schedule.origin = ScheduleOrigin::Agent;
+        schedule.template = Some(serde_json::json!({ "executionMode": "yolo" }));
+        let mode_of_run = |schedule: &Schedule| {
+            let queue = enqueue(&app, schedule, "cap-now", &[]).unwrap().unwrap();
+            queue[0]["executionMode"].as_str().unwrap().to_string()
+        };
+
+        for (now, expected) in [
+            (Some("yolo"), "yolo"),
+            (Some("build"), "build"),
+            (Some("plan"), "plan"),
+            // Never saved: the default mode, which the composer shows.
+            (None, "plan"),
+        ] {
+            set_mode(now);
+            assert_eq!(mode_of_run(&schedule), expected, "session mode {now:?}");
+        }
+
+        // The cap never raises a mode, and a user schedule keeps its own.
+        set_mode(Some("yolo"));
+        schedule.template = Some(serde_json::json!({ "executionMode": "plan" }));
+        assert_eq!(mode_of_run(&schedule), "plan");
+        set_mode(Some("plan"));
+        schedule.origin = ScheduleOrigin::User;
+        schedule.template = Some(serde_json::json!({ "executionMode": "yolo" }));
+        assert_eq!(mode_of_run(&schedule), "yolo");
     }
 
     #[test]

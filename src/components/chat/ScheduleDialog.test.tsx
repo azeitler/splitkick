@@ -93,6 +93,24 @@ describe('ScheduleDialog', () => {
     ).toBeInTheDocument()
   })
 
+  // #123: a time field read back as "09:54" for an hourly rule.
+  it('asks for the minute only when it repeats every hour', async () => {
+    const onSubmit = renderDialog({
+      kind: 'repeat',
+      initial: {
+        prompt: 'check',
+        recurrence: { cron: '54 * * * *', tz: 'UTC' },
+      },
+    })
+    expect(screen.queryByLabelText('Time')).toBeNull()
+    const minute = screen.getByLabelText('Minute')
+    expect(minute).toHaveValue(54)
+    await userEvent.clear(minute)
+    await userEvent.type(minute, '5')
+    await userEvent.click(screen.getByRole('button', { name: 'Schedule' }))
+    expect(onSubmit.mock.calls[0]?.[0].recurrence.cron).toBe('5 * * * *')
+  })
+
   it('reads stored rules back into presets', () => {
     const tz = 'UTC'
     expect(presetFromRecurrence({ cron: '30 8 * * 1-5', tz })).toMatchObject({
@@ -103,9 +121,10 @@ describe('ScheduleDialog', () => {
       preset: 'weekly',
       weekday: 1,
     })
-    expect(presetFromRecurrence({ cron: '15 * * * *', tz }).preset).toBe(
-      'hourly'
-    )
+    expect(presetFromRecurrence({ cron: '15 * * * *', tz })).toMatchObject({
+      preset: 'hourly',
+      minute: '15',
+    })
     expect(presetFromRecurrence({ cron: '0 9 1 * *', tz }).preset).toBe(
       'custom'
     )

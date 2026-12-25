@@ -26,6 +26,7 @@ import {
   useHasWindowToolbar,
 } from '@/components/toolbar/toolbar-slots'
 import { ToolbarPaletteSearch } from '@/components/toolbar/ToolbarSearchField'
+import { confirmAction } from '@/components/ui/confirm-dialog'
 import {
   formatMessageTimestamp,
   formatRelativeTime,
@@ -124,6 +125,18 @@ function agentRunsIn(agentName: string | undefined): string {
   return agentName
     ? `Agent ${agentName}, in its current session`
     : 'An agent that was removed'
+}
+
+/** A paused one-off whose time has passed runs at once when it is resumed:
+ *  ask first (#123). */
+async function confirmResume(schedule: Schedule): Promise<boolean> {
+  const at = schedule.fire_at_unix
+  if (schedule.recurrence || at * 1000 > Date.now()) return true
+  return confirmAction({
+    title: 'Resume and run now?',
+    description: `Its time was ${formatRelativeTime(at)} (${formatMessageTimestamp(at)}), so it runs as soon as you resume it. To run it later, cancel and set a new time with Edit.`,
+    confirmLabel: 'Resume and run',
+  })
 }
 
 /** The schedule's name, or its prompt when it has none. */
@@ -271,12 +284,13 @@ export function ScheduleDetailView({ scheduleId }: { scheduleId: string }) {
                 variant="outline"
                 size="sm"
                 disabled={busy}
-                onClick={() =>
-                  run(
+                onClick={async () => {
+                  if (paused && !(await confirmResume(schedule))) return
+                  await run(
                     () => setScheduleEnabled(schedule.id, paused),
                     paused ? 'Failed to resume' : 'Failed to pause'
                   )
-                }
+                }}
               >
                 {paused ? <Play /> : <Pause />}
                 {paused ? 'Resume' : 'Pause'}
