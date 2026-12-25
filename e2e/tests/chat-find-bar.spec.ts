@@ -141,28 +141,15 @@ test('find bar stays on its match while a turn streams and is kept per session',
   await expect(input).toBeFocused()
   await input.fill('webhook')
   const counter = findBar(mockPage).locator('[aria-live]')
-  await expect(counter).toHaveText(/^\d+\/\d+$/)
-  // The first match can sit near the top and load older messages; the bar
-  // keeps that match, so wait until the counter settles.
-  let settled = ''
-  await expect
-    .poll(
-      async () => {
-        const now = (await counter.textContent()) ?? ''
-        const same = now === settled
-        settled = now
-        return same
-      },
-      { intervals: [400] }
-    )
-    .toBe(true)
-  const [start, total] = settled.split('/').map(Number)
-  expect(total).toBeGreaterThan(4)
+  // The newest 10 prompts have 10 matches. The first one is near the top, so
+  // showing it loads 10 older prompts with 10 more; the bar keeps the match.
+  const total = 20
+  await expect(counter).toHaveText(`11/${total}`)
   for (let i = 0; i < 3; i++) {
     await input.press('Shift+Enter')
     await mockPage.waitForTimeout(150)
   }
-  const expected = ((start - 1 - 3 + total) % total) + 1
+  const expected = 11 - 3
   await expect(counter).toHaveText(`${expected}/${total}`)
   await expect.poll(() => activeMatchVisible(mockPage)).toBe(true)
   const top = await scrollTop(mockPage)
