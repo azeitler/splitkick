@@ -79,6 +79,8 @@ interface ScheduleDialogProps {
    * the agent by default and follows it into a fresh session after a restart.
    */
   agentName?: string
+  /** More fields: the run settings in Edit (`EditScheduleDialog`) */
+  children?: React.ReactNode
   onSubmit: (values: ScheduleFormValues) => Promise<void>
 }
 
@@ -138,6 +140,7 @@ export function ScheduleDialog({
   submitLabel = 'Schedule',
   title,
   agentName,
+  children,
   onSubmit,
 }: ScheduleDialogProps) {
   const localTz = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -241,7 +244,7 @@ export function ScheduleDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
             <DialogHeader>
               <DialogTitle>
@@ -409,6 +412,8 @@ export function ScheduleDialog({
               />
             </div>
 
+            {children}
+
             {timeError ? (
               <p className="text-xs text-destructive">{timeError}</p>
             ) : kind === 'once' && fireAtUnix ? (
@@ -445,8 +450,8 @@ export function ScheduleDialog({
             <AlertDialogTitle>Run unattended in Yolo mode?</AlertDialogTitle>
             <AlertDialogDescription>
               The scheduled run can edit files, commit and run commands with
-              nobody watching and without asking for approval. Switch the
-              composer to Plan or Build first if you want to keep approvals.
+              nobody watching and without asking for approval. Choose Plan or
+              Build instead if you want to keep approvals.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -457,7 +462,7 @@ export function ScheduleDialog({
                 void save()
               }}
             >
-              Schedule in Yolo mode
+              {submitLabel} in Yolo mode
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

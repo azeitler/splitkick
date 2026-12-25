@@ -670,6 +670,31 @@ pub struct ScheduleEdit {
     pub recurrence: Option<Recurrence>,
     /// `None` = keep all run sessions
     pub keep_run_sessions: Option<u32>,
+    /// Changed run settings (`SETTING_KEYS`), laid over the template. What is
+    /// not in it stays as it is.
+    pub settings: Option<serde_json::Map<String, Value>>,
+}
+
+/// The template fields Edit can change (#121).
+const SETTING_KEYS: [&str; 7] = [
+    "backend",
+    "model",
+    "provider",
+    "effortLevel",
+    "thinkingLevel",
+    "executionMode",
+    MCP_SERVERS_KEY,
+];
+
+/// Lay the changed `settings` over a template.
+fn apply_settings(template: &mut Option<Value>, settings: serde_json::Map<String, Value>) {
+    let changed = settings
+        .into_iter()
+        .filter(|(key, _)| SETTING_KEYS.contains(&key.as_str()));
+    let fields = template.get_or_insert_with(|| Value::Object(Default::default()));
+    if let Value::Object(fields) = fields {
+        fields.extend(changed);
+    }
 }
 
 /// `Some(0)` means nothing to keep, which no one wants: treat it as all.
@@ -677,8 +702,8 @@ fn keep_count(keep: Option<u32>) -> Option<u32> {
     keep.filter(|n| *n > 0)
 }
 
-/// Change a schedule's prompt, name, target and time. Returns the new
-/// schedule.
+/// Change a schedule's prompt, name, target, time and run settings. Returns
+/// the new schedule.
 pub fn edit(app: &AppHandle, schedule_id: &str, changes: ScheduleEdit) -> Result<Schedule, String> {
     if changes.prompt.trim().is_empty() {
         return Err("Schedule: prompt is empty".to_string());
@@ -701,6 +726,9 @@ pub fn edit(app: &AppHandle, schedule_id: &str, changes: ScheduleEdit) -> Result
             schedule.recurrence = recurrence;
         }
         schedule.fire_at_unix = fire_at;
+        if let Some(settings) = changes.settings {
+            apply_settings(&mut schedule.template, settings);
+        }
         (true, Ok(schedule.clone()))
     })??;
     emit_changed(app);
@@ -2012,6 +2040,55 @@ mod tests {
     }
 
     #[test]
+    fn edit_changes_only_the_given_settings() {
+        let (_temp, app) = app();
+        session(&app, "edit-settings");
+        let created = create(
+            &app,
+            "edit-settings",
+            "p",
+            None,
+            Some(daily_9_berlin()),
+            ScheduleOptions {
+                template: Some(serde_json::json!({
+                    "model": "retired",
+                    "executionMode": "build",
+                    "pendingFiles": [{ "id": "f" }],
+                })),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let change = |settings: Value| {
+            let changes = ScheduleEdit {
+                prompt: "p".into(),
+                target: created.target,
+                recurrence: created.recurrence.clone(),
+                settings: settings.as_object().cloned(),
+                ..Default::default()
+            };
+            edit(&app, &created.id, changes).unwrap().template
+        };
+
+        let edited = change(serde_json::json!({
+            "model": "current",
+            "enabledMcpServers": ["acme-tools"],
+            "message": "never from a client",
+            "mcpConfig": mcp_config("acme-tools"),
+        }));
+
+        let expected = Some(serde_json::json!({
+            "model": "current",
+            "executionMode": "build",
+            "enabledMcpServers": ["acme-tools"],
+            "pendingFiles": [{ "id": "f" }],
+        }));
+        assert_eq!(edited, expected);
+        // An edit without settings keeps them.
+        assert_eq!(change(Value::Null), expected);
+    }
+
+    #[test]
     fn schedules_are_saved_to_disk() {
         let (_temp, app) = app();
         session(&app, "disk-1");
@@ -2881,6 +2958,7 @@ mod tests {
                 // Ignored: a one-off stays a one-off.
                 recurrence: Some(daily_9_berlin()),
                 keep_run_sessions: None,
+                ..Default::default()
             },
         )
         .unwrap();

@@ -64,7 +64,7 @@ All on [azeitler/splitkick](https://github.com/azeitler/splitkick/issues).
 | [#118](https://github.com/azeitler/splitkick/issues/118) | MCP `create_schedule` silently deletes the session's earlier agent schedule. Real chat: the second schedule deleted "Weekday PR digest". | Open, needs a decision |
 | [#119](https://github.com/azeitler/splitkick/issues/119) | Closing the window quits Splitkick, so schedules do not run "when no window is open" (the dialog text). The no-window notifier is practically unreachable on desktop. | Open, needs a decision |
 | [#120](https://github.com/azeitler/splitkick/issues/120) | "Last" shows `queued`, never how the run went. A run that failed with an API error still showed "queued". | Open |
-| [#121](https://github.com/azeitler/splitkick/issues/121) | Edit cannot change model, mode, backend or MCP servers; a schedule with a bad model can only be deleted. | Open (improvement) |
+| [#121](https://github.com/azeitler/splitkick/issues/121) | Edit cannot change model, mode, backend or MCP servers; a schedule with a bad model can only be deleted. | **Fixed** in 1.8.1 |
 | [#122](https://github.com/azeitler/splitkick/issues/122) | `schedules.json` keeps MCP server secrets (env tokens) in plain text, mode 0644. | **Fixed** in 1.8.1 |
 | [#123](https://github.com/azeitler/splitkick/issues/123) | Smaller code-review findings: Run now can send twice, a deleted schedule can come back, agent mode is frozen, tool card spins, labels do not tick, small UX points. | Open |
 | [#124](https://github.com/azeitler/splitkick/issues/124) | The schedule banner scrolls away in a chat with history; after scheduling the user sees only the toast. | Open |

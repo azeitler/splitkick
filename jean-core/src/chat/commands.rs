@@ -12046,7 +12046,8 @@ pub async fn create_schedule(
     )
 }
 
-/// Change a schedule's prompt, name, target and time (Scheduled view).
+/// Change a schedule's prompt, name, target, time and run settings
+/// (Scheduled view).
 pub async fn update_schedule(
     app: AppHandle,
     schedule_id: String,

@@ -7,6 +7,12 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
 
 ## [Unreleased]
 
+### Changed
+
+- **Edit the run settings of a schedule.** Edit in the Scheduled view now also
+  shows and changes the backend, model, provider, effort, mode and MCP servers.
+  A change to Yolo asks for confirmation. (#121)
+
 ### Fixed
 
 - **One run per session after a restart.** A message that waited in the queue,

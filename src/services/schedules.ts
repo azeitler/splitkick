@@ -1,7 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { invoke } from '@/lib/transport'
 import { hasBackend } from '@/lib/environment'
-import type { Schedule, ScheduleRecurrence, ScheduleTarget } from '@/types/chat'
+import type {
+  Schedule,
+  ScheduleRecurrence,
+  ScheduleSettings,
+  ScheduleTarget,
+} from '@/types/chat'
 
 export const schedulesQueryKeys = {
   all: ['schedules'] as const,
@@ -49,6 +54,8 @@ export interface UpdateScheduleArgs {
   recurrence?: ScheduleRecurrence
   /** `new_session` only; absent = keep all run sessions */
   keepRunSessions?: number | null
+  /** Changed run settings only; the others stay as they are */
+  settings?: ScheduleSettings
 }
 
 export function updateSchedule(args: UpdateScheduleArgs): Promise<Schedule> {

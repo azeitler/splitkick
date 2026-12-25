@@ -34,7 +34,8 @@ vi.mock('@/services/schedules', () => ({
   deleteSchedule: mocks.deleteSchedule,
   updateSchedule: mocks.updateSchedule,
 }))
-vi.mock('@/services/chat', () => ({
+vi.mock('@/services/chat', async importOriginal => ({
+  ...(await importOriginal<object>()),
   useAllSessions: () => ({ data: mocks.sessions }),
 }))
 vi.mock('@/services/agents', () => ({

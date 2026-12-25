@@ -3963,6 +3963,7 @@ pub async fn dispatch_command(
                 fire_at_unix: field_opt(&args, "fireAtUnix", "fire_at_unix")?,
                 recurrence: from_field_opt(&args, "recurrence")?,
                 keep_run_sessions: field_opt(&args, "keepRunSessions", "keep_run_sessions")?,
+                settings: from_field_opt(&args, "settings")?,
             };
             to_value(crate::chat::update_schedule(app.clone(), schedule_id, changes).await?)
         }

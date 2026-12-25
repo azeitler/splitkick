@@ -27,10 +27,6 @@ import {
 } from '@/components/toolbar/toolbar-slots'
 import { ToolbarPaletteSearch } from '@/components/toolbar/ToolbarSearchField'
 import {
-  ScheduleDialog,
-  type ScheduleFormValues,
-} from '@/components/chat/ScheduleDialog'
-import {
   formatMessageTimestamp,
   formatRelativeTime,
   formatTimeUntil,
@@ -44,11 +40,13 @@ import {
   setScheduleEnabled,
   updateSchedule,
   useSchedules,
+  type UpdateScheduleArgs,
 } from '@/services/schedules'
 import { useAgents } from '@/services/agents'
 import { useAllSessions } from '@/services/chat'
 import { useUIStore } from '@/store/ui-store'
 import type { AllSessionsResponse, Schedule } from '@/types/chat'
+import { EditScheduleDialog } from './EditScheduleDialog'
 import {
   ScheduleRunList,
   runStateConfig,
@@ -170,19 +168,11 @@ export function ScheduleDetailView({ scheduleId }: { scheduleId: string }) {
   )
 
   const handleEdit = useCallback(
-    async (values: ScheduleFormValues) => {
-      await updateSchedule({
-        scheduleId,
-        prompt: values.prompt,
-        name: values.name,
-        target: values.target,
-        fireAtUnix: values.fireAtUnix,
-        recurrence: values.recurrence,
-        keepRunSessions: values.keepRunSessions,
-      })
+    async (args: UpdateScheduleArgs) => {
+      await updateSchedule(args)
       await queryClient.invalidateQueries({ queryKey: schedulesQueryKeys.all })
     },
-    [scheduleId, queryClient]
+    [queryClient]
   )
 
   const openSession = useCallback(
@@ -430,23 +420,12 @@ export function ScheduleDetailView({ scheduleId }: { scheduleId: string }) {
         </section>
       </div>
       {editing && (
-        <ScheduleDialog
-          open
+        <EditScheduleDialog
+          schedule={schedule}
           onOpenChange={open => {
             if (!open) setEditing(false)
           }}
-          kind={schedule.recurrence ? 'repeat' : 'once'}
-          initial={{
-            prompt: schedule.prompt,
-            name: schedule.name,
-            target: schedule.target ?? 'session',
-            fireAtUnix: schedule.fire_at_unix,
-            recurrence: schedule.recurrence,
-            keepRunSessions: schedule.keep_run_sessions,
-          }}
-          title="Edit schedule"
-          submitLabel="Save"
-          onSubmit={handleEdit}
+          onSave={handleEdit}
         />
       )}
     </div>

@@ -23,6 +23,8 @@ interface ExecutionModeDropdownProps {
   className?: string
   align?: 'start' | 'center' | 'end'
   onCloseAutoFocus?: (event: Event) => void
+  /** Shift+Tab changes the composer's mode; off in a dialog */
+  shortcutHint?: boolean
 }
 
 const MODE_META: Record<
@@ -64,6 +66,7 @@ export function ExecutionModeDropdown({
   className,
   align = 'start',
   onCloseAutoFocus,
+  shortcutHint = true,
 }: ExecutionModeDropdownProps) {
   const activeMode = MODE_META[executionMode]
   const ActiveIcon = activeMode.icon
@@ -88,7 +91,7 @@ export function ExecutionModeDropdown({
             </button>
           </DropdownMenuTrigger>
         </TooltipTrigger>
-        <TooltipContent>{`${activeMode.label} mode (Shift+Tab to cycle)`}</TooltipContent>
+        <TooltipContent>{`${activeMode.label} mode${shortcutHint ? ' (Shift+Tab to cycle)' : ''}`}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align={align} onCloseAutoFocus={onCloseAutoFocus}>
         <DropdownMenuRadioGroup

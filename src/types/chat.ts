@@ -462,14 +462,27 @@ export interface Schedule {
   last_error?: string
   /** The session the last run went into */
   last_session_id?: string
-  /** Toolbar snapshot from the composer (`QueuedMessage` fields). MCP servers
-   * are names only, never their config */
+  /** Toolbar snapshot from the composer (`QueuedMessage` fields, see
+   * `ScheduleSettings`). MCP servers are names only, never their config */
   template?: Record<string, unknown>
   /** The last 50 fires, oldest first; missing on schedules that never ran */
   history?: ScheduleRun[]
   /** `new_session` only: run sessions to keep; older ones are archived after
    * each run. Absent = all (#174) */
   keep_run_sessions?: number | null
+}
+
+/** The run settings in a schedule's `template` that Edit can change. A
+ * missing one follows the session when the run starts. */
+export interface ScheduleSettings {
+  backend?: Backend
+  model?: string
+  provider?: string | null
+  effortLevel?: EffortLevel | null
+  thinkingLevel?: ThinkingLevel | null
+  executionMode?: ExecutionMode
+  /** Server names of `backend`; null = the session's or default servers */
+  enabledMcpServers?: string[] | null
 }
 
 /** How a queued scheduled run ended (reported by the queue drain). */

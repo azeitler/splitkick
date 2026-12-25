@@ -633,6 +633,9 @@ export function BackendModelPickerContent({
           )}
 
           <CommandList
+            // In a dialog its scroll lock would stop both.
+            onWheel={e => e.stopPropagation()}
+            onTouchMove={e => e.stopPropagation()}
             className={cn(
               'max-h-[24rem]',
               showProviderHint && 'pt-1',

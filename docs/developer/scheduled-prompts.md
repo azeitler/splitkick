@@ -100,9 +100,20 @@ the server names.
   `dequeue_message`), so a rotated token is always the current one.
 - A server that no longer exists does not stop the run. `fire()` finds it
   (`missing_mcp_servers`) and the prompt says so: "(Note from the schedule: MCP
-  server not found: …)".
+  server not found: …)". Edit shows it as "not found".
 - No `enabledMcpServers` (or `null`) = the servers of the session, as for a
   normal message.
+
+## Edit (#121)
+
+`EditScheduleDialog.tsx` adds the run settings to `ScheduleDialog`, with the
+composer's pickers. It shows the template's value, else the session's (not for
+`new_session`), else the default, and sends only what the user changed as
+`update_schedule`'s `settings`. `apply_settings` lays the keys in `SETTING_KEYS`
+over the template. A new backend also gets its own model, provider, mode and
+MCP servers. A change to Yolo needs the same confirm as a new schedule.
+
+The phone layout has no Scheduled view, so Edit is on desktop and wide web only.
 
 ## Modes
 
@@ -128,7 +139,7 @@ headless server installs no notifier: a connected client notifies.
 `list_schedules`, `create_schedule`, `update_schedule`, `set_schedule_enabled`,
 `run_schedule_now`, `delete_schedule` — jean-core commands, so only a
 `dispatch.rs` arm. `create_schedule` and `update_schedule` take
-`keepRunSessions` (absent = all); so does the MCP `create_schedule`, and
+`keepRunSessions` (absent = all), `update_schedule` also `settings` (see "Edit"); so does the MCP `create_schedule`, and
 `list_schedules` returns it. Each mutation emits `cache:invalidate` with `schedules`.
 
 ## Closing the window
