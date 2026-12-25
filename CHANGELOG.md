@@ -13,6 +13,9 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   shows and changes the backend, model, provider, effort, mode and MCP servers.
   A change to Yolo asks for confirmation. (#121)
 
+- **A schedule stays in view in the chat.** The banner of a scheduled prompt is
+  now above the composer, so it no longer scrolls away in a long chat. (#124)
+
 ### Fixed
 
 - **One run per session after a restart.** A message that waited in the queue,

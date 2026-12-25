@@ -131,6 +131,8 @@ The phone layout has no Scheduled view, so Edit is on desktop and wide web only.
 
 ## In the chat
 
+- `ScheduledBanner.tsx` sits above the composer, outside the message list, so
+  it stays in view while the chat scrolls (#124).
 - The `ScheduleWakeup` tool card (`useWakeupState` in `ToolCallInline.tsx`)
   reads its state from the schedules list by `tool_call_id`: pending, paused,
   skipped or failed. Only when the schedule left the list does it use the

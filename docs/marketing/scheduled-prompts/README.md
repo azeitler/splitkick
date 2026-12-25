@@ -67,7 +67,7 @@ All on [azeitler/splitkick](https://github.com/azeitler/splitkick/issues).
 | [#121](https://github.com/azeitler/splitkick/issues/121) | Edit cannot change model, mode, backend or MCP servers; a schedule with a bad model can only be deleted. | **Fixed** in 1.8.1 |
 | [#122](https://github.com/azeitler/splitkick/issues/122) | `schedules.json` keeps MCP server secrets (env tokens) in plain text, mode 0644. | **Fixed** in 1.8.1 |
 | [#123](https://github.com/azeitler/splitkick/issues/123) | Smaller code-review findings: Run now can send twice, a deleted schedule can come back, agent mode is frozen, tool card spins, labels do not tick, small UX points. | **Fixed** in 1.8.1 |
-| [#124](https://github.com/azeitler/splitkick/issues/124) | The schedule banner scrolls away in a chat with history; after scheduling the user sees only the toast. | Open |
+| [#124](https://github.com/azeitler/splitkick/issues/124) | The schedule banner scrolls away in a chat with history; after scheduling the user sees only the toast. | Banner **fixed** in 1.8.1; the sidebar mark is open |
 
 ### What I fixed
 

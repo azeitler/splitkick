@@ -49,7 +49,9 @@ export function scheduleHeadline(schedule: Schedule, now = Date.now()): string {
 
 /**
  * Pending schedules of the session, soonest first, each with a cancel
- * button, its headline (see `scheduleHeadline`) and the prompt.
+ * button, its headline (see `scheduleHeadline`) and the prompt. It sits above
+ * the composer, so it keeps to two lines for each and scrolls when there are
+ * many (#124).
  */
 export function ScheduledBanner({ sessionId }: ScheduledBannerProps) {
   const queryClient = useQueryClient()
@@ -83,11 +85,14 @@ export function ScheduledBanner({ sessionId }: ScheduledBannerProps) {
   if (!sessionId || pending.length === 0) return null
 
   return (
-    <div className="mb-2 flex flex-col gap-1">
+    <div
+      className="mx-2 mb-2 flex max-h-32 flex-col gap-1 overflow-y-auto md:mx-0"
+      data-testid="scheduled-banner"
+    >
       {pending.map(schedule => (
         <div
           key={schedule.id}
-          className="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
+          className="flex shrink-0 items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-1.5 text-sm"
         >
           {schedule.recurrence ? (
             <Repeat className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -95,7 +100,7 @@ export function ScheduledBanner({ sessionId }: ScheduledBannerProps) {
             <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
           )}
           <div className="min-w-0 flex-1">
-            <div className="text-xs font-medium text-muted-foreground">
+            <div className="truncate text-xs font-medium text-muted-foreground">
               {scheduleHeadline(schedule, now)}
             </div>
             <div className="truncate text-foreground">{schedule.prompt}</div>

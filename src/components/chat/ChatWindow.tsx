@@ -3470,9 +3470,6 @@ export function ChatWindow({
                                   }
                                 />
                               )}
-                            <ScheduledBanner
-                              sessionId={activeSessionId ?? null}
-                            />
                             <CodexGoalBanner
                               sessionId={activeSessionId ?? null}
                               worktreeId={activeWorktreeId ?? null}
@@ -3994,6 +3991,11 @@ export function ChatWindow({
                           // open, small window): mx-auto alone left it flush.
                           className="relative md:mx-auto md:mb-3 md:w-[calc(100%-3rem)] md:max-w-3xl xl:max-w-4xl"
                         >
+                          {/* Here, not in the message list: it stays in view
+                              while the chat scrolls (#124) */}
+                          <ScheduledBanner
+                            sessionId={activeSessionId ?? null}
+                          />
                           {/* Follow-up list: above the composer when the side
                               column has no room (sheet on phones) */}
                           {activeSessionId &&

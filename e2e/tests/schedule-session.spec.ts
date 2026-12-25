@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { test, expect } from '../fixtures/tauri-mock'
+import { test, expect, activateWorktree } from '../fixtures/tauri-mock'
 import {
   createProject,
   createSession,
@@ -9,7 +9,8 @@ import {
 } from '../fixtures/mock-data'
 
 /**
- * Edit changes the run settings of a schedule (#121). Sample data only.
+ * A session with schedules: they stay visible while the chat scrolls (#124),
+ * and Edit changes the run settings of a schedule (#121). Sample data only.
  */
 
 const now = Math.floor(Date.now() / 1000)
@@ -120,6 +121,21 @@ const hideDevtools = (page: Page) =>
     content: '.tsqd-parent-container { display: none !important; }',
   })
 
+async function openChat(page: Page) {
+  await hideDevtools(page)
+  if ((page.viewportSize()?.width ?? 0) < 600) {
+    await page.getByRole('tab', { name: 'History' }).click()
+    await page
+      .getByTestId('mobile-history-sessions')
+      .getByRole('button', { name: /Nightly report/ })
+      .click()
+  } else {
+    await activateWorktree(page, 'nightly-report')
+    await page.locator(`[data-session-id="${sid}"]`).first().click()
+  }
+  await expect(page.getByText('Sample answer 10').last()).toBeVisible()
+}
+
 /**
  * Open the schedule in the main area and click Edit. The phone layout has no
  * way to the Scheduled view, so at phone width the page keeps the desktop
@@ -170,6 +186,17 @@ const DEVICES = {
 for (const [device, use] of Object.entries(DEVICES)) {
   test.describe(device, () => {
     test.use(use)
+
+    test('the schedule stays visible at the end of a long chat', async ({
+      mockPage: page,
+    }) => {
+      await openChat(page)
+      await page.waitForTimeout(600)
+      await shot(page, `banner-${device}`)
+      await expect(
+        page.getByRole('button', { name: 'Cancel schedule' })
+      ).toBeInViewport()
+    })
 
     test('Edit shows and changes the run settings', async ({
       mockPage: page,
