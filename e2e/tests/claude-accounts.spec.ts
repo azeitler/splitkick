@@ -1,4 +1,4 @@
-import { test, expect, MOD } from '../fixtures/tauri-mock'
+import { test, expect, openSettings } from '../fixtures/tauri-mock'
 import { mockPreferences } from '../fixtures/mock-data'
 
 // Several Claude accounts (#90). Set CAPTURE_DIR to also save the screenshots
@@ -69,8 +69,7 @@ test('settings list the labelled root install and a second account', async ({
   await expect(mockPage.getByText('Test Project')).toBeVisible({
     timeout: 60_000,
   })
-  await mockPage.keyboard.press(`${MOD}+,`)
-  const dialog = mockPage.getByRole('dialog')
+  const dialog = await openSettings(mockPage)
   await dialog
     .getByRole('button', { name: 'Claude Claude', exact: true })
     .click()
@@ -98,8 +97,7 @@ test('usage shows the limits of both accounts', async ({ mockPage }) => {
   await expect(mockPage.getByText('Test Project')).toBeVisible({
     timeout: 60_000,
   })
-  await mockPage.keyboard.press(`${MOD}+,`)
-  const dialog = mockPage.getByRole('dialog')
+  const dialog = await openSettings(mockPage)
   await dialog.getByRole('button', { name: 'Usage', exact: true }).click()
 
   const claude = dialog.locator('#pref-usage-section-claude')

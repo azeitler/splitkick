@@ -1,31 +1,19 @@
-import { test, expect, MOD } from '../fixtures/tauri-mock'
+import type { Locator } from '@playwright/test'
+import { test, expect, openSettings } from '../fixtures/tauri-mock'
 
 test.describe('Preferences', () => {
-  const openDialog = async (
-    mockPage: Parameters<typeof test>[0]['mockPage']
-  ) => {
-    await expect(mockPage.getByText('Test Project')).toBeVisible({
-      timeout: 5000,
-    })
-    await mockPage.keyboard.press(`${MOD}+,`)
-    const dialog = mockPage.getByRole('dialog')
-    await expect(dialog).toBeVisible({ timeout: 3000 })
-    return dialog
-  }
-
-  const getDesktopHeaderSearchInput = (
-    dialog: ReturnType<typeof openDialog> extends Promise<infer T> ? T : never
-  ) => dialog.locator('header').getByPlaceholder('Search settings...')
+  const getDesktopHeaderSearchInput = (dialog: Locator) =>
+    dialog.locator('header').getByPlaceholder('Search settings...')
 
   test('Cmd+, opens settings dialog', async ({ mockPage }) => {
-    await openDialog(mockPage)
+    await openSettings(mockPage)
     await expect(
       mockPage.getByRole('dialog').filter({ hasText: 'Settings' })
     ).toBeVisible({ timeout: 3000 })
   })
 
   test('settings dialog shows navigation tabs', async ({ mockPage }) => {
-    const dialog = await openDialog(mockPage)
+    const dialog = await openSettings(mockPage)
     await expect(dialog.getByRole('button', { name: 'General' })).toBeVisible()
     await expect(
       dialog.getByRole('button', { name: 'Appearance' })
@@ -36,7 +24,7 @@ test.describe('Preferences', () => {
   })
 
   test('searching jumps to matching pane', async ({ mockPage }) => {
-    const dialog = await openDialog(mockPage)
+    const dialog = await openSettings(mockPage)
     const searchInput = getDesktopHeaderSearchInput(dialog)
     await searchInput.fill('keybindings')
     const result = dialog.getByRole('option', {
@@ -51,7 +39,7 @@ test.describe('Preferences', () => {
   })
 
   test('keyboard navigation selects search result', async ({ mockPage }) => {
-    const dialog = await openDialog(mockPage)
+    const dialog = await openSettings(mockPage)
     const searchInput = getDesktopHeaderSearchInput(dialog)
     await searchInput.fill('appearance')
     await searchInput.press('ArrowDown')
@@ -66,7 +54,7 @@ test.describe('Preferences', () => {
     mockPage,
   }) => {
     await mockPage.setViewportSize({ width: 1280, height: 720 })
-    const dialog = await openDialog(mockPage)
+    const dialog = await openSettings(mockPage)
     const searchInput = getDesktopHeaderSearchInput(dialog)
     // At desktop width the header's mobile Close button is hidden, so the
     // only Close button role-visible in the header is the desktop one.

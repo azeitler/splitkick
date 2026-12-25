@@ -329,6 +329,25 @@ export async function asDesktopApp(page: Page) {
   if (shown) await skip.click()
 }
 
+/**
+ * Open Settings with its shortcut.
+ *
+ * The app loads the dialog's code on first use: one chunk in a build, but
+ * 120-250 module requests on the dev server these tests run on. With several
+ * workers that alone takes seconds. So load the code first; the shortcut then
+ * has to open the dialog at once.
+ */
+export async function openSettings(page: Page): Promise<Locator> {
+  await expect(page.getByText('Test Project')).toBeVisible({ timeout: 5000 })
+  await page.evaluate(async () => {
+    await import('/src/components/preferences/PreferencesDialog.tsx' as string)
+  })
+  await page.keyboard.press(`${MOD}+,`)
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible({ timeout: 3000 })
+  return dialog
+}
+
 /** The left sidebar. Worktree names also appear on the canvas, so scope to it. */
 export function sidebar(page: Page): Locator {
   return page.getByTestId('projects-sidebar')

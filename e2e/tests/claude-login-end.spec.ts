@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { test, expect, MOD } from '../fixtures/tauri-mock'
+import { test, expect, openSettings } from '../fixtures/tauri-mock'
 import { mockPreferences } from '../fixtures/mock-data'
 
 /**
@@ -109,9 +109,8 @@ const reminder = (page: Page) =>
 
 test('each account row shows the end of its login', async ({ mockPage }) => {
   await withHost(mockPage)
-  await mockPage.keyboard.press(`${MOD}+,`)
-  await mockPage
-    .getByRole('dialog')
+  const dialog = await openSettings(mockPage)
+  await dialog
     .getByRole('button', { name: 'Claude Claude', exact: true })
     .click()
 

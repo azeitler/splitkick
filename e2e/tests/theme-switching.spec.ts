@@ -1,4 +1,4 @@
-import { test, expect, MOD } from '../fixtures/tauri-mock'
+import { test, expect, openSettings } from '../fixtures/tauri-mock'
 
 test.describe('Theme Switching', () => {
   test('default theme applies dark or light class to html element', async ({
@@ -16,13 +16,7 @@ test.describe('Theme Switching', () => {
   })
 
   test('switching theme to dark updates html class', async ({ mockPage }) => {
-    await expect(mockPage.getByText('Test Project')).toBeVisible({
-      timeout: 5000,
-    })
-
-    // Open settings
-    await mockPage.keyboard.press(`${MOD}+,`)
-    await mockPage.waitForTimeout(500)
+    await openSettings(mockPage)
 
     // Click Appearance tab
     await mockPage.getByText('Appearance').click()
@@ -47,13 +41,7 @@ test.describe('Theme Switching', () => {
   })
 
   test('switching theme to light updates html class', async ({ mockPage }) => {
-    await expect(mockPage.getByText('Test Project')).toBeVisible({
-      timeout: 5000,
-    })
-
-    // Open settings
-    await mockPage.keyboard.press(`${MOD}+,`)
-    await mockPage.waitForTimeout(500)
+    await openSettings(mockPage)
 
     // Click Appearance tab
     await mockPage.getByText('Appearance').click()
