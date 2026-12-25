@@ -10,6 +10,7 @@ import {
   computeSessionCardData,
   statusConfig,
 } from '@/components/chat/session-card-utils'
+import { ScheduleGlyph } from '@/components/chat/ScheduleGlyph'
 import { getBackendIcon, getBackendLabel } from '@/components/ui/backend-label'
 import type { CliBackend } from '@/types/preferences'
 import { LabelFilterChips } from '@/components/labels/LabelFilterChips'
@@ -216,8 +217,9 @@ export function RecentSessionRow({
           className="h-2 w-2 shrink-0"
         />
 
-        <span className="truncate text-sm">
-          {row.session.name || 'Untitled'}
+        <span className="flex min-w-0 items-center gap-1 text-sm">
+          <span className="truncate">{row.session.name || 'Untitled'}</span>
+          <ScheduleGlyph card={card} />
         </span>
 
         <span className="w-14 text-right text-xs tabular-nums text-muted-foreground">

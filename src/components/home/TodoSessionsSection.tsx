@@ -17,6 +17,7 @@ import {
   computeSessionCardData,
   statusConfig,
 } from '@/components/chat/session-card-utils'
+import { ScheduleGlyph } from '@/components/chat/ScheduleGlyph'
 import { TodoDoneButton, todoMarkedText } from '@/components/chat/TodoRowParts'
 import { HomeSection } from './HomeSection'
 import { resolveTodoSessions, type TodoSessionEntry } from './home-utils'
@@ -149,8 +150,9 @@ function TodoSessionRow({
           className="w-full min-w-0 bg-transparent text-sm outline-none"
         />
       ) : (
-        <span className="truncate text-sm">
-          {row.session.name || 'Untitled'}
+        <span className="flex min-w-0 items-center gap-1 text-sm">
+          <span className="truncate">{row.session.name || 'Untitled'}</span>
+          <ScheduleGlyph card={card} />
         </span>
       )}
       <span className="col-start-2 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">

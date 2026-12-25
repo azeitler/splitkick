@@ -23,6 +23,7 @@ import { LimitGlyph } from './limit-hit'
 import { RunErrorGlyph } from './run-error'
 import { LabelModal } from './LabelModal'
 import { PinGlyph } from './PinGlyph'
+import { ScheduleGlyph } from './ScheduleGlyph'
 import { StarGlyph } from './StarGlyph'
 import { TodoGlyph } from './TodoGlyph'
 import { SessionNetworkGlyph } from './SessionNetworkIndicator'
@@ -331,6 +332,7 @@ export function SessionShortcutRows({
             />
             {card.limitHit && <LimitGlyph limit={card.limitHit} />}
             {card.runError && <RunErrorGlyph error={card.runError} />}
+            <ScheduleGlyph card={card} />
             {showStarGlyph && starredIds.has(shortcut.sessionId) && (
               <StarGlyph />
             )}

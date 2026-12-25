@@ -55,6 +55,7 @@ import { CloseWorktreeDialog } from '@/components/chat/CloseWorktreeDialog'
 import { useSessionArchive } from '@/components/chat/hooks/useSessionArchive'
 import { useSessionRename } from '@/components/chat/hooks/useSessionRename'
 import { StarGlyph } from '@/components/chat/StarGlyph'
+import { ScheduleGlyph } from '@/components/chat/ScheduleGlyph'
 import { TodoGlyph } from '@/components/chat/TodoGlyph'
 import { PinGlyph } from '@/components/chat/PinGlyph'
 import { DraftGlyph } from '@/components/chat/DraftGlyph'
@@ -828,6 +829,7 @@ export function WorktreeItem({
               startedBySessionId={card.session.started_by_session_id}
             />
             {card.runError && <RunErrorGlyph error={card.runError} />}
+            <ScheduleGlyph card={card} />
             {starredIds.has(card.session.id) && <StarGlyph />}
             {card.session.todo_at && <TodoGlyph />}
             {pinnedIds.has(card.session.id) && <PinGlyph />}

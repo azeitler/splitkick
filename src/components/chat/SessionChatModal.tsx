@@ -88,6 +88,7 @@ import { ChatWindow } from './ChatWindow'
 import { SessionRoleChip } from '@/components/graphs/SessionRoleChip'
 import { SessionGraphToggle } from '@/components/graphs/SessionGraphToggle'
 import { SessionTodoToggle } from './SessionTodoToggle'
+import { ScheduleGlyph } from './ScheduleGlyph'
 import { TodoGlyph } from './TodoGlyph'
 import { ModalBrowserDrawer } from '@/components/browser/ModalBrowserDrawer'
 import { OpenInButton } from '@/components/open-in/OpenInButton'
@@ -1590,6 +1591,7 @@ export function SessionChatModal({
                               sessionId={session.id}
                               startedBySessionId={session.started_by_session_id}
                             />
+                            <ScheduleGlyph card={card} />
                             {session.todo_at && <TodoGlyph />}
                             {renamingSessionId !== session.id &&
                               sessionLabel && (

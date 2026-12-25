@@ -20,6 +20,10 @@ Built on Jean 0.1.73.
 - **A schedule stays in view in the chat.** The banner of a scheduled prompt is
   now above the composer, so it no longer scrolls away in a long chat. (#124)
 
+- **Schedule mark on session rows.** A session with an active schedule shows a
+  small calendar mark next to its status, also while it runs or waits for you.
+  The tooltip shows when the next prompt runs. (#124)
+
 ### Fixed
 
 - **One run per session after a restart.** A message that waited in the queue,

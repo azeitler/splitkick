@@ -133,6 +133,11 @@ The phone layout has no Scheduled view, so Edit is on desktop and wide web only.
 
 - `ScheduledBanner.tsx` sits above the composer, outside the message list, so
   it stays in view while the chat scrolls (#124).
+- `ScheduleGlyph.tsx` is the mark on session rows and tabs (#124). A row has one
+  status, and "Scheduled" has a low priority, so the mark sits next to the
+  status in every state. It reads `Session.scheduled_wakeup` (the next enabled
+  schedule; none when all are paused) and shows nothing when the status is
+  already "Scheduled". A new session row component renders it too.
 - The `ScheduleWakeup` tool card (`useWakeupState` in `ToolCallInline.tsx`)
   reads its state from the schedules list by `tool_call_id`: pending, paused,
   skipped or failed. Only when the schedule left the list does it use the
