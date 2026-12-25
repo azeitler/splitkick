@@ -1,4 +1,9 @@
-import { test, expect, activateWorktree } from '../fixtures/tauri-mock'
+import {
+  test,
+  expect,
+  activateWorktree,
+  loadLazyCode,
+} from '../fixtures/tauri-mock'
 import type { Page } from '@playwright/test'
 import {
   createProject,
@@ -670,6 +675,7 @@ test.describe('prompt outbox (phone)', () => {
     mockPage: page,
   }) => {
     await page.getByRole('tab', { name: 'History' }).click()
+    await loadLazyCode(page, '/src/components/chat/ChatWindow.tsx')
     await page
       .getByTestId('mobile-history-sessions')
       .getByRole('button', { name: /Outbox session/ })

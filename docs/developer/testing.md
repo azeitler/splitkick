@@ -118,7 +118,8 @@ The dev server starts automatically on port 1421. If you already have it running
   and it would replace the `load_ui_state` a spec seeds.
 - Open Settings with `openSettings(page)`, not with the shortcut directly. The
   app loads the dialog's code on first use, which is 120-250 module requests on
-  the dev server and took longer than the 3 seconds of the test (#200).
+  the dev server and took longer than the 3 seconds of the test (#200). For
+  another lazy part of the app, call `loadLazyCode(page, '/src/...')` first.
 - Unknown commands answer `null`. Give a command that returns a list a `[]`
   default in `invoke-handlers.ts`, or a component that maps over it can crash
   the app.

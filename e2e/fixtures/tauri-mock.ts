@@ -330,18 +330,23 @@ export async function asDesktopApp(page: Page) {
 }
 
 /**
- * Open Settings with its shortcut.
+ * Load a lazy part of the app (`/src/...`) before a test opens it.
  *
- * The app loads the dialog's code on first use: one chunk in a build, but
- * 120-250 module requests on the dev server these tests run on. With several
- * workers that alone takes seconds. So load the code first; the shortcut then
- * has to open the dialog at once.
+ * The app loads such code on first use: one chunk in a build, but often more
+ * than 100 module requests on the dev server these tests run on. With several
+ * workers that alone takes seconds, so a check right after the click or
+ * shortcut measured the dev server and not the app.
  */
+export async function loadLazyCode(page: Page, module: string): Promise<void> {
+  await page.evaluate(async url => {
+    await import(url)
+  }, module)
+}
+
+/** Open Settings with its shortcut. */
 export async function openSettings(page: Page): Promise<Locator> {
   await expect(page.getByText('Test Project')).toBeVisible({ timeout: 5000 })
-  await page.evaluate(async () => {
-    await import('/src/components/preferences/PreferencesDialog.tsx' as string)
-  })
+  await loadLazyCode(page, '/src/components/preferences/PreferencesDialog.tsx')
   await page.keyboard.press(`${MOD}+,`)
   const dialog = page.getByRole('dialog')
   await expect(dialog).toBeVisible({ timeout: 3000 })
