@@ -27,6 +27,9 @@ The MCP `search_sessions` tool merges remote hits and marks them with
   projects.json      project + worktree names, normalized git remote
   sessions/index/*.json
   sessions/data/<session_id>/metadata.json, <run_id>.jsonl, search-digest.json
+  sessions/data/<session_id>/artifacts/*   copies of the artifact versions
+  reports/           reports and their versions (reports.md)
+  agents.json, schedules.json
 ```
 
 - One writer per instance folder, so the sync service never sees a conflict.
@@ -64,6 +67,9 @@ Only the first backup copies everything. Every pass after it is incremental:
    - A run log (`<run_id>.jsonl`) is written once per run. It is skipped while
      its run is still `running`, so a long run is copied once, when it ends,
      and not again every 10 minutes. After that it never changes.
+   - An artifact copy (`artifacts/*`, #177) never changes after it is written,
+     so only its size is compared. Symlinks are skipped. `add_artifact` has no
+     size limit, so one large artifact version means one large copy.
    - On one test Mac this was about 136 MB per day.
 3. **Update the search digests** only for sessions with a copied file, plus
    any backed-up session that has no digest yet.
@@ -93,6 +99,26 @@ Later backups run in the background without any dialog.
 
 Progress is the `session-backup:progress` event (`BackupProgress`, throttled
 to 10/s). Background runs emit it too.
+
+## Restore
+
+There is no restore in the app, and nothing prunes the backup. To restore by
+hand:
+
+1. Quit Splitkick on the target device, and turn its session backup off or
+   keep a second copy of the instance folder.
+2. Copy `sessions/index/` and `sessions/data/` from the instance folder into
+   `<app-data>/sessions/`. The layout is the same, so run logs and artifact
+   copies are found again. `search-digest.json` does no harm there. For one
+   session, copy its `sessions/data/<session_id>/` folder; its worktree index
+   must list the session.
+3. Copy `reports/`, `agents.json` and `schedules.json` into `<app-data>/` if
+   you need them. They replace the files on that device.
+
+The app's own `projects.json` must still hold the projects and worktrees with
+the same ids. The `projects.json` in the backup is only a name list for the
+search and **must not** replace it. At start, a session index without a known
+worktree goes to `<app-data>/trash/`, and its session data follows.
 
 ## Search digest (performance)
 

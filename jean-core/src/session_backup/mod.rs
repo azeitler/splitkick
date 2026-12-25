@@ -32,6 +32,7 @@ use tauri::AppHandle;
 
 use crate::http_server::EmitExt;
 
+use crate::chat::artifacts::SNAPSHOT_DIR;
 use crate::chat::run_log::load_session_messages;
 use crate::chat::storage::{get_data_dir, get_index_dir};
 use crate::chat::types::MessageRole;
@@ -353,6 +354,11 @@ fn scan(index_dir: &Path, data_dir: &Path, target_root: &Path) -> Vec<PendingCop
         for file in files.flatten() {
             let path = file.path();
             let name = file.file_name().to_string_lossy().to_string();
+            // `file_type` does not follow a symlink, `is_dir()` would.
+            if name == SNAPSHOT_DIR && file.file_type().is_ok_and(|kind| kind.is_dir()) {
+                scan_snapshots(&mut pending, &path, &target_dir.join(&name));
+                continue;
+            }
             let is_metadata = name == "metadata.json";
             let is_run_log = name.ends_with(".jsonl") && !name.ends_with(".input.jsonl");
             if !is_metadata && !is_run_log {
@@ -365,6 +371,31 @@ fn scan(index_dir: &Path, data_dir: &Path, target_root: &Path) -> Vec<PendingCop
         }
     }
     pending
+}
+
+/// The artifact copies of one session (#177). A copy never changes after it is
+/// written, so the size alone tells whether the backup has it. Symlinks are
+/// skipped. No session id: these files hold no text for the search digest.
+fn scan_snapshots(pending: &mut Vec<PendingCopy>, dir: &Path, target_dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        // `DirEntry::metadata` does not follow a symlink.
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let target = target_dir.join(entry.file_name());
+        if !meta.is_file() || std::fs::metadata(&target).is_ok_and(|t| t.len() == meta.len()) {
+            continue;
+        }
+        pending.push(PendingCopy {
+            source: entry.path(),
+            target,
+            size: meta.len(),
+            session_id: None,
+        });
+    }
 }
 
 /// Every file under `reports/` (#176) that is new or changed: each
@@ -933,6 +964,100 @@ mod tests {
             .unwrap();
         assert_eq!(run_log.target, target.join("sessions/data/s1/r1.jsonl"));
         assert_eq!(run_log.session_id.as_deref(), Some("s1"));
+    }
+
+    #[test]
+    fn scan_copies_artifact_snapshots_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let index = tmp.path().join("index");
+        let data = tmp.path().join("data");
+        let target = tmp.path().join("target");
+        let snapshot = data.join("s1/artifacts/a.html");
+        write(&snapshot, "version 1");
+
+        let pending = scan(&index, &data, &target);
+        let copy = target.join("sessions/data/s1/artifacts/a.html");
+        assert_eq!(names(&pending), vec!["a.html"]);
+        assert_eq!(pending[0].target, copy);
+        copy_atomic(&snapshot, &copy).unwrap();
+        assert!(scan(&index, &data, &target).is_empty());
+
+        // Same size, newer source: a snapshot never changes, so no new copy.
+        std::fs::File::options()
+            .write(true)
+            .open(&snapshot)
+            .unwrap()
+            .set_modified(SystemTime::now() + Duration::from_secs(3600))
+            .unwrap();
+        assert!(scan(&index, &data, &target).is_empty());
+
+        // A partial copy is replaced.
+        write(&copy, "vers");
+        assert_eq!(names(&scan(&index, &data, &target)), vec!["a.html"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scan_never_follows_symlinks_to_artifacts() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path().join("data");
+        let outside = tmp.path().join("outside");
+        write(&outside.join("secret.txt"), "secret");
+        write(&data.join("s1/artifacts/a.html"), "real");
+        symlink(
+            outside.join("secret.txt"),
+            data.join("s1/artifacts/link.txt"),
+        )
+        .unwrap();
+        symlink(&outside, data.join("s1/artifacts/linked-dir")).unwrap();
+        std::fs::create_dir_all(data.join("s2")).unwrap();
+        symlink(&outside, data.join("s2/artifacts")).unwrap();
+
+        let pending = scan(&tmp.path().join("index"), &data, &tmp.path().join("target"));
+
+        assert_eq!(names(&pending), vec!["a.html"]);
+    }
+
+    /// There is no restore code: a restore copies `sessions/` back by hand.
+    #[test]
+    fn a_backup_copied_back_restores_the_artifact_snapshots() {
+        use crate::chat::artifacts::snapshot_dir;
+        fn copy_dir(from: &Path, to: &Path) {
+            std::fs::create_dir_all(to).unwrap();
+            for entry in std::fs::read_dir(from).unwrap().flatten() {
+                let dest = to.join(entry.file_name());
+                if entry.path().is_dir() {
+                    copy_dir(&entry.path(), &dest);
+                } else {
+                    std::fs::copy(entry.path(), dest).unwrap();
+                }
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let app_in = |name: &str| {
+            let dir = tmp.path().join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            AppHandle::new(dir.clone(), dir).unwrap()
+        };
+        let shared = tmp.path().join("shared");
+        let source = app_in("source");
+        write(
+            &snapshot_dir(&source, "s1").unwrap().join("a.html"),
+            "version 1",
+        );
+
+        assert_eq!(sync_once(&source, &shared).unwrap().files_copied, 1);
+        assert_eq!(sync_once(&source, &shared).unwrap().files_copied, 0);
+
+        let restored = app_in("restored");
+        let backup = instances_root(&shared).join(instance_id(&source).unwrap());
+        copy_dir(
+            &backup.join("sessions"),
+            &tmp.path().join("restored/sessions"),
+        );
+        let snapshot = snapshot_dir(&restored, "s1").unwrap().join("a.html");
+        assert_eq!(std::fs::read_to_string(snapshot).unwrap(), "version 1");
     }
 
     #[test]

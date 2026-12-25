@@ -85,8 +85,8 @@ recorded as the version's `session_id`.
 - Fork, move and transfer change nothing: a report stays on the instance
   that made it.
 - Session backup copies `reports/` (`session_backup::scan_reports`), without
-  staging folders and temp files. Artifact snapshots are not in the backup
-  yet (#177).
+  staging folders and temp files. Artifact snapshots are in the backup too
+  (#177, `session-backup.md`).
 
 ## UI
 

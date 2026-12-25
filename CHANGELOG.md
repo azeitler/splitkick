@@ -16,6 +16,11 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   longer marks another run of the session as cancelled, and a turn that survived
   the restart can be cancelled at once. (#197)
 
+- **Session backup includes artifact versions.** The backup skipped the stored
+  copies of artifact versions, so older versions could not be opened after a
+  restore. It now copies them, each one once. The next backup adds the copies
+  that are missing. (#177)
+
 ## [1.8.0] - 2026-12-23
 
 Built on Jean 0.1.73.
