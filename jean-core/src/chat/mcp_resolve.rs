@@ -19,6 +19,10 @@ use tauri::AppHandle;
 
 use super::McpServerInfo;
 
+/// Queued-message field with the names of the MCP servers of the run. A
+/// schedule stores only these; the configs are looked up for each run (#122).
+pub(crate) const MCP_SERVERS_KEY: &str = "enabledMcpServers";
+
 /// `backend:name`, the key the UI stores in the enabled/known lists.
 fn mcp_key(backend: &str, name: &str) -> String {
     format!("{backend}:{name}")
@@ -140,6 +144,75 @@ pub async fn default_mcp_config(
         known,
     );
     build_mcp_config_json(&available, &enabled, backend)
+}
+
+/// The servers a queued message (or a schedule's template) names, with what
+/// its backend has now: `(available, names, backend)`. `None` when the message
+/// names none and the run takes the saved choice (`default_mcp_config`).
+async fn named_servers(
+    app: &AppHandle,
+    message: &Value,
+    session_id: &str,
+    worktree_path: &str,
+) -> Option<(Vec<McpServerInfo>, Vec<String>, String)> {
+    let names: Vec<String> = message
+        .get(MCP_SERVERS_KEY)?
+        .as_array()?
+        .iter()
+        .filter_map(|name| name.as_str().map(str::to_string))
+        .collect();
+    let backend = message.get("backend").cloned().or_else(|| {
+        let metadata = super::storage::load_metadata(app, session_id).ok()??;
+        serde_json::to_value(metadata.backend).ok()
+    });
+    let backend = backend
+        .as_ref()
+        .and_then(Value::as_str)
+        .unwrap_or("claude")
+        .to_string();
+    let available = super::commands::get_mcp_servers(
+        app.clone(),
+        Some(backend.clone()),
+        Some(worktree_path.to_string()),
+    )
+    .await
+    .unwrap_or_default();
+    Some((available, names, backend))
+}
+
+/// The MCP config of a queued message that names its servers, with their
+/// `env` of now. An empty config, not `None`, when none is left: `None` would
+/// make the send fall back to the session's servers.
+pub(crate) async fn queued_mcp_config(
+    app: &AppHandle,
+    message: &Value,
+    session_id: &str,
+    worktree_path: &str,
+) -> Option<String> {
+    let (available, names, backend) =
+        named_servers(app, message, session_id, worktree_path).await?;
+    Some(
+        build_mcp_config_json(&available, &names, &backend)
+            .unwrap_or_else(|| r#"{"mcpServers":{}}"#.to_string()),
+    )
+}
+
+/// The named servers that no longer exist.
+pub(crate) async fn missing_mcp_servers(
+    app: &AppHandle,
+    message: &Value,
+    session_id: &str,
+    worktree_path: &str,
+) -> Vec<String> {
+    let Some((available, names, _)) = named_servers(app, message, session_id, worktree_path).await
+    else {
+        return Vec::new();
+    };
+    names
+        .into_iter()
+        .map(|name| parse_mcp_key(&name).1.to_string())
+        .filter(|name| !available.iter().any(|s| &s.name == name))
+        .collect()
 }
 
 #[cfg(test)]

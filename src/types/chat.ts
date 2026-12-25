@@ -462,7 +462,8 @@ export interface Schedule {
   last_error?: string
   /** The session the last run went into */
   last_session_id?: string
-  /** Toolbar snapshot from the composer (`QueuedMessage` fields) */
+  /** Toolbar snapshot from the composer (`QueuedMessage` fields). MCP servers
+   * are names only, never their config */
   template?: Record<string, unknown>
   /** The last 50 fires, oldest first; missing on schedules that never ran */
   history?: ScheduleRun[]

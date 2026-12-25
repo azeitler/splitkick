@@ -34,7 +34,7 @@ so no window has to be open.
 | `target` | `session` (into `session_id`), `new_session` (a new session in `worktree_id` per run) or `agent` (into the current session of the agent `agent_id`, resolved when it fires; see `agents.md`) |
 | `agent_id` | `target: agent` only. `session_id` and `worktree_id` then hold where the agent was when the schedule was made. `cancel_session` does not cancel such a schedule |
 | `session_id` | Where the schedule was made; for `new_session` only where the chat banner shows it |
-| `template` | Queued-message fields overlaid on the session's saved settings at fire time |
+| `template` | Queued-message fields overlaid on the session's saved settings at fire time. MCP servers by name only (`enabledMcpServers`), never their config. See "MCP servers" |
 | `enabled` | `false` = paused |
 | `recurrence` | `{cron, tz}`; absent = one-off, removed after it ran |
 | `last_*` | Last run time, outcome (`queued`, `skipped`, `failed`), error, session |
@@ -85,6 +85,24 @@ listed apart from the regular ones.
    keeps it, also a one-off, with `last_error`.
 4. After the run, the drain calls `scheduled_run_finished()`: a send error is
    recorded (the schedule stays on, Edit can fix it), then the notifier.
+
+## MCP servers (#122)
+
+A server config can hold tokens in its `env`, so `schedules.json` stores only
+the server names.
+
+- `mcp_names_only` turns the `mcpConfig` of a composer template into
+  `enabledMcpServers`: in `create()`, and in `read_file()` for a file from
+  before 1.8.1. That file is written again at once, and a left-over
+  `schedules.tmp` is deleted.
+- The queued message carries the names too. `mcp_resolve::queued_mcp_config`
+  looks up the servers when the message leaves the queue (the backend drain and
+  `dequeue_message`), so a rotated token is always the current one.
+- A server that no longer exists does not stop the run. `fire()` finds it
+  (`missing_mcp_servers`) and the prompt says so: "(Note from the schedule: MCP
+  server not found: …)".
+- No `enabledMcpServers` (or `null`) = the servers of the session, as for a
+  normal message.
 
 ## Modes
 

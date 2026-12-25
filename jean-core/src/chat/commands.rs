@@ -1691,7 +1691,20 @@ async fn drain_backend_queue(
             .to_string();
 
         let request = match queued_message_to_send_request(&app, &queued).await {
-            Ok(request) => request,
+            Ok(mut request) => {
+                // A schedule names its MCP servers only (#122).
+                if let Some(config) = super::mcp_resolve::queued_mcp_config(
+                    &app,
+                    &queued,
+                    &session_id,
+                    &worktree_path,
+                )
+                .await
+                {
+                    request.mcp_config = Some(config);
+                }
+                request
+            }
             Err(e) => {
                 log::error!(
                     "[QueueDrain] dropping malformed queued message session={session_id} message_id={queued_id}: {e}"
@@ -11029,16 +11042,22 @@ fn dequeue_front_unless_held(
 pub async fn dequeue_message(
     app: AppHandle,
     _worktree_id: String,
-    _worktree_path: String,
+    worktree_path: String,
     session_id: String,
 ) -> Result<Option<serde_json::Value>, String> {
-    let (dequeued, queue) = with_existing_metadata_mut(&app, &session_id, |metadata| {
+    let (mut dequeued, queue) = with_existing_metadata_mut(&app, &session_id, |metadata| {
         let dequeued = dequeue_front_unless_held(metadata);
         let remaining = metadata.queued_messages.clone();
         (dequeued, remaining)
     })?;
-    if let Some(message) = &dequeued {
+    if let Some(message) = &mut dequeued {
         remember_dequeued_sender(message);
+        // A schedule names its MCP servers only (#122).
+        if let Some(config) =
+            super::mcp_resolve::queued_mcp_config(&app, message, &session_id, &worktree_path).await
+        {
+            message["mcpConfig"] = Value::from(config);
+        }
     }
 
     app.emit_all(
@@ -12004,10 +12023,7 @@ pub async fn list_pending_wakeups() -> Result<Vec<super::schedules::PendingWakeu
 
 /// List every pending schedule, soonest first.
 pub async fn list_schedules() -> Result<Vec<super::schedules::Schedule>, String> {
-    Ok(super::schedules::list()
-        .into_iter()
-        .map(super::schedules::Schedule::for_client)
-        .collect())
+    Ok(super::schedules::list())
 }
 
 /// Schedule a prompt into a session: once at `fire_at_unix` (seconds), or
@@ -12028,7 +12044,6 @@ pub async fn create_schedule(
         recurrence,
         options,
     )
-    .map(super::schedules::Schedule::for_client)
 }
 
 /// Change a schedule's prompt, name, target and time (Scheduled view).
@@ -12037,7 +12052,7 @@ pub async fn update_schedule(
     schedule_id: String,
     changes: super::schedules::ScheduleEdit,
 ) -> Result<super::schedules::Schedule, String> {
-    super::schedules::edit(&app, &schedule_id, changes).map(super::schedules::Schedule::for_client)
+    super::schedules::edit(&app, &schedule_id, changes)
 }
 
 /// Pause or resume a schedule.
@@ -12047,7 +12062,6 @@ pub async fn set_schedule_enabled(
     enabled: bool,
 ) -> Result<super::schedules::Schedule, String> {
     super::schedules::set_enabled(&app, &schedule_id, enabled)
-        .map(super::schedules::Schedule::for_client)
 }
 
 /// Run a schedule now. Returns the session the prompt went into.

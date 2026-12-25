@@ -20,6 +20,12 @@ Splitkick starts (#102). This includes:
 | stdin               | Scripts that need values (WSL launcher)               | `build_wsl_claude_script` exports env in the stdin-fed launcher, not in the inner `sh -c`                                                |
 | Private file (0600) | Config blobs that contain secrets (MCP configs)       | `chat/run_secrets.rs`                                                                                                                    |
 
+## Schedules
+
+`schedules.json` holds only the names of the MCP servers. The configs with
+their `env` are looked up when the run is sent and go through the per-run file
+below. See "MCP servers" in `scheduled-prompts.md` (#122).
+
 ## Per-run MCP config files
 
 `crate::chat::run_secrets::write_run_mcp_config(app_data_dir, session_id, json)`

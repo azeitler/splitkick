@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::AppHandle;
 
+use super::mcp_resolve::MCP_SERVERS_KEY;
 use super::private_store;
 use super::storage;
 use super::types::{RunStatus, ScheduledWakeup, Session, SessionMetadata};
@@ -242,9 +243,10 @@ pub struct Schedule {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_session_id: Option<String>,
     /// Settings captured from the composer toolbar when the user made the
-    /// schedule: the frontend `QueuedMessage` shape (backend, model,
-    /// provider, effort, mode, MCP config, attachments). `None` = use the
-    /// session's saved settings at fire time.
+    /// schedule, or changed with Edit: the frontend `QueuedMessage` shape
+    /// (backend, model, provider, effort, mode, attachments), with the MCP
+    /// servers by name only (`mcp_names_only`). `None` = use the session's
+    /// saved settings at fire time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template: Option<Value>,
     /// The last `HISTORY_LIMIT` fires, oldest first
@@ -299,17 +301,6 @@ impl Schedule {
         }
     }
 
-    /// The schedule as clients (also web access) see it: without the
-    /// template's `mcpConfig`, which holds MCP server env such as tokens.
-    /// The frontend never reads it back; the stored copy keeps it (#122).
-    pub fn for_client(mut self) -> Self {
-        if let Some(Value::Object(template)) = &mut self.template {
-            template.remove("mcpConfig");
-        }
-        self
-    }
-
-    /// The shape the frontend already renders for a pending wakeup.
     /// Remember one fire; the oldest ones go past `HISTORY_LIMIT`.
     fn record_run(&mut self, run: ScheduleRun) {
         self.history.push(run);
@@ -329,6 +320,33 @@ impl Schedule {
     }
 }
 
+/// Replace a template's `mcpConfig` (server configs with their `env`, so
+/// tokens) by the names of its servers in `enabledMcpServers`. The servers are
+/// looked up again for every run (`mcp_resolve::queued_mcp_config`), so a
+/// token is never in `schedules.json` and never goes stale (#122). Returns
+/// whether there was a config.
+fn mcp_names_only(template: &mut Option<Value>) -> bool {
+    let Some(Value::Object(fields)) = template else {
+        return false;
+    };
+    let Some(config) = fields.remove("mcpConfig") else {
+        return false;
+    };
+    let config = config
+        .as_str()
+        .and_then(|json| serde_json::from_str::<Value>(json).ok());
+    if let Some(servers) = config
+        .as_ref()
+        .and_then(|c| c.get("mcpServers"))
+        .and_then(Value::as_object)
+    {
+        fields
+            .entry(MCP_SERVERS_KEY)
+            .or_insert_with(|| servers.keys().cloned().collect());
+    }
+    true
+}
+
 /// In-memory copy of `schedules.json`. The mutex also serializes writes to
 /// the file.
 static SCHEDULES: Lazy<Mutex<Vec<Schedule>>> = Lazy::new(|| Mutex::new(Vec::new()));
@@ -344,13 +362,28 @@ fn schedules_path(app: &AppHandle) -> Result<PathBuf, String> {
     private_store::data_file(app, "schedules.json")
 }
 
+/// Read `schedules.json`. A file from before 1.8.1 holds the MCP config of
+/// each schedule, tokens included: keep the server names and write the file
+/// again (#122).
 fn read_file(app: &AppHandle) -> Result<Vec<Schedule>, String> {
-    private_store::read_list(&schedules_path(app)?)
+    let path = schedules_path(app)?;
+    // Only a write that was cut off leaves a temp file; it can hold tokens too.
+    let _ = std::fs::remove_file(path.with_extension("tmp"));
+    let mut list: Vec<Schedule> = private_store::read_list(&path)?;
+    let mut cleaned = 0;
+    for schedule in &mut list {
+        cleaned += usize::from(mcp_names_only(&mut schedule.template));
+    }
+    if cleaned > 0 {
+        private_store::write_list(&path, &list)?;
+        log::info!("schedules: removed the stored MCP config of {cleaned} schedule(s)");
+    }
+    Ok(list)
 }
 
 /// Change the list and save it, under one lock. The file is written only
-/// when `f` reports a change. Schedule templates hold the MCP config of
-/// their creation time (tokens), so the file is private (#122).
+/// when `f` reports a change. The file is private (#122): prompts can hold
+/// anything.
 fn update<T>(
     app: &AppHandle,
     f: impl FnOnce(&mut Vec<Schedule>) -> (bool, T),
@@ -563,6 +596,7 @@ pub fn create(
     };
     schedule.agent_id = agent_id;
     schedule.template = options.template.filter(Value::is_object);
+    mcp_names_only(&mut schedule.template);
     schedule.keep_run_sessions = keep_count(options.keep_run_sessions);
     add(app, schedule.clone())?;
     Ok(schedule)
@@ -1270,7 +1304,14 @@ async fn fire(app: &AppHandle, schedule: &Schedule) -> Result<Fired, String> {
         }
     };
 
-    let queued = enqueue(app, schedule, &session_id).inspect_err(|e| {
+    let missing = match &schedule.template {
+        Some(template) => {
+            super::mcp_resolve::missing_mcp_servers(app, template, &session_id, &worktree_path)
+                .await
+        }
+        None => Vec::new(),
+    };
+    let queued = enqueue(app, schedule, &session_id, &missing).inspect_err(|e| {
         log::warn!("schedules::fire: failed to enqueue schedule for session={session_id}: {e}");
     })?;
     let Some(queue) = queued else {
@@ -1542,11 +1583,13 @@ fn apply_fire_result(
 /// Append the schedule's prompt to the session's message queue and return
 /// the queue, or `None` when a repeat's earlier prompt is still in it.
 /// A session that never sent a message gets its metadata here, as
-/// `send_chat_message` would create it.
+/// `send_chat_message` would create it. `missing_servers`: MCP servers of the
+/// schedule that no longer exist; the prompt says so (#122).
 fn enqueue(
     app: &AppHandle,
     schedule: &Schedule,
     session_id: &str,
+    missing_servers: &[String],
 ) -> Result<Option<Vec<Value>>, String> {
     let session = find_session(app, session_id)
         .ok()
@@ -1572,10 +1615,26 @@ fn enqueue(
                 m.schedule_id = Some(schedule.id.clone());
                 m.schedule_name = Some(run_group_name(schedule));
             }
-            let message = queued_message(m, schedule, now_unix());
+            let mut message = queued_message(m, schedule, now_unix());
+            if !missing_servers.is_empty() {
+                message["message"] = Value::from(format!(
+                    "{}\n\n{}",
+                    schedule.prompt,
+                    missing_servers_note(missing_servers)
+                ));
+            }
             m.queued_messages.push(message);
             Ok(Some(m.queued_messages.clone()))
         },
+    )
+}
+
+/// The run goes on without a server that is gone, and its prompt says so:
+/// the user sees it in the chat and the model knows why a tool is missing.
+fn missing_servers_note(names: &[String]) -> String {
+    format!(
+        "(Note from the schedule: MCP server not found: {}. This run goes on without it.)",
+        names.join(", ")
     )
 }
 
@@ -1835,22 +1894,121 @@ mod tests {
         assert_eq!(long.unwrap().delay_seconds, MAX_DELAY_SECS);
     }
 
-    #[test]
-    fn clients_get_no_mcp_config() {
-        let mut schedule = repeating("with-mcp", 100);
-        schedule.template = Some(serde_json::json!({
-            "executionMode": "build",
-            "mcpConfig": "{\"mcpServers\":{\"x\":{\"env\":{\"TOKEN\":\"tok-123\"}}}}",
-        }));
+    /// An MCP config as the composer sends it, with a fake token.
+    fn mcp_config(server: &str) -> String {
+        serde_json::json!({
+            "mcpServers": { server: { "command": "x", "env": { "TOKEN": "SECRET-TOKEN-123" } } }
+        })
+        .to_string()
+    }
 
-        let sent = schedule.for_client();
+    // #122: a file of an older version loses its tokens on load and keeps
+    // everything else.
+    #[test]
+    fn an_old_file_loses_its_mcp_tokens_on_load() {
+        let (_temp, app) = app();
+        let path = schedules_path(&app).unwrap();
+        let mut old = repeating("old-mcp", 100);
+        old.template = Some(serde_json::json!({
+            "model": "m",
+            "mcpConfig": mcp_config("acme-tools"),
+        }));
+        let plain = repeating("plain", 100);
+        private_store::write_list(&path, &[old.clone(), plain.clone()]).unwrap();
+        // A write that was cut off left a copy behind.
+        std::fs::copy(&path, path.with_extension("tmp")).unwrap();
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("SECRET-TOKEN-123"));
+
+        let loaded = read_file(&app).unwrap();
+
+        old.template = Some(serde_json::json!({
+            "model": "m",
+            "enabledMcpServers": ["acme-tools"],
+        }));
+        assert_eq!(loaded, vec![old, plain]);
+        for entry in std::fs::read_dir(path.parent().unwrap()).unwrap().flatten() {
+            if entry.path().is_file() {
+                let text = std::fs::read_to_string(entry.path()).unwrap();
+                assert!(!text.contains("SECRET-TOKEN-123"), "{:?}", entry.path());
+            }
+        }
+        assert_eq!(read_file(&app).unwrap(), loaded);
+    }
+
+    #[test]
+    fn a_new_schedule_stores_server_names_only() {
+        let (_temp, app) = app();
+        session(&app, "mcp-new");
+        let schedule = create(
+            &app,
+            "mcp-new",
+            "p",
+            Some(4_000_000_000),
+            None,
+            ScheduleOptions {
+                template: Some(serde_json::json!({ "mcpConfig": mcp_config("acme-tools") })),
+                ..Default::default()
+            },
+        )
+        .unwrap();
 
         assert_eq!(
-            sent.template,
-            Some(serde_json::json!({ "executionMode": "build" }))
+            schedule.template,
+            Some(serde_json::json!({ "enabledMcpServers": ["acme-tools"] }))
         );
-        assert!(!serde_json::to_string(&sent).unwrap().contains("tok-123"));
-        assert_eq!(repeating("plain", 100).for_client().template, None);
+        let file = std::fs::read_to_string(schedules_path(&app).unwrap()).unwrap();
+        assert!(!file.contains("SECRET-TOKEN-123"));
+    }
+
+    // #122: the run gets the token of now, and says when a server is gone.
+    #[tokio::test]
+    async fn a_run_resolves_its_mcp_servers_when_it_is_sent() {
+        use super::super::mcp_resolve::{missing_mcp_servers, queued_mcp_config};
+        let (_temp, app) = app();
+        session(&app, "mcp-run");
+        let worktree = tempfile::tempdir().unwrap();
+        let dir = worktree.path().to_str().unwrap();
+        let write_token = |token: &str| {
+            let config = serde_json::json!({ "mcpServers": { "acme-tools-122": {
+                "command": "x", "env": { "TOKEN": token }
+            } } });
+            std::fs::write(worktree.path().join(".mcp.json"), config.to_string()).unwrap();
+        };
+        write_token("OLD-TOKEN");
+        let mut schedule = repeating("mcp-run", 100);
+        schedule.template = Some(serde_json::json!({
+            "backend": "claude",
+            "enabledMcpServers": ["acme-tools-122", "acme-gone-122"],
+        }));
+        let template = schedule.template.clone().unwrap();
+        let missing = missing_mcp_servers(&app, &template, "mcp-run", dir).await;
+        assert_eq!(missing, ["acme-gone-122"]);
+
+        let queue = enqueue(&app, &schedule, "mcp-run", &missing)
+            .unwrap()
+            .unwrap();
+        let text = queue[0]["message"].as_str().unwrap();
+        assert!(text.starts_with("p\n\n"));
+        assert!(text.contains("MCP server not found: acme-gone-122"));
+        assert!(!serde_json::to_string(&queue).unwrap().contains("OLD-TOKEN"));
+
+        // The token rotates while the prompt waits in the queue.
+        write_token("NEW-TOKEN");
+        let config = queued_mcp_config(&app, &queue[0], "mcp-run", dir)
+            .await
+            .unwrap();
+        assert!(config.contains("NEW-TOKEN"));
+        assert!(!config.contains("acme-gone-122"));
+
+        // No server left: an empty config, not the session's servers.
+        std::fs::remove_file(worktree.path().join(".mcp.json")).unwrap();
+        let config = queued_mcp_config(&app, &queue[0], "mcp-run", dir).await;
+        assert_eq!(config.as_deref(), Some(r#"{"mcpServers":{}}"#));
+        // A message that names no servers keeps the saved choice.
+        let none = queued_mcp_config(&app, &serde_json::json!({}), "mcp-run", dir).await;
+        assert_eq!(none, None);
     }
 
     #[test]
@@ -1970,7 +2128,7 @@ mod tests {
         session(&app, "fire-1");
         let schedule = create_simple(&app, "fire-1", "check the build", Some(0), None).unwrap();
 
-        let queue = enqueue(&app, &schedule, "fire-1").unwrap().unwrap();
+        let queue = enqueue(&app, &schedule, "fire-1", &[]).unwrap().unwrap();
 
         assert_eq!(queue.len(), 1);
         assert_eq!(queue[0]["message"], "check the build");
@@ -1993,9 +2151,15 @@ mod tests {
         )
         .unwrap();
 
-        assert_eq!(enqueue(&app, &repeat, "stack-1").unwrap().unwrap().len(), 1);
-        assert_eq!(enqueue(&app, &repeat, "stack-1").unwrap(), None);
-        assert_eq!(enqueue(&app, &repeat, "stack-1").unwrap(), None);
+        assert_eq!(
+            enqueue(&app, &repeat, "stack-1", &[])
+                .unwrap()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(enqueue(&app, &repeat, "stack-1", &[]).unwrap(), None);
+        assert_eq!(enqueue(&app, &repeat, "stack-1", &[]).unwrap(), None);
         let metadata = storage::load_metadata(&app, "stack-1").unwrap().unwrap();
         assert_eq!(metadata.queued_messages.len(), 1);
 
@@ -2005,7 +2169,13 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        assert_eq!(enqueue(&app, &repeat, "stack-1").unwrap().unwrap().len(), 1);
+        assert_eq!(
+            enqueue(&app, &repeat, "stack-1", &[])
+                .unwrap()
+                .unwrap()
+                .len(),
+            1
+        );
     }
 
     fn run_session(id: &str, schedule_id: Option<&str>, created_at: u64) -> Session {
@@ -2051,14 +2221,14 @@ mod tests {
         )
         .unwrap();
 
-        enqueue(&app, &daily, "mark-run").unwrap().unwrap();
+        enqueue(&app, &daily, "mark-run", &[]).unwrap().unwrap();
         let run = storage::load_metadata(&app, "mark-run").unwrap().unwrap();
         assert_eq!(run.schedule_id.as_deref(), Some(daily.id.as_str()));
         assert_eq!(run.schedule_name.as_deref(), Some("Daily report"));
         assert_eq!(run.to_session().schedule_id, run.schedule_id);
 
         daily.target = ScheduleTarget::Session;
-        enqueue(&app, &daily, "mark-own").unwrap().unwrap();
+        enqueue(&app, &daily, "mark-own", &[]).unwrap().unwrap();
         let own = storage::load_metadata(&app, "mark-own").unwrap().unwrap();
         assert_eq!(own.schedule_id, None);
     }
@@ -2235,8 +2405,11 @@ mod tests {
         let (_temp, app) = app();
         session(&app, "stack-2");
         let once = create_simple(&app, "stack-2", "a", Some(4_000_000_000), None).unwrap();
-        enqueue(&app, &once, "stack-2").unwrap().unwrap();
-        assert_eq!(enqueue(&app, &once, "stack-2").unwrap().unwrap().len(), 2);
+        enqueue(&app, &once, "stack-2", &[]).unwrap().unwrap();
+        assert_eq!(
+            enqueue(&app, &once, "stack-2", &[]).unwrap().unwrap().len(),
+            2
+        );
     }
 
     #[test]
@@ -2453,7 +2626,7 @@ mod tests {
             "model": "claude-fable-5",
             "backend": "claude",
             "executionMode": "yolo",
-            "mcpConfig": "{}",
+            "enabledMcpServers": ["acme-tools"],
             "pendingFiles": [{ "id": "f", "relativePath": "a.rs" }],
         }));
 
@@ -2461,7 +2634,10 @@ mod tests {
 
         assert_eq!(message["model"], "claude-fable-5");
         assert_eq!(message["executionMode"], "yolo");
-        assert_eq!(message["mcpConfig"], "{}");
+        assert_eq!(
+            message["enabledMcpServers"],
+            serde_json::json!(["acme-tools"])
+        );
         assert_eq!(message["message"], "run the checks");
         assert_eq!(message["scheduleId"], "tpl");
         assert_ne!(message["id"], "old");
@@ -2855,7 +3031,7 @@ mod tests {
             create_simple(&app, &session_id, "first prompt", Some(4_000_000_000), None).unwrap();
         assert_eq!(schedule.worktree_id, "fresh-wt");
 
-        let queue = enqueue(&app, &schedule, &session_id).unwrap().unwrap();
+        let queue = enqueue(&app, &schedule, &session_id, &[]).unwrap().unwrap();
         assert_eq!(queue[0]["message"], "first prompt");
         let metadata = storage::load_metadata(&app, &session_id).unwrap().unwrap();
         assert_eq!(metadata.worktree_id, "fresh-wt");
@@ -2873,7 +3049,7 @@ mod tests {
         storage::load_index(&app, "w1").unwrap();
 
         assert_eq!(
-            enqueue(&app, &schedule, "deleted-1").unwrap_err(),
+            enqueue(&app, &schedule, "deleted-1", &[]).unwrap_err(),
             "The session no longer exists"
         );
         let metadata = storage::load_metadata(&app, "deleted-1").unwrap().unwrap();

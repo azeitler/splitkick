@@ -28,6 +28,12 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   restore. It now copies them, each one once. The next backup adds the copies
   that are missing. (#177)
 
+- **No tokens in the schedules file.** A schedule stored the configuration of
+  its MCP servers, tokens included. It now stores only the server names and
+  looks up the servers for each run, so a changed token also works. Existing
+  schedules are converted at the first start. When a server no longer exists,
+  the run goes on without it and its prompt says so. (#122)
+
 ## [1.8.0] - 2026-12-23
 
 Built on Jean 0.1.73.
