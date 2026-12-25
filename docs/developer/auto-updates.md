@@ -25,6 +25,10 @@ Automatic update checking and installation system using Tauri's updater plugin, 
   tauri-plugin-updater resource), so it cannot be installed on a normal
   quit. The next start checks again and offers the update before any new
   download.
+- Before the install, `prepare_restart` lets messages that are just starting get
+  their CLI process (at most 15 s, #183). On Windows `install()` ends the app
+  itself. After a failed install, `cancel_restart` allows new messages again.
+  See "No message is lost at a restart" in `architecture-guide.md`.
 
 **Rules (#135):**
 

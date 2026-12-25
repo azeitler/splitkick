@@ -29,6 +29,7 @@ mod private_store;
 pub mod project_preset;
 pub mod recap;
 pub mod registry;
+pub(crate) mod restart_hold;
 pub mod run_log;
 pub mod run_secrets;
 pub mod schedules;

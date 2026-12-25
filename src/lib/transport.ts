@@ -186,6 +186,8 @@ const DESKTOP_ONLY_COMMANDS = new Set([
   'take_webview_recovery',
   'set_window_vibrancy',
   'relaunch_app',
+  'prepare_restart',
+  'cancel_restart',
   'native_updater_active',
   'check_native_update',
   'native_update_prepared',
@@ -257,6 +259,8 @@ const LOCAL_SHELL_COMMANDS = new Set([
   'set_window_vibrancy',
   // An update installs into this app, so the restart is this app's too.
   'relaunch_app',
+  'prepare_restart',
+  'cancel_restart',
   'native_updater_active',
   'check_native_update',
   'native_update_prepared',

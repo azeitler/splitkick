@@ -16,6 +16,13 @@ and this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html)
   longer marks another run of the session as cancelled, and a turn that survived
   the restart can be cancelled at once. (#197)
 
+- **A restart no longer loses a message that was just sent.** A message sent a
+  few seconds before an update restart or a quit could end as "Response lost".
+  The app now waits up to 15 seconds until the agent of such a message runs.
+  A message that comes during this wait is queued and sent after the restart.
+  If the app ends before the agent started, the message is sent again once at
+  the next start. (#183)
+
 - **Session backup includes artifact versions.** The backup skipped the stored
   copies of artifact versions, so older versions could not be opened after a
   restore. It now copies them, each one once. The next backup adds the copies

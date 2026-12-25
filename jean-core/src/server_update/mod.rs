@@ -344,7 +344,7 @@ pub async fn apply_server_update(app: AppHandle) -> Result<ServerUpdateApplyResu
     }
     report(HostInstallPhase::Restarting, None);
 
-    schedule_restart();
+    schedule_restart(app.clone());
 
     Ok(ServerUpdateApplyResult {
         success: true,
@@ -635,9 +635,10 @@ fn install_binary_atomically(binary: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn schedule_restart() {
-    tokio::spawn(async {
+fn schedule_restart(app: AppHandle) {
+    tokio::spawn(async move {
         tokio::time::sleep(RESTART_GRACE).await;
+        crate::finish_pending_sends(app).await;
         if let Err(error) = restart_server_process() {
             log::error!("Failed to restart {SERVER_BINARY} after update: {error}");
             // Last resort: exit and hope a process supervisor restarts us.

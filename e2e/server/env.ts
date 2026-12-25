@@ -30,10 +30,11 @@ export const SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
 /** Stop the process and wait until it is gone. */
 export async function stopAndWait(
   pid: number,
-  signal: NodeJS.Signals = 'SIGTERM'
+  signal: NodeJS.Signals = 'SIGTERM',
+  seconds = 10
 ): Promise<void> {
   process.kill(pid, signal)
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < seconds * 10; i++) {
     try {
       process.kill(pid, 0)
     } catch {
@@ -41,5 +42,5 @@ export async function stopAndWait(
     }
     await new Promise(done => setTimeout(done, 100))
   }
-  throw new Error(`server ${pid} did not stop in 10 s`)
+  throw new Error(`server ${pid} did not stop in ${seconds} s`)
 }

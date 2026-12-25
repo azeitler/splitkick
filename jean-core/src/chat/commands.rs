@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use super::naming::{spawn_naming_task, NamingRequest};
 use super::registry::{cancel_process, cancel_process_if_running};
+use super::restart_hold::{REFUSED, RESTART_HOLD};
 use super::run_log;
 use super::storage::{
     cleanup_combined_context_files, delete_session_data, get_base_index_path, get_data_dir,
@@ -212,9 +213,179 @@ pub(crate) fn has_active_send(session_id: &str) -> bool {
 /// already has an active request": a new message must go into the queue
 /// (#156).
 pub fn session_busy_for_new_message(app: &AppHandle, session_id: &str) -> bool {
-    has_active_send(session_id)
+    RESTART_HOLD.is_held()
+        || has_active_send(session_id)
         || super::registry::is_session_actively_managed(session_id)
         || saved_run_still_works(app, session_id)
+}
+
+/// The app is about to restart or quit: no new send starts.
+pub(crate) fn restart_pending() -> bool {
+    RESTART_HOLD.is_held()
+}
+
+/// `send_chat_message` refused the message before it did anything with it: it
+/// belongs (back) into the queue.
+pub(crate) fn is_send_refused(error: &str) -> bool {
+    error.contains("already has an active request") || error.contains(REFUSED)
+}
+
+/// Accepted messages that a restart would lose now: no saved process yet, and
+/// not ended either. A send holds its slot for the whole turn, so the slot
+/// alone says nothing (#183).
+fn sends_without_process(app: &AppHandle) -> Vec<String> {
+    // The handed-out messages first: a send takes its slot before it claims
+    // one, so a message is always seen in one of the two places.
+    let mut sessions = RESTART_HOLD.handed_out_sessions();
+    sessions.extend(
+        active_send_session_ids()
+            .into_iter()
+            .filter(|session_id| !send_has_process(app, session_id)),
+    );
+    sessions
+}
+
+fn send_has_process(app: &AppHandle, session_id: &str) -> bool {
+    let saved = load_metadata(app, session_id)
+        .ok()
+        .flatten()
+        .is_some_and(|metadata| {
+            metadata.runs.iter().any(|run| {
+                matches!(run.status, RunStatus::Running | RunStatus::Resumable)
+                    && (run.pid.is_some() || run.codex_turn_id.is_some())
+            })
+        });
+    // A Codex turn is registered with an empty id before it is requested.
+    let codex_turn_starts =
+        super::registry::get_codex_turn(session_id).is_some_and(|(_, turn_id)| turn_id.is_empty());
+    saved || (super::registry::is_session_actively_managed(session_id) && !codex_turn_starts)
+}
+
+/// Call this before the app ends, on every path. New sends stop, and every
+/// accepted one gets its process or ends first. Blocks for a limited time;
+/// returns at once when no send is starting. False when one still hangs (#183).
+pub fn finish_pending_sends(app: &AppHandle) -> bool {
+    RESTART_HOLD.wait(|| sends_without_process(app))
+}
+
+/// The restart was called off (the update did not install).
+pub fn resume_sends(app: &AppHandle) {
+    RESTART_HOLD.release();
+    start_interrupted_queues(app);
+}
+
+/// Start the messages that a restart stopped: those whose CLI never started and
+/// those that came while the app waited. No client has to ask for it. Other
+/// queues are left alone.
+pub fn start_interrupted_queues(app: &AppHandle) {
+    let sessions = match super::storage::list_all_session_ids(app) {
+        Ok(sessions) => sessions,
+        Err(e) => {
+            log::error!("Failed to look for interrupted messages: {e}");
+            return;
+        }
+    };
+    for session_id in sessions {
+        let Ok(Some(metadata)) = load_metadata(app, &session_id) else {
+            continue;
+        };
+        let never_started = metadata.unsent.as_ref().is_some_and(|unsent| {
+            metadata
+                .runs
+                .iter()
+                .any(|run| run.run_id == unsent.run_id && run.status == RunStatus::Running)
+        });
+        let interrupted = never_started
+            || metadata
+                .queued_messages
+                .iter()
+                .any(|message| message[run_log::AFTER_RESTART] == true);
+        if interrupted
+            && metadata.archived_at.is_none()
+            && worktree_archived_at(app, &metadata.worktree_id).is_none()
+        {
+            drain_session_queue(app, &metadata.worktree_id, &session_id);
+        }
+    }
+}
+
+/// Take the front message out of the queue to send it. While the app waits for
+/// a restart the queue stays, marked for the next start.
+fn hand_out_front(metadata: &mut super::types::SessionMetadata) -> Option<Value> {
+    let front = metadata.queued_messages.first()?;
+    if RESTART_HOLD.hand_out(&metadata.id, front) {
+        return Some(metadata.queued_messages.remove(0));
+    }
+    mark_queue_after_restart(metadata);
+    None
+}
+
+fn mark_queue_after_restart(metadata: &mut super::types::SessionMetadata) {
+    for message in &mut metadata.queued_messages {
+        message[run_log::AFTER_RESTART] = Value::Bool(true);
+    }
+}
+
+/// End a run whose CLI cannot be started. The caller reports the error, so
+/// nothing may send the message again later.
+fn fail_before_start(
+    app: &AppHandle,
+    session_id: &str,
+    run_id: &str,
+    writer: &mut run_log::RunLogWriter,
+) {
+    if let Err(e) = writer.crash() {
+        log::error!("Failed to end run {run_id} of session {session_id}: {e}");
+    }
+    if let Err(e) = run_log::delete_input_file(app, session_id, run_id) {
+        log::warn!("Failed to delete the input file of run {run_id}: {e}");
+    }
+}
+
+/// The prompt of a send as a queued message, to send it again when its CLI
+/// never starts. No MCP config: it can hold tokens, and a queued message
+/// without one gets the session's servers.
+#[allow(clippy::too_many_arguments)]
+fn unsent_request(
+    message: &str,
+    model: Option<&str>,
+    execution_mode: Option<&str>,
+    thinking_level: Option<&ThinkingLevel>,
+    effort_level: Option<&EffortLevel>,
+    parallel_execution_prompt: Option<&str>,
+    ai_language: Option<&str>,
+    allowed_tools: Option<&[String]>,
+    chrome_enabled: Option<bool>,
+    custom_profile_name: Option<&str>,
+    backend: &Backend,
+    sent_by: Option<&super::types::SentBy>,
+) -> Value {
+    let mut request = serde_json::json!({
+        "id": Uuid::new_v4().to_string(),
+        "message": message,
+        "queuedAt": now() * 1000,
+        "pendingImages": [],
+        "pendingFiles": [],
+        "pendingSkills": [],
+        "pendingTextFiles": [],
+        "model": model,
+        "provider": custom_profile_name,
+        "customProfileName": custom_profile_name,
+        "executionMode": execution_mode,
+        "thinkingLevel": thinking_level,
+        "effortLevel": effort_level,
+        "parallelExecutionPrompt": parallel_execution_prompt,
+        "aiLanguage": ai_language,
+        "chromeEnabled": chrome_enabled,
+        "commandAllowedTools": allowed_tools,
+        "allowAllTools": allowed_tools.is_none(),
+        "backend": backend,
+    });
+    if let Some(fields) = request.as_object_mut() {
+        fields.retain(|_, value| !value.is_null());
+    }
+    set_queued_sender(&mut request, sent_by);
+    request
 }
 
 /// A saved run of the session is still working. After a restart this is the
@@ -1451,6 +1622,17 @@ async fn drain_backend_queue(
     session_id: String,
 ) {
     loop {
+        if RESTART_HOLD.is_held() {
+            log::info!("[QueueDrain] restart pending, queue stays session={session_id}");
+            let marked = super::storage::update_metadata_if_exists(&app, &session_id, |metadata| {
+                mark_queue_after_restart(metadata);
+                !metadata.queued_messages.is_empty()
+            });
+            if let Err(e) = marked {
+                log::error!("[QueueDrain] failed to mark the queue session={session_id}: {e}");
+            }
+            return;
+        }
         if super::registry::is_session_actively_managed(&session_id) {
             // A Codex turn may be running — steer queued messages into it
             // instead of waiting for the run to finish (preference-gated).
@@ -1474,11 +1656,7 @@ async fn drain_backend_queue(
                 return (None, metadata.queued_messages.clone(), true);
             }
 
-            let dequeued = if metadata.queued_messages.is_empty() {
-                None
-            } else {
-                Some(metadata.queued_messages.remove(0))
-            };
+            let dequeued = hand_out_front(metadata);
             (dequeued, metadata.queued_messages.clone(), false)
         });
 
@@ -1551,8 +1729,8 @@ async fn drain_backend_queue(
             request.sent_by,
         )
         .await;
-        let lost_race = matches!(&sent, Err(e) if e.contains("already has an active request"));
-        if !lost_race && (schedule_id.is_some() || automation_id.is_some()) {
+        let refused = matches!(&sent, Err(e) if is_send_refused(e));
+        if !refused && (schedule_id.is_some() || automation_id.is_some()) {
             // A send can succeed while its run ended with an error (an expired
             // login): that run failed too (#165).
             let error = match &sent {
@@ -1588,13 +1766,15 @@ async fn drain_backend_queue(
             // Lost a send race against another consumer (frontend queue
             // processor or another client). Re-insert at the queue front so
             // the message is NOT lost — the active run's completion re-triggers
-            // the drain and retries it.
-            if e.contains("already has an active request") {
+            // the drain and retries it. A pending restart refuses it too: the
+            // next pass of this loop marks it for the next start.
+            if is_send_refused(&e) {
                 log::warn!(
                     "[QueueDrain] send race lost, requeueing at front session={session_id} message_id={queued_id}"
                 );
                 let requeued = with_existing_metadata_mut(&app, &session_id, |metadata| {
                     metadata.queued_messages.insert(0, queued.clone());
+                    RESTART_HOLD.put_back(&session_id);
                     metadata.queued_messages.clone()
                 });
                 if let Ok(queue) = requeued {
@@ -1603,6 +1783,9 @@ async fn drain_backend_queue(
                         &serde_json::json!({ "sessionId": session_id, "queue": queue }),
                     )
                     .ok();
+                }
+                if RESTART_HOLD.is_held() {
+                    continue;
                 }
                 return;
             }
@@ -3319,13 +3502,25 @@ pub async fn send_chat_message(
     // follows nor one that outlived the last app process (#197). One session
     // never has two CLI processes. The callers put a refused message (back)
     // into the queue.
+    // Under the same lock: a send either has its slot before a restart begins
+    // to wait, or it is refused (#183).
+    let mut restarting = false;
     let Some(_send_claim) = SendClaim::try_acquire_if(&session_id, || {
-        !super::registry::is_session_actively_managed(&session_id)
+        restarting = RESTART_HOLD.is_held();
+        !restarting
+            && !super::registry::is_session_actively_managed(&session_id)
             && !saved_run_still_works(&app, &session_id)
     }) else {
+        if restarting {
+            log::warn!("[SendChat] REJECTED session={session_id} — a restart is pending");
+            return Err(REFUSED.to_string());
+        }
         log::warn!("[SendChat] REJECTED session={session_id} — a run is active (duplicate send)");
         return Err("Session already has an active request".to_string());
     };
+    let handed_out = RESTART_HOLD.claim(&session_id, |queued| {
+        build_queued_message_with_refs(queued).is_ok_and(|text| text == message)
+    });
     settle_dead_runs(&app, &session_id);
 
     // Load sessions
@@ -3994,6 +4189,23 @@ pub async fn send_chat_message(
         _ => effort_level.as_ref().and_then(|e| e.effort_value()),
     };
 
+    let unsent = handed_out.unwrap_or_else(|| {
+        unsent_request(
+            &message,
+            model.as_deref(),
+            execution_mode.as_deref(),
+            thinking_level.as_ref(),
+            effort_level.as_ref(),
+            parallel_execution_prompt.as_deref(),
+            ai_language.as_deref(),
+            allowed_tools.as_deref(),
+            chrome_enabled,
+            custom_profile_name.as_deref(),
+            &effective_backend,
+            sent_by.as_ref(),
+        )
+    });
+
     // Start NDJSON run log for crash recovery
     let mut run_log_writer = run_log::start_run(
         &app,
@@ -4010,6 +4222,7 @@ pub async fn send_chat_message(
         Some(effective_backend.clone()),
         custom_profile_name.as_deref(),
         sent_by,
+        unsent,
     )?;
 
     // Get file paths for detached execution
@@ -4020,17 +4233,23 @@ pub async fn send_chat_message(
     // Snapshot the worktree before the agent can modify files so the user can
     // review AI changes and restore individual files or the whole tree later.
     // Failures are non-fatal — chat should still proceed.
-    let checkpoint_id = match crate::projects::checkpoints::create_checkpoint(
-        &app,
-        crate::projects::checkpoints::CreateCheckpointArgs {
-            worktree_id: worktree_id.clone(),
-            worktree_path: worktree_path.clone(),
-            session_id: session_id.clone(),
-            run_id: Some(run_id.clone()),
-            user_message_id: Some(user_message_id.clone()),
-            user_message: message.clone(),
-        },
-    ) {
+    // Not on an async worker: git can take long here, and a server that is
+    // asked to stop would not see the signal meanwhile (#183).
+    let checkpoint_app = app.clone();
+    let checkpoint_args = crate::projects::checkpoints::CreateCheckpointArgs {
+        worktree_id: worktree_id.clone(),
+        worktree_path: worktree_path.clone(),
+        session_id: session_id.clone(),
+        run_id: Some(run_id.clone()),
+        user_message_id: Some(user_message_id.clone()),
+        user_message: message.clone(),
+    };
+    let checkpoint = tauri::async_runtime::spawn_blocking(move || {
+        crate::projects::checkpoints::create_checkpoint(&checkpoint_app, checkpoint_args)
+    })
+    .await
+    .unwrap_or_else(|e| Err(e.to_string()));
+    let checkpoint_id = match checkpoint {
         Ok(cp) => {
             let cp_id = cp.id.clone();
             if let Err(e) = with_metadata_mut(
@@ -4072,7 +4291,10 @@ pub async fn send_chat_message(
 
     // Write input file with the effective backend prompt. Hidden handoff context
     // is intentionally not stored as the visible user message in metadata.
-    run_log::write_input_file(&app, &session_id, &run_id, &message_for_backend)?;
+    if let Err(e) = run_log::write_input_file(&app, &session_id, &run_id, &message_for_backend) {
+        fail_before_start(&app, &session_id, &run_id, &mut run_log_writer);
+        return Err(e);
+    }
 
     // Use passed parameter for parallel execution prompt (None = disabled)
     let parallel_execution_prompt = parallel_execution_prompt.filter(|p| !p.trim().is_empty());
@@ -4253,6 +4475,13 @@ pub async fn send_chat_message(
     let thread_codex_search = codex_search_enabled;
     let thread_codex_multi_agent = codex_multi_agent_enabled;
     let thread_codex_max_threads = codex_max_agent_threads;
+
+    // From here on the CLI may see the prompt, so it is never sent again. It
+    // must not start when that is not on disk.
+    if let Err(e) = run_log::mark_prompt_sent(&app, &session_id) {
+        fail_before_start(&app, &session_id, &run_id, &mut run_log_writer);
+        return Err(e);
+    }
 
     // For OpenCode sessions: create a cancel flag so we can signal the blocking HTTP thread.
     // Register it before spawning so cancel_process can find it immediately.
@@ -10751,6 +10980,7 @@ pub async fn enqueue_message(
     set_queued_sender(&mut message, sent_by.as_ref());
     let queue = with_existing_metadata_mut(&app, &session_id, |metadata| {
         metadata.queued_messages.push(message);
+        RESTART_HOLD.put_back(&session_id);
         metadata.queued_messages.clone()
     })?;
 
@@ -10788,7 +11018,7 @@ fn dequeue_front_unless_held(
     if metadata.waiting_for_input || turn_in_flight || metadata.queued_messages.is_empty() {
         None
     } else {
-        Some(metadata.queued_messages.remove(0))
+        hand_out_front(metadata)
     }
 }
 
@@ -12925,6 +13155,102 @@ mod tests {
             let _ = self.child.kill();
             let _ = self.child.wait();
         }
+    }
+
+    /// Issue #183: a send holds its slot for the whole turn. Only one whose
+    /// run has no saved process yet holds up a restart.
+    #[cfg(unix)]
+    #[test]
+    fn a_restart_waits_only_for_a_send_without_a_process() {
+        let leftover = LeftoverRun::new("restart-waits", "running");
+        let waits = || sends_without_process(&leftover.app).contains(&leftover.session_id);
+        assert!(!waits(), "no send");
+
+        let claim = SendClaim::try_acquire(&leftover.session_id).unwrap();
+        assert!(!waits(), "its process is saved");
+
+        with_existing_metadata_mut(&leftover.app, &leftover.session_id, |m| {
+            m.runs[0].pid = None
+        })
+        .unwrap();
+        assert!(waits(), "its CLI has not started");
+
+        // Codex registers the turn before the app-server knows it.
+        let register = |turn: &str| {
+            crate::chat::registry::register_codex_turn(
+                leftover.session_id.clone(),
+                "thread".to_string(),
+                turn.to_string(),
+            )
+        };
+        assert!(register(""));
+        assert!(waits(), "the Codex turn is only requested");
+        assert!(register("turn"));
+        assert!(!waits(), "the Codex turn runs");
+        crate::chat::registry::unregister_codex_turn(&leftover.session_id);
+
+        drop(claim);
+        assert!(!waits(), "the send ended");
+    }
+
+    /// Issue #183: what a send saves for a second try gives the same send.
+    #[tokio::test]
+    async fn an_unsent_prompt_is_a_queued_message_with_the_same_settings() {
+        let temp = tempfile::tempdir().unwrap();
+        let app =
+            crate::runtime::RuntimeContext::new(temp.path().into(), temp.path().into()).unwrap();
+        let tools = vec!["Edit".to_string()];
+        let request = unsent_request(
+            "go",
+            Some("model-a"),
+            Some("build"),
+            Some(&ThinkingLevel::Think),
+            Some(&EffortLevel::High),
+            Some("in parallel"),
+            Some("German"),
+            Some(&tools),
+            Some(true),
+            Some("profile"),
+            &Backend::Codex,
+            Some(&alice()),
+        );
+        let send = queued_message_to_send_request(&app, &request)
+            .await
+            .unwrap();
+        assert_eq!(send.message, "go");
+        assert_eq!(send.model.as_deref(), Some("model-a"));
+        assert_eq!(send.execution_mode.as_deref(), Some("build"));
+        assert_eq!(send.thinking_level, Some(ThinkingLevel::Think));
+        assert_eq!(send.effort_level, Some(EffortLevel::High));
+        assert_eq!(
+            send.parallel_execution_prompt.as_deref(),
+            Some("in parallel")
+        );
+        assert_eq!(send.ai_language.as_deref(), Some("German"));
+        assert!(send.allowed_tools.unwrap().contains(&"Edit".to_string()));
+        assert_eq!(send.chrome_enabled, Some(true));
+        assert_eq!(send.custom_profile_name.as_deref(), Some("profile"));
+        assert_eq!(send.backend.as_deref(), Some("codex"));
+        assert_eq!(send.sent_by, Some(alice()));
+
+        let all_tools = unsent_request(
+            "go",
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            &Backend::Claude,
+            None,
+        );
+        let send = queued_message_to_send_request(&app, &all_tools)
+            .await
+            .unwrap();
+        assert!(send.allowed_tools.is_none());
     }
 
     /// Issue #197: after a restart the registry is empty. The saved run says

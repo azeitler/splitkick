@@ -670,6 +670,38 @@ is the guard, because the app, Web Access, schedules and MCP can all send.
 - The registry holds one pid per session. A run's cleanup passes its own pid to
   `unregister_process`. A tailer that no longer finds its own pid was cancelled.
 
+## No message is lost at a restart
+
+Between "accepted" and "the CLI runs" a message has no process that the next
+start could follow. A restart in that window lost it (#183). Two parts cover it.
+
+**Before the app ends** (`chat/restart_hold.rs`): `finish_pending_sends` stops new
+sends, then waits until every session in `ACTIVE_SENDS` has a saved process or
+has ended, at most 15 s. With no send in the window it returns at once.
+
+- A send that comes meanwhile is refused with `REFUSED` and its caller queues it
+  (`is_send_refused`, `isDuplicateSendError`). Queues hand nothing out; their
+  messages get `afterRestart`.
+- Every way to end the app must reach it. `shutdown_runtime` calls it: a quit, the
+  relaunch helper, Sparkle, a logout (`RunEvent::Exit`, `ExitRequested`). Paths
+  with no exit event call it themselves: `restart_now` (`AppHandle::restart` on
+  the main thread), `prepare_restart` (before the Tauri updater's `install()`,
+  which ends the app on Windows; `cancel_restart` undoes it), the server's
+  shutdown signal and its self-update. Do not call `app.restart()` directly.
+- On the desktop the wait blocks the main thread. Code between the send's claim
+  and its CLI start must therefore not wait for the main thread.
+
+**After a crash or the time limit:** `start_run` saves the prompt in
+`SessionMetadata.unsent` together with the run, and `mark_prompt_sent` removes it
+just before the CLI starts. A `Running` run of an earlier app process that still
+has it never reached the model: the recovery removes the run and puts the prompt
+at the front of the queue (`requeue_never_started`). This happens once per prompt
+(`resent`); the second time the run stays, as a crashed one. A crash after
+`mark_prompt_sent` is never sent again, because the CLI may have seen the prompt.
+
+`start_interrupted_queues` runs at the start and sends both kinds, also with no
+client. It leaves other queues alone.
+
 ## Errored runs
 
 Same pattern as the usage limit: `RunEntry.run_error` (`RunError { kind,

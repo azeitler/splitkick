@@ -164,6 +164,29 @@ describe('prompt outbox', () => {
     expect(draft()).toBe('')
   })
 
+  // The backend queues the text that was sent, with its refs (#183).
+  it('does not restore a sent prompt whose CLI never started', async () => {
+    outbox.trackPrompt({
+      id: 'direct',
+      sessionId: SID,
+      worktreeId: 'wt-1',
+      worktreePath: '/tmp/wt-1',
+      text: 'look',
+      message: 'look [file: a.ts]',
+      queued: queued('look'),
+    })
+    outbox.settlePrompt('direct')
+
+    await outbox.recoverOutbox(async () =>
+      session({
+        queued_messages: [queued('look [file: a.ts]', { id: 'resent' })],
+      })
+    )
+
+    expect(entries()).toEqual({})
+    expect(draft()).toBe('')
+  })
+
   it('an older message with the same text does not count as this prompt', async () => {
     const id = track('yes')
     outbox.settlePrompt(id)

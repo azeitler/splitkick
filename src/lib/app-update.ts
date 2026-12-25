@@ -174,13 +174,22 @@ function writeNotifiedVersion(version: string): void {
  * Install a downloaded update, then relaunch. Called only at relaunch time,
  * so the bundle is never replaced under a process that keeps running. When
  * the install fails, the app does not relaunch.
+ *
+ * The backend first lets starting messages get their CLI process: on Windows
+ * `install()` ends the app itself (#183).
  */
 export async function installAndRelaunch(
   downloaded: { install: () => Promise<void> } | null,
   relaunch: () => Promise<void>
 ): Promise<void> {
-  if (downloaded) await downloaded.install()
-  await relaunch()
+  await invoke('prepare_restart')
+  try {
+    if (downloaded) await downloaded.install()
+    await relaunch()
+  } catch (error) {
+    await invoke('cancel_restart')
+    throw error
+  }
 }
 
 /**

@@ -668,7 +668,31 @@ pub fn relaunch_app(app: AppHandle) -> Result<(), String> {
             return Ok(());
         }
     }
+    restart_now(&app)
+}
+
+/// `AppHandle::restart` ends the process on the main thread without an exit
+/// event, so the wait for starting sends (#183) happens here.
+pub(crate) fn restart_now(app: &AppHandle) -> ! {
+    jean_core::finish_pending_sends_blocking(&app.state::<CoreRuntime>().0);
     app.restart()
+}
+
+/// Before the Tauri updater installs: on Windows its installer ends this
+/// process at once, without an exit event (#183).
+#[tauri::command]
+pub async fn prepare_restart(runtime: State<'_, CoreRuntime>) -> Result<(), String> {
+    jean_core::finish_pending_sends(runtime.0.clone()).await;
+    Ok(())
+}
+
+/// The install failed after `prepare_restart`: the app keeps running.
+#[tauri::command]
+pub async fn cancel_restart(runtime: State<'_, CoreRuntime>) -> Result<(), String> {
+    let context = runtime.0.clone();
+    tauri::async_runtime::spawn_blocking(move || jean_core::resume_sends(&context))
+        .await
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

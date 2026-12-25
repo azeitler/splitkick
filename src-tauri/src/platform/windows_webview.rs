@@ -78,7 +78,7 @@ pub fn install_process_failed_recovery(app: &tauri::App) {
                     let app = app_handle.clone();
                     let _ = app_handle.run_on_main_thread(move || {
                         log::error!("Restarting Splitkick after WebView2 browser process exit");
-                        app.restart();
+                        crate::desktop_commands::restart_now(&app);
                     });
                 }
                 "reload" => {
@@ -91,7 +91,7 @@ pub fn install_process_failed_recovery(app: &tauri::App) {
                         let app = app_handle.clone();
                         let _ = app_handle.run_on_main_thread(move || {
                             log::error!("Restarting Splitkick after failed WebView2 Reload");
-                            app.restart();
+                            crate::desktop_commands::restart_now(&app);
                         });
                     }
                 }

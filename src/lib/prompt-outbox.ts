@@ -261,7 +261,11 @@ export function noteInputDraftChanged(
 export function isHeldByBackend(entry: OutboxEntry, session: Session): boolean {
   if (
     session.queued_messages?.some(
-      m => m.id === entry.id || m.message === entry.queued?.message
+      m =>
+        m.id === entry.id ||
+        m.message === entry.queued?.message ||
+        // Sent directly, but its CLI never started: the backend queued it (#183).
+        m.message === entry.message
     )
   ) {
     return true

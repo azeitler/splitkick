@@ -3443,11 +3443,15 @@ export async function persistRequeueFront(
 /**
  * True when send_chat_message rejected because another consumer (backend
  * queue drain, another client, or a concurrent local send) already started
- * a run for the session. Benign race — the message should be requeued.
+ * a run for the session, or because the app is about to restart (`REFUSED` in
+ * restart_hold.rs). Benign — the message should be requeued.
  */
 export function isDuplicateSendError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? '')
-  return message.includes('already has an active request')
+  return (
+    message.includes('already has an active request') ||
+    message.includes('Splitkick is about to restart')
+  )
 }
 
 /**

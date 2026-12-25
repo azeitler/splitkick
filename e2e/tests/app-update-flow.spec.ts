@@ -51,6 +51,8 @@ async function asReleasedDesktopApp(page: Page, version = VERSION) {
     const handlers = (window as any).__JEAN_E2E_MOCK__.invokeHandlers
     for (const cmd of [
       'relaunch_app',
+      'prepare_restart',
+      'cancel_restart',
       'send_native_notification',
       'set_tray_update_ready',
     ]) {
@@ -133,6 +135,11 @@ test.describe('App update flow (#135)', () => {
     const sequence = await calls(mockPage)
     expect(sequence.indexOf('install')).toBeGreaterThan(
       sequence.indexOf('download')
+    )
+    // Starting messages get their CLI before the install can end the app (#183).
+    expect(sequence.indexOf('prepare_restart null')).toBeGreaterThan(-1)
+    expect(sequence.indexOf('install')).toBeGreaterThan(
+      sequence.indexOf('prepare_restart null')
     )
     expect(sequence.indexOf('relaunch_app null')).toBeGreaterThan(
       sequence.indexOf('install')

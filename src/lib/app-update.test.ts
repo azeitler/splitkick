@@ -163,13 +163,22 @@ describe('resolveInstallPendingAction', () => {
 })
 
 describe('installAndRelaunch', () => {
+  beforeEach(() => {
+    vi.mocked(invoke).mockReset()
+    vi.mocked(invoke).mockResolvedValue(undefined)
+  })
+
   it('installs the downloaded update before the relaunch', async () => {
     const calls: string[] = []
+    // On Windows the installer ends the app, so the wait comes first (#183).
+    vi.mocked(invoke).mockImplementation(async command => {
+      calls.push(command)
+    })
     await installAndRelaunch(
       { install: async () => void calls.push('install') },
       async () => void calls.push('relaunch')
     )
-    expect(calls).toEqual(['install', 'relaunch'])
+    expect(calls).toEqual(['prepare_restart', 'install', 'relaunch'])
   })
 
   it('only relaunches when nothing was downloaded', async () => {
@@ -191,6 +200,8 @@ describe('installAndRelaunch', () => {
       )
     ).rejects.toThrow('bad signature')
     expect(relaunch).not.toHaveBeenCalled()
+    // The app keeps running: messages can be sent again.
+    expect(invoke).toHaveBeenLastCalledWith('cancel_restart')
   })
 })
 

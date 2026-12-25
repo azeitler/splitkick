@@ -540,6 +540,8 @@ pub fn run() {
             desktop_commands::set_open_at_login,
             desktop_commands::send_native_notification,
             desktop_commands::relaunch_app,
+            desktop_commands::prepare_restart,
+            desktop_commands::cancel_restart,
             native_update::native_updater_active,
             native_update::check_native_update,
             native_update::native_update_prepared,
@@ -597,7 +599,9 @@ pub fn run() {
         .build(context)
         .expect("error building Tauri application")
         .run(|app, event| match event {
-            tauri::RunEvent::Exit => jean_core::shutdown_runtime(),
+            tauri::RunEvent::Exit => {
+                jean_core::shutdown_runtime(&app.state::<CoreRuntime>().0);
+            }
             tauri::RunEvent::ExitRequested { api, code, .. } => {
                 let action = quit_policy::exit_action(
                     code,
@@ -627,7 +631,7 @@ pub fn run() {
                         }
                     }
                 } else {
-                    jean_core::shutdown_runtime();
+                    jean_core::shutdown_runtime(&app.state::<CoreRuntime>().0);
                 }
             }
             #[cfg(target_os = "macos")]

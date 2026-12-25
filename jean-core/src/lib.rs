@@ -88,6 +88,7 @@ pub use version::{app_version, release_version, set_app_version, set_release_ver
 // macOS app fallbacks, Windows .cmd wrappers).
 pub use chat::open_file_in_default_app;
 pub use chat::schedules::{set_run_notifier, ScheduledRunNotice};
+pub use chat::{finish_pending_sends as finish_pending_sends_blocking, resume_sends};
 pub use claude_cli::{
     claude_usage_renews_settled, get_claude_accounts_usage, refresh_claude_accounts_usage,
     ClaudeAccountUsage, ClaudeUsageLimitSnapshot, ClaudeUsageSnapshot, ClaudeUsageWindowSnapshot,
@@ -4961,7 +4962,9 @@ pub async fn start_runtime_services(context: RuntimeContext) -> Result<(), Strin
         preferences.wsl_distro.clone(),
     );
     session_backup::start_scheduler(context.clone());
-    sync_jean_mcp_socket_from_preferences(context, &preferences).await
+    let synced = sync_jean_mcp_socket_from_preferences(context.clone(), &preferences).await;
+    async_runtime::spawn_blocking(move || chat::start_interrupted_queues(&context));
+    synced
 }
 
 pub async fn set_project_avatar_from_path(
@@ -5026,7 +5029,10 @@ pub fn enabled_schedules() -> Vec<(String, u64)> {
         .collect()
 }
 
-pub fn shutdown_runtime() {
+/// Ends what this process runs. Every quit and most restarts of the desktop
+/// app come through here; it first lets starting sends finish (#183).
+pub fn shutdown_runtime(context: &RuntimeContext) {
+    chat::finish_pending_sends(context);
     terminal::cleanup_all_terminals();
     if !chat::has_running_sessions() {
         let _ = opencode_server::shutdown_managed_server();
@@ -5127,14 +5133,32 @@ pub async fn run_server() -> Result<(), String> {
         );
     *handle_state.lock().await = Some(handle);
 
+    let interrupted = context.clone();
+    async_runtime::spawn_blocking(move || chat::start_interrupted_queues(&interrupted));
+
     wait_for_shutdown_signal().await?;
+    // While the server still answers: a message that comes now is refused with
+    // a clear text or queued.
+    let all_started = finish_pending_sends(context.clone()).await;
     if let Some(handle) = handle_state.lock().await.take() {
         let _ = handle.shutdown_tx.send(());
     }
     terminal::cleanup_all_terminals();
     let _ = opencode_server::shutdown_managed_server();
     chat::codex_server::shutdown_server();
+    if !all_started {
+        // A send hangs in a blocking call, and the end of the async runtime
+        // would wait for it.
+        std::process::exit(0);
+    }
     Ok(())
+}
+
+/// `chat::finish_pending_sends` for async code.
+pub async fn finish_pending_sends(context: RuntimeContext) -> bool {
+    tokio::task::spawn_blocking(move || chat::finish_pending_sends(&context))
+        .await
+        .unwrap_or(false)
 }
 
 #[cfg(test)]

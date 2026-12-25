@@ -225,7 +225,8 @@ References: [winsparkle.h 0.9.4](https://github.com/vslavik/winsparkle/blob/v0.9
    not load the framework. Without the overlay the app keeps the Tauri updater.
 4. **Quit rules and save:** the updater delegate asks the main window to write
    its UI state (`native-update:prepare-relaunch`, at most 5 s) and calls
-   `background::authorise_relaunch()`.
+   `background::authorise_relaunch()`. The wait for starting messages (#183) is
+   in `shutdown_runtime`, so an install on quit has it too.
 5. **Frontend:** `src/lib/native-updater.ts`. Where Sparkle runs, the automatic
    check, "Check for Updates…" and the host update go to it, and the Tauri
    updater stays quiet. Nothing of the old update UI is removed (Phase 3).

@@ -273,6 +273,7 @@ pub(crate) fn prepare_forked_metadata(
     metadata.waiting_for_input = false;
     metadata.waiting_for_input_type = None;
     metadata.queued_messages.clear();
+    metadata.unsent = None;
     metadata.scheduled_wakeup = None;
 
     // A fork is not started by the source's parent; `forked_from` is its link.

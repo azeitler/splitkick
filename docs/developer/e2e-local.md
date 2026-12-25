@@ -132,7 +132,7 @@ agent, `tests/ui.ts`); `E2E_SERVER_BINARY` picks the binary.
 | Layer    | Where                                 | What                                                                                                                                                                                                                                             |
 | -------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Contract | `src-server/tests/server_contract.rs` | Spawns the binary: `--version`, unsafe flag combinations, `/healthz`, `/readyz`, `/api/auth`, `/api/invoke`, WebSocket invoke and `cache:invalidate` events, token auth, CORS, a generated token that survives a restart. No stub, no web build. |
-| UI       | `e2e/server/tests/*.spec.ts`          | The web UI served by the binary: boot and wrong token, a chat turn with the stub and a reload, a server restart (also while a turn runs, #197), and the setup wizard on a fresh server.                                                          |
+| UI       | `e2e/server/tests/*.spec.ts`          | The web UI served by the binary: boot and wrong token, a chat turn with the stub and a reload, a server restart (also while a turn runs, #197, and while a message is starting, #183), and the setup wizard on a fresh server.                   |
 
 Global setup starts two instances: `ready` (stub CLI, project `acme` with a
 worktree) and `fresh` (no AI CLI, PATH with system tools only, so a CLI

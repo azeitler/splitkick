@@ -8,9 +8,12 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use once_cell::sync::Lazy;
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::activity::{ActivityKind, NewActivity};
+use crate::http_server::EmitExt;
 
 use super::storage::{
     get_session_dir, list_all_session_ids, load_metadata, update_metadata_if_exists,
@@ -18,8 +21,16 @@ use super::storage::{
 };
 use super::types::{
     is_claude_compaction_summary_text, Backend, ChatMessage, ContentBlock, LimitHit,
-    LoadedMessages, MessageRole, RunEntry, RunError, RunErrorKind, RunStatus, ToolCall, UsageData,
+    LoadedMessages, MessageRole, RunEntry, RunError, RunErrorKind, RunStatus, SessionMetadata,
+    ToolCall, UnsentPrompt, UsageData,
 };
+
+/// Names this app process in `SessionMetadata::unsent`.
+static APP_INSTANCE: Lazy<String> = Lazy::new(|| Uuid::new_v4().to_string());
+
+/// Marks a queued message that the next start sends without waiting for a
+/// client: the restart itself stopped it.
+pub(crate) const AFTER_RESTART: &str = "afterRestart";
 
 // ============================================================================
 // Run Log Writer
@@ -436,6 +447,7 @@ pub fn start_run(
     backend: Option<Backend>,
     custom_profile_name: Option<&str>,
     sent_by: Option<crate::chat::types::SentBy>,
+    unsent_request: Value,
 ) -> Result<RunLogWriter, String> {
     let run_id = Uuid::new_v4().to_string();
     let now = now_timestamp();
@@ -523,6 +535,11 @@ pub fn start_run(
                 metadata.backend = b.clone();
             }
             metadata.runs.push(run_entry.clone());
+            metadata.unsent = Some(UnsentPrompt {
+                run_id: run_id.clone(),
+                instance: APP_INSTANCE.clone(),
+                request: unsent_request.clone(),
+            });
             Ok(())
         },
     )?;
@@ -543,6 +560,33 @@ pub fn start_run(
         run_id,
         file,
     })
+}
+
+/// The CLI of the run starts now: from here on its prompt must not be sent a
+/// second time. When this cannot be saved, the CLI must not start.
+pub fn mark_prompt_sent(app: &tauri::AppHandle, session_id: &str) -> Result<(), String> {
+    with_existing_metadata_mut(app, session_id, |metadata| metadata.unsent = None)
+}
+
+/// Put the prompt of a run whose CLI never started back at the front of the
+/// queue, and remove the run. Returns that run. Only once per prompt: if the
+/// app ends again at the same point, the run stays, as a crashed one (#183).
+fn requeue_never_started(metadata: &mut SessionMetadata) -> Option<RunEntry> {
+    let unsent = metadata.unsent.as_ref()?;
+    if unsent.instance == *APP_INSTANCE || unsent.request["resent"] == true {
+        return None;
+    }
+    let index = metadata.runs.iter().position(|run| {
+        run.run_id == unsent.run_id
+            && run.status == RunStatus::Running
+            && run.pid.is_none()
+            && run.codex_turn_id.is_none()
+    })?;
+    let mut request = metadata.unsent.take()?.request;
+    request["resent"] = Value::Bool(true);
+    request[AFTER_RESTART] = Value::Bool(true);
+    metadata.queued_messages.insert(0, request);
+    Some(metadata.runs.remove(index))
 }
 
 /// Write the input file for a detached Claude CLI run.
@@ -1717,6 +1761,7 @@ mod tests {
             Some(Backend::Claude),
             None,
             None,
+            serde_json::json!({ "id": "q", "message": "go" }),
         )
         .unwrap();
     }
@@ -1748,6 +1793,87 @@ mod tests {
         assert_eq!(run_status(&app, session_id), RunStatus::Crashed);
     }
 
+    /// The next app start: the run belongs to a process that is gone.
+    fn as_from_an_earlier_app(app: &RuntimeContext, session_id: &str) {
+        with_existing_metadata_mut(app, session_id, |m| {
+            m.unsent.as_mut().unwrap().instance = "earlier".to_string();
+        })
+        .unwrap();
+    }
+
+    /// #183: the app ended after the run was saved and before its CLI started.
+    /// The message goes back to the front of the queue, once.
+    #[test]
+    fn a_run_whose_cli_never_started_goes_back_into_the_queue_once() {
+        let temp = tempfile::tempdir().unwrap();
+        let app = RuntimeContext::new(temp.path().into(), temp.path().into()).unwrap();
+        let session_id = "session-183-never-started";
+        start_test_run(&app, session_id);
+        with_existing_metadata_mut(&app, session_id, |m| {
+            m.queued_messages
+                .push(serde_json::json!({ "id": "later", "message": "later" }));
+        })
+        .unwrap();
+        as_from_an_earlier_app(&app, session_id);
+
+        let recovered = recover_incomplete_runs(&app).unwrap();
+        assert!(recovered
+            .iter()
+            .any(|run| run.session_id == session_id && !run.resumable));
+        recover_incomplete_runs(&app).unwrap();
+
+        let metadata = load_metadata(&app, session_id).unwrap().unwrap();
+        assert!(metadata.runs.is_empty());
+        assert!(metadata.unsent.is_none());
+        let ids: Vec<_> = metadata.queued_messages.iter().map(|m| &m["id"]).collect();
+        assert_eq!(ids, ["q", "later"]);
+        assert_eq!(metadata.queued_messages[0]["resent"], true);
+        assert_eq!(metadata.queued_messages[0][AFTER_RESTART], true);
+        let logs = std::fs::read_dir(get_session_dir(&app, session_id).unwrap())
+            .unwrap()
+            .flatten()
+            .filter(|entry| entry.path().extension().is_some_and(|e| e == "jsonl"))
+            .count();
+        assert_eq!(logs, 0);
+    }
+
+    /// Nothing is sent again when the CLI may have started, when the message
+    /// was sent again before, or when this very process accepted it.
+    #[test]
+    fn a_message_that_may_have_been_sent_stays_a_crashed_run() {
+        let temp = tempfile::tempdir().unwrap();
+        let app = RuntimeContext::new(temp.path().into(), temp.path().into()).unwrap();
+        type Case = (&'static str, fn(&RuntimeContext, &str));
+        let cases: [Case; 4] = [
+            ("cli-started", |app, id| mark_prompt_sent(app, id).unwrap()),
+            ("has-pid", |app, id| {
+                as_from_an_earlier_app(app, id);
+                with_existing_metadata_mut(app, id, |m| m.runs[0].pid = Some(u32::MAX - 1))
+                    .unwrap();
+            }),
+            ("resent-before", |app, id| {
+                as_from_an_earlier_app(app, id);
+                with_existing_metadata_mut(app, id, |m| {
+                    m.unsent.as_mut().unwrap().request["resent"] = Value::Bool(true);
+                })
+                .unwrap();
+            }),
+            ("same-process", |_, _| {}),
+        ];
+        for (session_id, prepare) in cases {
+            start_test_run(&app, session_id);
+            prepare(&app, session_id);
+            recover_incomplete_runs(&app).unwrap();
+            assert_eq!(
+                run_status(&app, session_id),
+                RunStatus::Crashed,
+                "{session_id}"
+            );
+            let metadata = load_metadata(&app, session_id).unwrap().unwrap();
+            assert!(metadata.queued_messages.is_empty(), "{session_id}");
+        }
+    }
+
     /// The sender of a remote prompt is saved on the run and comes back on
     /// the user message, so every client sees who sent it.
     #[test]
@@ -1776,6 +1902,7 @@ mod tests {
             Some(Backend::Claude),
             None,
             Some(sender.clone()),
+            Value::Null,
         )
         .unwrap();
 
@@ -1971,6 +2098,7 @@ mod tests {
             Some(Backend::Claude),
             None,
             None,
+            Value::Null,
         )
         .unwrap();
 
@@ -2973,12 +3101,26 @@ pub(crate) fn recover_session_runs(
     recovered: &mut Vec<RecoveredRun>,
     closed_runs: &mut Vec<ClosedRun>,
 ) -> Result<(), String> {
+    let mut never_started = None;
     // Under the metadata lock: the JSONL reads below can take a while, and a
     // write in that window (a permission change, #101) must not be lost.
     update_metadata_if_exists(app, session_id, |metadata| {
         let metadata_backend = metadata.backend.clone();
 
-        let mut modified = false;
+        never_started =
+            requeue_never_started(metadata).map(|run| (run, metadata.queued_messages.clone()));
+        let mut modified = never_started.is_some();
+        if let Some((run, _)) = &never_started {
+            recovered.push(RecoveredRun {
+                session_id: session_id.to_string(),
+                worktree_id: metadata.worktree_id.clone(),
+                run_id: run.run_id.clone(),
+                user_message: run.user_message.clone(),
+                resumable: false,
+                execution_mode: run.execution_mode.clone(),
+                started_at: run.started_at,
+            });
+        }
 
         for run in &mut metadata.runs {
             // Handle both Running (normal crash recovery) and Resumable (stale from
@@ -3120,6 +3262,21 @@ pub(crate) fn recover_session_runs(
 
         modified
     })?;
+    if let Some((run, queue)) = never_started {
+        log::warn!(
+            "The CLI of run {} never started; its message is back in the queue session={session_id}",
+            run.run_id
+        );
+        let session_dir = get_session_dir(app, session_id)?;
+        for suffix in ["jsonl", "input.jsonl"] {
+            let _ = fs::remove_file(session_dir.join(format!("{}.{suffix}", run.run_id)));
+        }
+        app.emit_all(
+            "queue:updated",
+            &serde_json::json!({ "sessionId": session_id, "queue": queue }),
+        )
+        .ok();
+    }
     Ok(())
 }
 

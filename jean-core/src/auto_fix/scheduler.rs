@@ -669,6 +669,10 @@ fn spawn_pending_auto_yolo_watch(app: AppHandle, session_id: String) {
 }
 
 async fn try_start_auto_yolo_if_ready(app: &AppHandle, session_id: &str) {
+    // Its send would be refused, with the plan already approved (#183).
+    if crate::chat::restart_pending() {
+        return;
+    }
     let Some(entry) = pending_yolo()
         .lock()
         .expect("pending auto yolo mutex")

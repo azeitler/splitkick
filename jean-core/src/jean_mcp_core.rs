@@ -1461,7 +1461,7 @@ async fn run_tool(
                 };
                 // A run started between the busy check and this send: queue
                 // the message instead of dropping it (#156).
-                if e.contains("already has an active request") {
+                if crate::chat::is_send_refused(&e) {
                     let queued = queue_chat_message(
                         &app_clone,
                         &session_id_clone,

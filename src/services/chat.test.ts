@@ -127,11 +127,15 @@ describe('useSendMessage duplicate send', () => {
   // The backend still holds the send slot for a few seconds after chat:done
   // (checkpoint finalize). A prompt sent then must run later, not bounce back
   // into the input with no error.
-  it('queues a rejected direct submit instead of restoring the input', async () => {
+  it.each([
+    'Session already has an active request',
+    // A message that arrives while the app waits to restart (#183).
+    'Splitkick is about to restart. The message was not sent; it can be sent after the restart.',
+  ])('queues a rejected direct submit instead of restoring the input: %s', async error => {
     useChatStore.setState({ inputDrafts: {}, sendingSessionIds: {} })
     vi.mocked(invoke).mockImplementation(async (command: string) => {
       if (command === 'send_chat_message') {
-        throw 'Session already has an active request'
+        throw error
       }
       return []
     })

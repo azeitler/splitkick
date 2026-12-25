@@ -1787,6 +1787,17 @@ impl RunEntry {
     }
 }
 
+/// See `SessionMetadata::unsent`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UnsentPrompt {
+    pub run_id: String,
+    /// The app process that accepted it (`run_log::APP_INSTANCE`). A run of the
+    /// same process may still be starting, so it is never sent again.
+    pub instance: String,
+    /// The prompt as a queued message.
+    pub request: serde_json::Value,
+}
+
 /// How a run failed.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -2056,6 +2067,12 @@ pub struct SessionMetadata {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub queued_messages: Vec<serde_json::Value>,
 
+    /// The prompt of the newest run while its CLI has not started: written with
+    /// the run, removed just before the CLI starts. Found after a restart, it
+    /// proves that the model never saw the prompt (#183).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsent: Option<UnsentPrompt>,
+
     /// Follow-up notes for future turns (#46). Changed only through
     /// `edit_session_follow_ups` (atomic, like the queue).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -2251,6 +2268,7 @@ impl SessionMetadata {
             label: None,
             todo_at: None,
             queued_messages: vec![],
+            unsent: None,
             follow_ups: vec![],
             artifacts: vec![],
             last_opened_at: None,
